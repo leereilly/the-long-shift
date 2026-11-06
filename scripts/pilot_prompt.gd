@@ -1,0 +1,175 @@
+class_name CampaignPilotPrompt
+extends Control
+
+signal finished()
+signal cancelled()
+
+const FAN_MESSAGE := "Big fan, Elon. Hope you like. Don't sue plz."
+
+var pilot: GitHubPilot
+var palette := FlightPalette.new()
+var reduced_motion := false
+var username: LineEdit
+var status: Label
+var avatar: TextureRect
+var fan: Label
+var continue_button: Button
+var lookup_button: Button
+var stage := "identify"
+var _fan_tween: Tween
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pilot.resolved.connect(_resolved)
+	pilot.avatar_updated.connect(_update_avatar)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size.x = 900
+	var style := StyleBoxFlat.new()
+	style.bg_color = palette.color("#191109")
+	style.border_color = palette.color("#c6945d")
+	style.set_border_width_all(1)
+	style.content_margin_left = 36
+	style.content_margin_right = 36
+	style.content_margin_top = 30
+	style.content_margin_bottom = 30
+	panel.add_theme_stylebox_override("panel", style)
+	center.add_child(panel)
+	var form := VBoxContainer.new()
+	form.add_theme_constant_override("separation", 18)
+	panel.add_child(form)
+	form.add_child(_label("CAMPAIGN / PILOT REGISTRY", 16))
+	form.add_child(_label("Who's flying this thing?", 38))
+	form.add_child(_label("Enter your GitHub username for your in-flight avatar.", 21))
+	username = LineEdit.new()
+	username.placeholder_text = "@github-username"
+	username.accessibility_name = "GitHub username"
+	username.text = pilot.login
+	username.max_length = 40
+	username.custom_minimum_size.y = 58
+	username.add_theme_font_size_override("font_size", 26)
+	username.text_submitted.connect(func(_value: String) -> void: submit())
+	username.text_changed.connect(_edited)
+	form.add_child(username)
+	fan = _label(FAN_MESSAGE, 25)
+	fan.add_theme_color_override("font_color", palette.primary)
+	fan.hide()
+	form.add_child(fan)
+	var profile := HBoxContainer.new()
+	profile.add_theme_constant_override("separation", 18)
+	form.add_child(profile)
+	avatar = TextureRect.new()
+	avatar.custom_minimum_size = Vector2(80, 80)
+	avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	profile.add_child(avatar)
+	status = _label("Optional public-profile lookup. No sign-in, password, or token.", 18)
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	profile.add_child(status)
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 16)
+	form.add_child(buttons)
+	lookup_button = _button(buttons, "LOOK UP AVATAR", submit)
+	continue_button = _button(buttons, "START CAMPAIGN", _finish)
+	continue_button.disabled = true
+	_button(buttons, "PLAY AS GUEST", _guest)
+	_button(buttons, "BACK", _cancel)
+	form.add_child(_label("ENTER confirms / TAB moves focus / Your handle stays in this session.", 14))
+	_update_fan(username.text)
+	username.grab_focus()
+	username.select_all()
+
+func _label(value: String, font_size: int) -> Label:
+	var label := Label.new()
+	label.text = value
+	label.add_theme_font_size_override("font_size", font_size)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label
+
+func _button(parent: Node, value: String, callback: Callable) -> Button:
+	var button := Button.new()
+	button.text = value
+	button.add_theme_font_size_override("font_size", 16)
+	button.pressed.connect(callback)
+	parent.add_child(button)
+	return button
+
+func _edited(value: String) -> void:
+	if stage == "verified":
+		stage = "identify"
+		continue_button.disabled = true
+		avatar.texture = null
+		status.text = "Look up this handle to use its avatar."
+	_update_fan(value)
+
+func _update_fan(value: String) -> void:
+	var is_elon := value.strip_edges().trim_prefix("@").to_lower() == "elonmusk"
+	if is_elon and not fan.visible:
+		fan.show()
+		if not reduced_motion:
+			fan.modulate.a = 0.3
+			_fan_tween = create_tween()
+			_fan_tween.tween_property(fan, "modulate:a", 1.0, 0.2)
+			_fan_tween.tween_property(fan, "modulate:a", 0.4, 0.2)
+			_fan_tween.tween_property(fan, "modulate:a", 1.0, 0.2)
+	elif not is_elon:
+		if _fan_tween != null:
+			_fan_tween.kill()
+		fan.hide()
+		fan.modulate.a = 1.0
+
+func submit() -> void:
+	if stage not in ["identify", "error"]:
+		return
+	if username.text.strip_edges().is_empty():
+		_guest()
+		return
+	_update_fan(username.text)
+	stage = "checking"
+	username.editable = false
+	lookup_button.disabled = true
+	status.text = "Looking up GitHub profile and avatar..."
+	pilot.lookup(username.text)
+
+func _resolved(outcome: String, message: String) -> void:
+	if stage != "checking":
+		return
+	username.editable = true
+	lookup_button.disabled = false
+	if outcome == "valid":
+		stage = "verified"
+		continue_button.disabled = false
+		_update_avatar()
+		continue_button.grab_focus()
+	else:
+		stage = "error"
+		status.text = "GitHub username not found. Try another or play as a guest." if outcome == "invalid" else message
+		username.grab_focus()
+
+func _update_avatar() -> void:
+	if stage == "verified":
+		avatar.texture = pilot.avatar
+		status.text = "@" + pilot.login + "\n" + ("Avatar ready." if pilot.avatar != null else pilot.avatar_status)
+
+func _guest() -> void:
+	if stage == "complete":
+		return
+	pilot.guest("Starman")
+	stage = "complete"
+	finished.emit()
+
+func _finish() -> void:
+	if stage != "verified":
+		return
+	stage = "complete"
+	finished.emit()
+
+func _cancel() -> void:
+	if stage == "complete":
+		return
+	pilot.guest("Starman")
+	stage = "complete"
+	cancelled.emit()

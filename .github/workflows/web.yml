@@ -1,0 +1,60 @@
+name: Game checks and Web build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  game:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GODOT_VERSION: 4.7.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Godot editor
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" \
+            --output "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot-bin"
+          mv "$RUNNER_TEMP/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$RUNNER_TEMP/godot-bin/godot"
+          chmod +x "$RUNNER_TEMP/godot-bin/godot"
+          echo "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
+      - name: Check scripts and play through the campaign
+        run: bash tools/check.sh
+      - name: Install matching Web templates
+        run: python3 tools/install_web_templates.py --version "$GODOT_VERSION"
+      - name: Export standalone Web game
+        run: bash tools/export_web.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shift-happens-web
+          path: build/web/
+          include-hidden-files: true
+          retention-days: 14
+      - name: Publish compiled game to gh-pages
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
+          PAGES_REPOSITORY: ${{ vars.PAGES_REPOSITORY || github.repository }}
+        run: bash tools/publish_web.sh "$PAGES_REPOSITORY"
+      - name: Request a Pages rebuild for repository-token pushes
+        if: github.event_name != 'pull_request' && !vars.PAGES_REPOSITORY
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent

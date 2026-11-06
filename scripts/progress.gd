@@ -1,0 +1,201 @@
+class_name FlightProgress
+extends RefCounted
+
+const SAVE_PATH := "user://shift-happens-v1.json"
+const DEFAULT_SETTINGS := {"sfx": 0.7, "music": 0.3, "mute": false, "reduced_motion": false,
+	"shake": 0.5, "contrast": false, "practice": false, "ghost": true,
+	"burn_in": 0.25, "scanlines": 0.5, "motion_blur": 0.25, "curvature": 0.5,
+	"color_scheme": "defaultamber"}
+
+var data: Dictionary = {"version": 1, "unlocked": 1, "records": {}, "deaths": 0, "campaign_intro_seen": false,
+	"distance": 0.0, "endless_best": 0, "settings": default_settings()}
+var error_message := ""
+var save_path := SAVE_PATH
+
+static func default_settings() -> Dictionary:
+	var settings := DEFAULT_SETTINGS.duplicate()
+	settings.merge(CRTProfile.defaults(), true)
+	settings.merge(ArcadeAudioProfile.defaults(), true)
+	return settings
+
+func load_save() -> void:
+	if not FileAccess.file_exists(save_path):
+		return
+	var file := FileAccess.open(save_path, FileAccess.READ)
+	if file == null:
+		_fail("Could not open saved progress: %s" % error_string(FileAccess.get_open_error()))
+		return
+	var parser := JSON.new()
+	var result := parser.parse(file.get_as_text())
+	if result != OK or not parser.data is Dictionary:
+		_fail("Saved progress could not be read. Your existing save has not been overwritten.")
+		return
+	var loaded: Dictionary = parser.data
+	if not _valid_save(loaded):
+		_fail("Saved progress has an unsupported format. Your existing save has not been overwritten.")
+		return
+	data = loaded
+	# Undo only the previous HDR upgrade's default bloom, not custom calibration.
+	if not data.settings.has("hdr_thrusters") and (
+		is_equal_approx(float(data.settings.get("glow_intensity", 0.0)), 0.4)
+		and is_equal_approx(float(data.settings.get("glow_radius", 0.0)), 3.0)
+		and is_equal_approx(float(data.settings.get("bloom_softness", 0.0)), 0.35)):
+		data.settings.glow_intensity = 0.3
+		data.settings.glow_radius = 2.0
+		data.settings.bloom_softness = 0.25
+	if not data.has("campaign_intro_seen"):
+		data.campaign_intro_seen = not data.records.is_empty() or int(data.unlocked) > 1
+	var defaults := default_settings()
+	for key: String in defaults:
+		if not data.settings.has(key):
+			data.settings[key] = defaults[key]
+
+func _valid_save(value: Dictionary) -> bool:
+	if value.get("version") != 1 or not value.get("records") is Dictionary or not value.get("settings") is Dictionary:
+		return false
+	for key: String in ["unlocked", "deaths", "distance", "endless_best"]:
+		if not (value.get(key) is float or value.get(key) is int):
+			return false
+	if int(value.unlocked) < 1 or int(value.unlocked) > 20:
+		return false
+	if value.has("campaign_intro_seen") and not value.campaign_intro_seen is bool:
+		return false
+	if value.has("endless_forward_best") and not _nonnegative_number(value.endless_forward_best):
+		return false
+	for key: String in value.settings:
+		if key == "color_scheme":
+			if not FlightPalette.valid(value.settings[key]):
+				return false
+		elif ArcadeAudioProfile.PARAMETERS.has(key) or key.begins_with("sound_"):
+			if not ArcadeAudioProfile.valid(key, value.settings[key]):
+				return false
+		elif CRTProfile.PARAMETERS.has(key):
+			if not CRTProfile.valid(key, value.settings[key]):
+				return false
+		elif DEFAULT_SETTINGS.has(key):
+			var setting: Variant = value.settings[key]
+			if DEFAULT_SETTINGS[key] is bool:
+				if not setting is bool:
+					return false
+			elif not (setting is float or setting is int) or not is_finite(float(setting)) or float(setting) < 0.0 or float(setting) > 1.0:
+				return false
+	for key: String in value.records:
+		if not value.records[key] is Dictionary:
+			return false
+		var record: Dictionary = value.records[key]
+		if record.has("mastery"):
+			if not record.mastery is Dictionary:
+				return false
+			for earned: Variant in record.mastery.values():
+				if not earned is bool:
+					return false
+		for field: String in ["time", "score", "thrusts", "stars"]:
+			if not (record.get(field) is float or record.get(field) is int):
+				return false
+		if not record.get("medal") in ["BRONZE", "SILVER", "GOLD"] or not record.get("efficient") is bool:
+			return false
+		if record.has("all_stars_time") and not _nonnegative_number(record.all_stars_time):
+			return false
+		for field: String in ["ghost", "all_stars_ghost"]:
+			if not record.get(field, []) is Array:
+				return false
+			for frame: Variant in record.get(field, []):
+				if not frame is Array or frame.size() != 4:
+					return false
+				for number: Variant in frame:
+					if not (number is int or number is float) or not is_finite(float(number)):
+						return false
+	return true
+
+func _nonnegative_number(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and float(value) >= 0
+
+func save() -> bool:
+	if not error_message.is_empty():
+		return false
+	var temporary := save_path + ".tmp"
+	var file := FileAccess.open(temporary, FileAccess.WRITE)
+	if file == null:
+		_fail("Progress could not be saved: %s" % error_string(FileAccess.get_open_error()))
+		return false
+	file.store_string(JSON.stringify(data))
+	file.flush()
+	if file.get_error() != OK:
+		_fail("Progress could not be written: %s" % error_string(file.get_error()))
+		file.close()
+		return false
+	file.close()
+	var result := DirAccess.rename_absolute(temporary, save_path)
+	if result != OK:
+		_fail("Progress could not be saved: %s" % error_string(result))
+		return false
+	return true
+
+func finish(index: int, world: FlightWorld) -> Dictionary:
+	if world.practice or world.endless or world.state != FlightWorld.State.COMPLETE:
+		return {"new_best": false, "previous_time": 0.0}
+	var key := str(index)
+	var previous: Dictionary = data.records.get(key, {})
+	var mastery := achievements(index)
+	var earned := world.goals()
+	for goal: String in earned:
+		mastery[goal] = mastery.get(goal, false) or earned[goal]
+	var previous_time := float(previous.get("time", 0.0))
+	var new_best := previous.is_empty() or world.elapsed < previous_time
+	var all_stars_time := float(previous.get("all_stars_time", 0.0))
+	var new_all_stars_best := bool(earned.stars) and (
+		not previous.has("all_stars_time") or world.elapsed < all_stars_time)
+	var ranks := {"BRONZE": 0, "SILVER": 1, "GOLD": 2}
+	var medal := world.medal()
+	if not previous.is_empty() and ranks[previous.medal] > ranks[medal]:
+		medal = previous.medal
+	data.records[key] = {
+		"time": world.elapsed if new_best else previous_time,
+		"score": maxi(roundi(world.points), int(previous.get("score", 0))),
+		"thrusts": mini(world.thrust_activations, int(previous.get("thrusts", 2147483647))),
+		"stars": maxi(world.collected_count(), int(previous.get("stars", 0))),
+		"medal": medal,
+		"efficient": world.efficient_medal() or previous.get("efficient", false),
+		"mastery": mastery,
+		"ghost": world.trajectory.duplicate(true) if new_best else previous.get("ghost", [])
+	}
+	if new_all_stars_best or previous.has("all_stars_time"):
+		data.records[key]["all_stars_time"] = world.elapsed if new_all_stars_best else all_stars_time
+		data.records[key]["all_stars_ghost"] = world.trajectory.duplicate(true) if new_all_stars_best else previous.get("all_stars_ghost", [])
+	data.unlocked = mini(20, maxi(int(data.unlocked), index + 2))
+	save()
+	return {"new_best": new_best, "previous_time": previous_time, "mastery": mastery}
+
+static func mastery_text(earned: Dictionary) -> String:
+	var text := "SAVED"
+	for goal: String in ["finish", "stars", "time", "fuel", "burns"]:
+		text += " / %s %s" % [goal.to_upper(), "+" if earned.get(goal, false) else "-"]
+	return text
+
+func achievements(index: int) -> Dictionary:
+	var record: Dictionary = data.records.get(str(index), {})
+	if record.is_empty():
+		return {}
+	var level: Dictionary = Campaign.all()[index]
+	var inferred := {"finish": true, "stars": int(record.stars) >= level.stars.size(),
+		"time": float(record.time) <= float(level.par), "fuel": bool(record.efficient),
+		"burns": int(record.thrusts) <= int(level.get("burn_target", 3))}
+	var saved: Dictionary = record.get("mastery", {})
+	for key: String in inferred:
+		inferred[key] = inferred[key] or saved.get(key, false)
+	return inferred
+
+func finish_endless(world: FlightWorld) -> Dictionary:
+	if not world.endless:
+		return {"new_best": false, "previous_score": 0}
+	var key := "endless_forward_best"
+	var previous := int(data.get(key, 0))
+	var eligible := world.endless and not world.practice and world.state == FlightWorld.State.DEAD
+	if eligible:
+		data[key] = maxi(previous, roundi(world.points))
+		save()
+	return {"new_best": eligible and roundi(world.points) > previous, "previous_score": previous}
+
+func _fail(message: String) -> void:
+	error_message = message
+	push_error(message)

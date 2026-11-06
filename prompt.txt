@@ -1,0 +1,473 @@
+# SHIFT HAPPENS 🚀
+## Build a polished, two-button, physics-based arcade game
+
+Create a complete, playable, single-player browser game called **SHIFT HAPPENS**.
+
+**Tagline:** Two keys. One rocket. Zero brakes.
+
+The game is a fast-paced, top-down, 2D arcade experience combining the momentum-based controls of *Asteroids*, the precision of *Lunar Lander*, and the instant-retry satisfaction of games like *Super Meat Boy*.
+
+The defining mechanic is that the entire game is controlled using only the two Shift keys on a physical keyboard.
+
+The game should feel exceptionally polished, responsive, satisfying, and easy to learn but difficult to master.
+
+Build an actual game, not a mockup or technical demonstration.
+
+## 1. Technology
+
+- TypeScript, HTML5 Canvas, and Vite.
+- Use a lightweight architecture with no unnecessary dependencies.
+- Render with Canvas 2D.
+- Use `requestAnimationFrame` and a fixed physics timestep.
+- Target smooth 60 FPS gameplay.
+- Support retina/high-DPI displays.
+- Scale to different browser window sizes while preserving the gameplay aspect ratio.
+- Persist progress and records using `localStorage`.
+- No backend, login, or external services.
+- Avoid external image and audio assets. Generate visuals and sound effects procedurally.
+- Organize the source code into clean, maintainable modules.
+
+## 2. The Two-Button Control System
+
+There are exactly two gameplay buttons:
+
+| Input | Action |
+|---|---|
+| Left Shift | Rotate counterclockwise |
+| Right Shift | Rotate clockwise |
+| Both Shift keys | Thrust forward |
+| Neither | Coast with existing momentum |
+
+These controls are non-negotiable.
+
+### Important keyboard implementation
+
+Use `KeyboardEvent.code` to distinguish `ShiftLeft` and `ShiftRight`, not `event.key`, since both keys report `Shift`.
+
+Track the state of each key independently.
+
+Prevent browser interference where possible and reset key states on window blur or loss of focus.
+
+The game must correctly handle simultaneous key presses and key-release order.
+
+For gameplay, pressing both keys should immediately engage thrust. Releasing either key should immediately switch to the remaining key's rotation.
+
+No other keys are required for normal gameplay.
+
+### Physics
+
+Implement genuine Newtonian-style movement:
+
+- The rocket has position, velocity, and orientation.
+- Thrust accelerates in the direction the rocket is facing.
+- Rotation changes orientation, not velocity.
+- The rocket maintains momentum when thrust is released.
+- Add a very subtle amount of drag to prevent uncontrollable speeds.
+- Include a configurable maximum speed.
+- Use circular or capsule-based collision detection for the rocket.
+- Separate physical collision boundaries from the rocket's decorative visuals.
+- Make the controls deterministic, predictable, and responsive.
+
+The player should be able to perform advanced maneuvers such as rotating 180 degrees while coasting and then thrusting to brake.
+
+Tune acceleration and turning speed until maneuvering feels fantastic.
+
+Do not add artificial steering assistance that removes the challenge.
+
+## 3. Core Gameplay Loop
+
+The objective is simple:
+
+**Fly from the starting pad to the exit without destroying your rocket.**
+
+Each level is a compact, handcrafted obstacle course that can be completed in approximately 15–30 seconds by a skilled player.
+
+A typical level includes:
+
+1. A starting launch pad.
+2. Narrow passages and obstacles.
+3. Collectible stars.
+4. Optional high-risk shortcuts.
+5. A glowing exit portal or landing pad.
+
+Players must navigate using only rotation, thrust, and momentum.
+
+Touching a dangerous surface destroys the rocket.
+
+When the rocket explodes, immediately restart the level after a short, satisfying explosion animation.
+
+Retrying should feel almost instantaneous.
+
+Make failure entertaining rather than frustrating.
+
+## 4. Game Modes
+
+### Campaign
+
+Create 20 handcrafted levels across five worlds, with four levels per world.
+
+**World 1: Learning to Shift**
+- Wide corridors and generous obstacles.
+- Teach rotation, thrust, coasting, and braking.
+- Introduce safe landing zones.
+
+**World 2: Tight Squeeze**
+- Narrow passages.
+- Sharp corners.
+- Moving barriers.
+- More demanding precision flying.
+
+**World 3: Gravity Sucks**
+- Planets and gravitational fields.
+- Orbital maneuvering.
+- Gravity-assisted shortcuts.
+- Slingshot challenges.
+
+**World 4: Special Delivery**
+- Collect cargo with a tractor beam.
+- Cargo follows behind on a physics-based tether.
+- Cargo can collide with obstacles.
+- Deliver cargo intact to unlock the exit.
+
+**World 5: Shift Gets Real**
+- Combine gravity, moving hazards, narrow tunnels, cargo, and timed obstacles.
+- More challenging levels that demand mastery.
+- A final level that tests every learned mechanic.
+
+Each world should introduce mechanics gradually without relying on lengthy written tutorials.
+
+### Endless Mode
+
+Create a procedurally generated survival mode.
+
+- Navigate an endless sequence of obstacles.
+- Difficulty increases with distance.
+- Speed and density of hazards gradually increase.
+- Award points for distance, stars, and near misses.
+- Track personal bests.
+- Include a visible score multiplier.
+- Make every run different.
+
+Prioritize fair procedural generation. Never generate unavoidable situations.
+
+## 5. Scoring and Replayability
+
+Award points based on:
+
+- Completion time.
+- Remaining fuel.
+- Stars collected.
+- Near misses.
+- Minimal collisions (zero for a successful run).
+- Smooth, efficient flying.
+
+Introduce a **SHIFT STREAK** multiplier.
+
+The multiplier increases when players:
+- Fly quickly through narrow spaces.
+- Pass close to obstacles without touching them.
+- Maintain extended periods of controlled coasting.
+- Collect consecutive stars.
+
+The multiplier resets when the rocket is destroyed.
+
+Each level awards bronze, silver, or gold medals based on completion performance.
+
+Add a special **NO SHIFT GIVEN** medal for completing a level with exceptionally efficient fuel usage.
+
+Store:
+- Best completion time.
+- Highest score.
+- Fewest thrust activations.
+- Stars collected.
+- Medals unlocked.
+- Total deaths.
+- Total distance traveled.
+
+Include an optional ghost replay of the player's best run.
+
+Record compact input or position data for ghost playback.
+
+## 6. Rocket Design and Visual Identity
+
+The game should have a strong, recognizable visual style.
+
+Think minimalist vector arcade graphics combined with modern indie-game polish.
+
+### Overall aesthetic
+- Near-black background (`#0d1117`).
+- Electric cyan, vivid magenta, vibrant orange, and bright white accents.
+- Thin, crisp geometric lines.
+- Subtle neon glows.
+- Beautiful particle effects.
+- Restrained screen shake.
+- No pixelated graphics or blurry sprites.
+- No generic space photographs or stock imagery.
+
+### Rocket
+
+The rocket is a small, elegant, triangular spaceship.
+
+It should have:
+- A distinctive silhouette.
+- A bright cockpit or central accent.
+- Two visible side-mounted maneuvering thrusters.
+- A powerful rear engine.
+- Procedurally animated exhaust.
+- Subtle engine vibration during acceleration.
+
+When thrust is active, emit a beautiful cone of particles that trails behind the ship according to its actual movement.
+
+When rotating, animate tiny attitude-control thrusters on the appropriate side.
+
+The rocket should look great even when rendered at a very small size.
+
+### Environment
+
+Build a layered space environment featuring:
+- Subtle parallax starfields.
+- Geometric asteroid structures.
+- Glowing hazard strips.
+- Animated energy barriers.
+- Gravity wells with faint orbital rings.
+- Pulsating exit portals.
+- Collectibles that gently rotate and glow.
+- Optional environmental particles.
+
+Use visual contrast to communicate safe surfaces, dangerous obstacles, and interactive objects.
+
+### Explosions
+
+When the rocket crashes:
+- Freeze the action for approximately 50 ms.
+- Briefly flash the impact location.
+- Break the rocket into glowing fragments.
+- Emit sparks and expanding rings.
+- Apply subtle camera shake.
+- Play an arcade-style explosion sound.
+- Restart automatically after a brief delay.
+
+The total death-to-retry interaction should feel fast and fluid.
+
+## 7. UI and Menus
+
+Create a polished title screen.
+
+Display the game's name prominently:
+
+**SHIFT HAPPENS**
+
+Below it:
+
+*Two keys. One rocket. Zero brakes.*
+
+Show a small animated rocket demonstrating the controls.
+
+Visually represent the left and right Shift keys.
+
+When either Shift is pressed, highlight its corresponding key on screen.
+
+When both are pressed, show the rocket thrusting.
+
+### Main menu
+
+Include:
+- PLAY
+- ENDLESS
+- LEVEL SELECT
+- SETTINGS
+
+The menu itself should be navigable without a mouse after initial launch, using the two Shift keys. For example, left Shift cycles through options and right Shift confirms. Mouse interaction is also acceptable for menus.
+
+Once playing, only the two Shift keys are necessary.
+
+### In-game HUD
+
+Keep it extremely minimal.
+
+Display:
+- Current level.
+- Timer.
+- Score.
+- Fuel bar, on levels with fuel restrictions.
+- Current score multiplier.
+- Collected stars.
+
+Avoid cluttering the screen.
+
+### Results screen
+
+When a level is completed, display:
+- Completion time.
+- Medal earned.
+- Stars collected.
+- New personal best indicator.
+- Previous best time.
+- An option to retry or continue.
+
+Animate the results with satisfying motion and subtle sound effects.
+
+## 8. Sound and Music
+
+Use the Web Audio API to generate a retro-futuristic soundscape.
+
+Create procedural sound effects for:
+- Engine ignition.
+- Sustained thrust.
+- Rotation thrusters.
+- Star collection.
+- Near misses.
+- Collisions.
+- Explosions.
+- Checkpoint activation.
+- Level completion.
+- New personal records.
+
+Use oscillators, filters, noise, and envelopes to produce convincing arcade sounds.
+
+Add a subtle ambient electronic soundtrack if practical, but prioritize gameplay sound design.
+
+Provide separate sound and music volume controls.
+
+Respect browser audio autoplay restrictions and provide a mute option.
+
+## 9. Camera and Game Feel
+
+The game should feel excellent even before adding complex mechanics.
+
+Implement:
+- Smooth camera tracking.
+- Slight camera look-ahead based on rocket velocity.
+- Subtle camera zoom at high speeds.
+- Gentle screen shake for impacts and explosions.
+- Engine particles that reflect the ship's velocity.
+- Small visual effects for near misses.
+- Satisfying collectible animations.
+- Smooth transitions between levels.
+
+Avoid excessive bloom, distracting visual noise, and camera movement that makes precision flying difficult.
+
+At high velocity, players must be able to see enough of the environment ahead to react.
+
+## 10. Level Design
+
+Represent levels in a data-driven format.
+
+Use reusable primitives such as:
+- Walls and polygons.
+- Asteroids and circles.
+- Moving obstacles.
+- Rotating barriers.
+- Stars.
+- Gravity wells.
+- Launch pads.
+- Exit portals.
+- Cargo pickup zones.
+- Delivery destinations.
+
+Make it easy to add and modify levels without rewriting game logic.
+
+All levels must be completable using the two-button control scheme.
+
+Create intentional challenges rather than random obstacle placement in campaign mode.
+
+Every level should have a distinctive layout, memorable challenge, and clear visual path.
+
+Include optional shortcuts that reward expert movement.
+
+## 11. Tutorial Design
+
+Teach by doing.
+
+Do not show a lengthy instruction screen.
+
+The first level should explain the controls through simple visual cues:
+
+1. Show `LEFT SHIFT` and animate a counterclockwise turn.
+2. Show `RIGHT SHIFT` and animate a clockwise turn.
+3. Show `BOTH SHIFT KEYS` and demonstrate forward thrust.
+4. Introduce coasting naturally.
+5. Introduce braking through a safe, open landing challenge.
+
+Only explain one concept at a time.
+
+Tutorial prompts should disappear once the player demonstrates the relevant skill.
+
+## 12. Accessibility and Quality
+
+Include:
+- Reduced-motion setting.
+- Colorblind-friendly hazard indicators.
+- Adjustable sound levels.
+- High-contrast gameplay elements.
+- Clear collision feedback.
+- Adjustable screen shake.
+- An optional practice mode with unlimited fuel and checkpoint respawns.
+
+Never depend solely on color to distinguish hazards.
+
+Maintain consistent physics regardless of frame rate.
+
+Ensure controls do not become stuck when the window loses focus.
+
+## 13. Development Priorities
+
+Build this incrementally, but deliver a functional finished game.
+
+### Phase 1: The Perfect Rocket
+Implement movement, thrust, rotation, collisions, camera, and particles.
+
+The rocket must feel incredibly satisfying to control.
+
+### Phase 2: Playable Levels
+Implement launch pads, walls, collectibles, exits, and rapid restarting.
+
+Build and test the first four levels.
+
+### Phase 3: Polish
+Add sound, explosions, HUD, menus, scores, medals, and progression.
+
+### Phase 4: Advanced Mechanics
+Add gravity, moving hazards, cargo physics, and all remaining campaign levels.
+
+### Phase 5: Endless Mode
+Implement fair procedural generation, increasing difficulty, and high scores.
+
+### Phase 6: Final QA
+Test keyboard handling, collision edge cases, difficulty, performance, browser resizing, and saved progress.
+
+## 14. Acceptance Criteria
+
+The game is complete when:
+
+- Both physical Shift keys work reliably, independently and simultaneously.
+- No other gameplay controls are required.
+- The physics feel precise, predictable, and fun.
+- The rocket visibly maintains momentum while rotating.
+- The player can reverse-thrust to brake.
+- All 20 campaign levels can be completed.
+- The game has a functioning endless mode.
+- Collisions, collectibles, gravity, and cargo behave correctly.
+- Explosions and near misses feel satisfying.
+- Death-to-retry time is minimal.
+- Progress and high scores persist across sessions.
+- The game runs smoothly at 60 FPS on a modern desktop browser.
+- The game looks like a polished indie arcade release, not a developer prototype.
+- The project runs with `npm install` and `npm run dev`.
+- Include a README explaining the game, controls, architecture, and how to add levels.
+
+## 15. Most Important Design Principle
+
+**The controls are the game.**
+
+Do not compensate for the two-button limitation by introducing extra keys or unnecessary mechanics.
+
+The challenge and fun should emerge naturally from learning how to control the rocket through momentum, rotation, and thrust.
+
+A beginner should understand the controls in five seconds.
+
+An experienced player should still be discovering new maneuvers after five hours.
+
+Above all else, make **SHIFT HAPPENS** an irresistibly replayable, satisfying, beautifully polished arcade game.
+
+Implement the game. Don't stop at a plan or a design document.w

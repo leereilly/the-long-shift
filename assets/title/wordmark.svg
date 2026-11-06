@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="202" viewBox="0 0 540 202">
+  <title>SHIFT HAPPENS</title>
+  <g fill="none" stroke="#ffc15a" stroke-width="11" stroke-linecap="square" stroke-linejoin="bevel">
+    <g transform="translate(8 9) scale(1.43 1)">
+      <path d="M54 0H11L0 12v16l51 16v17L40 72H0"/>
+      <path d="M76 0v72 M127 0v72 M77 35h49"/>
+      <path d="M152 0h30 M167 0v72 M152 72h30"/>
+      <path d="M210 72V0h54 M211 34h42"/>
+      <path d="M286 0h69 M320 2v70"/>
+    </g>
+    <g transform="translate(8 119)">
+      <path d="M0 0v72 M51 0v72 M1 35h49"/>
+      <path d="M77 72V17L94 0h18l17 17v55 M79 43h48"/>
+      <path d="M155 72V0h37l14 14v16l-14 13h-35"/>
+      <path d="M232 72V0h37l14 14v16l-14 13h-35"/>
+      <path d="M359 0h-50v72h50 M310 35h40"/>
+      <path d="M385 72V0h5l46 72h5V0"/>
+      <path d="M518 0h-40l-11 12v16l51 16v17l-11 11h-40"/>
+    </g>
+  </g>
+  <g fill="#120b08">
+    <path d="M0 47h540v3H0z M0 157h540v3H0z"/>
+  </g>
+</svg>

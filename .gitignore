@@ -1,0 +1,9 @@
+.godot/
+build/
+.DS_Store
+*.tmp
+*.log
+.env
+export_credentials.cfg
+.playwright-mcp/
+__pycache__/

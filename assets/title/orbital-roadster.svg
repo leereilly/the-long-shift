@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900">
+  <defs>
+    <linearGradient id="earth" x1="0" y1=".25" x2="1" y2=".65">
+      <stop stop-color="#ffd591"/>
+      <stop offset=".25" stop-color="#d39748"/>
+      <stop offset=".65" stop-color="#5d3c1e"/>
+      <stop offset="1" stop-color="#1c140b"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#c08035"/>
+      <stop offset=".25" stop-color="#744019"/>
+      <stop offset=".7" stop-color="#35200f"/>
+      <stop offset="1" stop-color="#160f09"/>
+    </linearGradient>
+    <linearGradient id="hood" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#302516"/>
+      <stop offset=".3" stop-color="#20190f"/>
+      <stop offset="1" stop-color="#0f0c08"/>
+    </linearGradient>
+    <linearGradient id="suit" x1="0" y1="0" x2="1" y2=".4">
+      <stop stop-color="#edc887"/>
+      <stop offset=".38" stop-color="#ba8a47"/>
+      <stop offset=".72" stop-color="#846032"/>
+      <stop offset="1" stop-color="#48301a"/>
+    </linearGradient>
+    <linearGradient id="helmet" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#ffe3a6"/>
+      <stop offset=".28" stop-color="#e7b66e"/>
+      <stop offset=".65" stop-color="#866035"/>
+      <stop offset="1" stop-color="#3e2b18"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2=".4">
+      <stop stop-color="#f5c67d" stop-opacity=".11"/>
+      <stop offset=".5" stop-color="#c39550" stop-opacity=".015"/>
+      <stop offset="1" stop-color="#f5c67d" stop-opacity=".055"/>
+    </linearGradient>
+    <pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse">
+      <path d="M0 0h1v1H0z M3 3h1v1H3z" fill="#ffc675" opacity=".22"/>
+    </pattern>
+    <pattern id="weave" width="8" height="8" patternUnits="userSpaceOnUse">
+      <path d="M0 0l4 4 M4 0l4 4 M0 4l4 4 M4 4l4 4" stroke="#c7944b" stroke-width=".7" opacity=".26"/>
+      <path d="M0 4l4-4 M4 8l4-4" stroke="#c7944b" stroke-width=".7" opacity=".11"/>
+    </pattern>
+    <pattern id="ribbing" width="5" height="5" patternUnits="userSpaceOnUse">
+      <path d="M0 1h5" stroke="#d5b477" stroke-width="1" opacity=".5"/>
+    </pattern>
+    <clipPath id="crescent">
+      <path d="M485 56A228 228 0 1 0 273 455C161 357 215 153 485 56z"/>
+    </clipPath>
+    <clipPath id="bonnet">
+      <path d="M-260-3Q0 28 260-3L349 344H-349z"/>
+    </clipPath>
+  </defs>
+
+  <!-- The unlit hemisphere disappears into space, as in the new reference. -->
+  <circle cx="350" cy="240" r="228" fill="#100b08"/>
+  <path d="M485 56A228 228 0 1 0 273 455" fill="none" stroke="#e6a95d" stroke-width="18" opacity=".025"/>
+  <path d="M485 56A228 228 0 1 0 273 455" fill="none" stroke="#ffc87c" stroke-width="7" opacity=".075"/>
+  <path d="M485 56A228 228 0 1 0 273 455C161 357 215 153 485 56z" fill="url(#earth)"/>
+  <g clip-path="url(#crescent)">
+    <g fill="#f4c580" opacity=".35">
+      <path d="M155 124l37-24 33 12 13 32-12 15 17 22-16 23-6 31-29 9-13-20-32-12-2-30-17-19z"/>
+      <path d="M176 261l37-19 19 16 9 31-16 27 4 24-17 36-13-13-1-30-23-22z"/>
+      <path d="M268 74l46-20 36 12-19 15-34 2-13 23-27-7z"/>
+    </g>
+    <g fill="none" stroke="#ffe0a1" stroke-linecap="round">
+      <path d="M131 171q36-58 73-61t79-48 M126 194q29-47 58-52t53-25 M126 205q25-39 48-42 M150 278q5-47 38-76t38-59" stroke-width="3" opacity=".43"/>
+      <path d="M161 323q-4-38 23-66t30-54 M177 358q-4-34 18-58 M193 393q-4-20 6-40 M232 100q35-22 61-20t56-22 M249 107q28-16 48-13" stroke-width="2" opacity=".5"/>
+      <path d="M149 230l19-23 8-27 M181 178l16-14 M199 132l18-11 M174 280l14-21 M195 336l5-19" opacity=".65"/>
+    </g>
+    <path d="M105 52h430v425H105z" fill="url(#dots)"/>
+  </g>
+  <path d="M485 56A228 228 0 1 0 273 455" fill="none" stroke="#ffda95" stroke-width="1.8" opacity=".85"/>
+  <path d="M494 49A239 239 0 0 0 137 334" fill="none" stroke="#c48c43" opacity=".18" stroke-dasharray="2 8"/>
+  <path d="M313 425h37 M331 421v8" fill="none" stroke="#ad7937" opacity=".4"/>
+
+  <!-- Low, head-on hood-mounted camera. Bodywork intentionally exits the screen. -->
+  <g transform="translate(965 670) scale(1.06)" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Rear deck and the two open seats. -->
+    <path d="M-179-184L-155-215Q-43-242 139-217L181-187 228-94-233-91z" fill="#17110b" stroke="#9e7239" stroke-width="2"/>
+    <path d="M-157-214Q-51-235 130-214 M-145-208Q-43-225 119-209" fill="none" stroke="#d7a45a" opacity=".55"/>
+    <path d="M-174-178Q-167-203-137-199L-105-195Q-83-192-83-165L-71-57-190-51z" fill="#261b10" stroke="#80562a" stroke-width="2"/>
+    <path d="M-164-175Q-156-190-140-187L-112-183Q-97-181-97-159L-87-67-175-62z" fill="url(#weave)" stroke="#594022"/>
+    <path d="M-145-192l1 54 M-114-187l3 52 M-163-123l66-3 M-165-115l69-2" fill="none" stroke="#5e4324" opacity=".8"/>
+    <path d="M13-185Q26-211 64-206L116-200Q146-196 152-165L177-49 2-43z" fill="#18120c" stroke="#855b2c" stroke-width="2"/>
+    <path d="M28-183Q38-199 66-194L112-189Q133-185 137-161L158-57 17-52z" fill="url(#weave)"/>
+    <path d="M-219-100L-184-112-172-59-216-44z M170-108l39 12 11 53-42-11z" fill="#382313" stroke="#91602d"/>
+    <!-- Shoulders, white suit translated to golden phosphor, and a dark harness. -->
+    <path d="M44-157L17-149Q-5-148-17-122L-37-64-12-33 26-49 34-87 36-26 157-29 152-83 170-54 194-68 174-117Q164-143 127-148L109-163z" fill="url(#suit)" stroke="#e7bd7c" stroke-width="2"/>
+    <path d="M20-142L8-113-6-68 12-55 M28-124l7 35 M145-126l9 39 M167-113l14 37 M42-59l25 10 M104-49l28-10" fill="none" stroke="#f4d095" stroke-width="1.6"/>
+    <path d="M104-156l16 7-26 122-20 1z" fill="#382b1b" stroke="#9b7d4b" stroke-width="1.4"/>
+    <path d="M111-145L86-35 M96-62l12 3-3 13-12-3z" fill="none" stroke="#c9a56a"/>
+    <path d="M-23-92l27 12-10 26-27-14z M156-102l22 8 12 23-20 13-14-19z" fill="#413320" stroke="#b9955b"/>
+    <path d="M-23-92l27 12-10 26-27-14z M156-102l22 8 12 23-20 13-14-19z" fill="url(#ribbing)"/>
+    <path d="M32-113l20-4 4 13-18 7z" fill="#78572e" stroke="#c7a162"/>
+    <path d="M38-109l11-3 M39-105l10-3" stroke="#e2b873"/>
+    <!-- Helmet is just above the windscreen, with a broad black forward visor. -->
+    <path d="M38-167Q19-187 27-215 32-245 58-252 91-261 113-238 129-219 124-190L112-163 75-148z" fill="url(#helmet)" stroke="#f5d398" stroke-width="2.4"/>
+    <path d="M34-218Q46-242 75-242 105-242 118-215L115-184Q80-170 40-185z" fill="#110e0a" stroke="#caa46b" stroke-width="2"/>
+    <path d="M40-219Q52-237 72-236 M109-226q8 12 7 25" fill="none" stroke="#e0bb80" stroke-width="1.2" opacity=".65"/>
+    <path d="M41-179Q76-164 112-178L104-158 77-151 51-162z" fill="#af854c" stroke="#ebc78a" stroke-width="1.5"/>
+    <path d="M49-171q26 12 54 3 M72-162h15 M30-203l-5 9 6 17 10 2 M120-203l8 6-4 18-8 3" fill="none" stroke="#604522" stroke-width="1.5"/>
+    <path d="M43-155l6 12q26 14 52-2l6-14" fill="#342817" stroke="#b18b50" stroke-width="2"/>
+    <!-- Wheel and gloves sit behind the curved glass. -->
+    <ellipse cx="84" cy="-45" rx="66" ry="47" fill="#100d09" stroke="#77582f" stroke-width="9"/>
+    <path d="M22-45q0-43 61-45 63 1 66 42" fill="none" stroke="#d0a35d" stroke-width="3"/>
+    <path d="M31-29l39-17 27-1 42 16 M82-43v38" fill="none" stroke="#b78a4b" stroke-width="7"/>
+    <ellipse cx="83" cy="-40" rx="17" ry="12" fill="#805e32" stroke="#e3b36a" stroke-width="1.5"/>
+    <path d="M23-72l16 3 7 15-9 24-20-4-4-18z M129-70l17-4 10 19-4 21-18 4-12-20z" fill="url(#suit)" stroke="#e6bd7a" stroke-width="1.5"/>
+    <path d="M22-63l11 6-7 20 M139-64l-8 12 7 15" fill="none" stroke="#73522b"/>
+    <!-- Widening fenders reproduce the reference's strong foreground perspective. -->
+    <path d="M-269-26L-321-9Q-417 46-494 190L-555 365H-292L-237 36z" fill="url(#body)" stroke="#d99541" stroke-width="2"/>
+    <path d="M269-26l52 17q96 55 173 199l61 175H292L237 36z" fill="url(#body)" stroke="#d99541" stroke-width="2"/>
+    <path d="M-279-10Q-351 35-420 124L-475 241 M279-10q72 45 141 134l55 117" fill="none" stroke="#f3b35e" stroke-width="2"/>
+    <path d="M-315 11l-55 43 52-20z M315 11l55 43-52-20z" fill="#edb566" opacity=".8"/>
+    <path d="M-279 16L-326 291 M279 16l47 275" fill="none" stroke="#f3b35e" stroke-width="2"/>
+    <path d="M-296 40L-340 281 M296 40l44 241" fill="none" stroke="#663d1c" stroke-width="3"/>
+    <!-- Dark woven bonnet; shallow cross-contours, not a side-view car silhouette. -->
+    <path d="M-260-3Q0 28 260-3L349 344H-349z" fill="url(#hood)" stroke="#a67a3c" stroke-width="2"/>
+    <g clip-path="url(#bonnet)">
+      <path d="M-360-10h720v365h-720z" fill="url(#weave)"/>
+      <path d="M-287 58Q0 110 287 58 M-302 119Q0 183 302 119 M-318 192Q0 268 318 192 M-335 269Q0 352 335 269" fill="none" stroke="#a57e44" stroke-width="1.7" opacity=".65"/>
+      <path d="M-284 67Q0 119 284 67 M-299 128Q0 192 299 128 M-315 201Q0 277 315 201" fill="none" stroke="#100d09" stroke-width="4"/>
+      <path d="M-221 4L-268 344 M221 4l47 340 M-170 10L-198 344 M170 10l28 334" fill="none" stroke="#8c6938" opacity=".18"/>
+      <path d="M-360 0h720v350h-720z" fill="url(#dots)" opacity=".25"/>
+    </g>
+    <!-- The headlights are only partially in frame, as on the hood camera. -->
+    <path d="M-497 234Q-464 180-422 187L-343 251-365 344H-535z" fill="#34291a" stroke="#e3b16a" stroke-width="3"/>
+    <path d="M497 234q-33-54-75-47l-79 64 22 93h170z" fill="#34291a" stroke="#e3b16a" stroke-width="3"/>
+    <path d="M-486 239Q-459 196-426 200L-357 256 M486 239q-27-43-60-39l-69 56" fill="none" stroke="#ffd493" stroke-width="3"/>
+    <path d="M-482 247l104 72 M482 247l-104 72" fill="none" stroke="#916e3c" stroke-width="2"/>
+    <!-- Side mirrors and their thin black stalks. -->
+    <path d="M-270-49l-37-32 M270-49l37-32" fill="none" stroke="#9a723b" stroke-width="5"/>
+    <path d="M-313-105q-44-15-47 4l4 23q18 14 49-1l4-13z" fill="url(#body)" stroke="#dc9a47" stroke-width="2"/>
+    <path d="M313-105q44-15 47 4l-4 23q-18 14-49-1l-4-13z" fill="url(#body)" stroke="#dc9a47" stroke-width="2"/>
+    <path d="M-352-98l34 8 M352-98l-34 8" stroke="#f7c47a" stroke-width="2"/>
+    <!-- Windshield frame: low arch, broad base, astronaut visible through it. -->
+    <path d="M-284-22L-231-113Q-201-170-158-182-13-204 153-184 202-176 233-113L284-22Q0 38-284-22z" fill="url(#glass)" stroke="#e4b46d" stroke-width="4"/>
+    <path d="M-271-27L-220-110Q-193-160-151-171-9-191 147-173 190-165 221-109L270-27" fill="none" stroke="#6c542e" stroke-width="3"/>
+    <path d="M-232-112Q-201-170-158-182-13-204 153-184" fill="none" stroke="#f6d08c" stroke-width="1.7"/>
+    <path d="M-260-29L-213-109Q-192-148-168-159 M-246-28l41-78" fill="none" stroke="#e4c186" stroke-width="2" opacity=".22"/>
+    <path d="M-284-22Q0 38 284-22L276-9Q0 55-276-9z" fill="#23190e" stroke="#bb8e4d" stroke-width="2"/>
+    <path d="M-261-16q117 33 236 27 M35 12q121 4 217-28" fill="none" stroke="#edc080" stroke-width="1.5"/>
+    <path d="M-219-13l126 17 M-99 1l-17-7 M108 1l115-18 M114-2l16-8" fill="none" stroke="#82643a" stroke-width="3"/>
+    <path d="M-287-27l11 17 M287-27l-11 17" stroke="#ffe0a0" stroke-width="2"/>
+  </g>
+  <g fill="none" stroke="#b98946" opacity=".35">
+    <path d="M1127 422l63 15h130"/>
+    <circle cx="1127" cy="422" r="3"/>
+    <path d="M629 706h-18v-26 M1322 706h18v-26"/>
+  </g>
+</svg>

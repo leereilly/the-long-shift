@@ -1,0 +1,767 @@
+extends SceneTree
+
+var passed := 0
+var failed := 0
+var save_path := "user://crt-render-test-%d.json" % Time.get_ticks_usec()
+
+class RenderGame extends "res://scripts/main.gd":
+	func _lose_focus() -> void:
+		# Desktop focus must not replace a scene staged by the rendering harness.
+		pass
+
+	func _close_cabinet() -> void:
+		push_error("CRT rendering window closed before checks finished.")
+		get_tree().quit(1)
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func check(condition: bool, message: String) -> void:
+	if condition:
+		passed += 1
+	else:
+		failed += 1
+		push_error("FAIL: " + message)
+
+func _display_defaults() -> Dictionary:
+	var values := FlightProgress.default_settings()
+	# Legacy visual checks compare reference-white output; tests/hdr.gd covers HDR headroom.
+	values.hdr_enabled = false
+	return values
+
+func _is_linear_image(image: Image) -> bool:
+	return image.get_format() in [Image.FORMAT_RGBH, Image.FORMAT_RGBAH,
+		Image.FORMAT_RGBF, Image.FORMAT_RGBAF]
+
+func _frames(display: CRTDisplay, count: int, dt := 1.0 / 60.0) -> void:
+	for i in range(count):
+		display._process(dt)
+		await process_frame
+		RenderingServer.force_draw(false, dt)
+
+func _sample(texture: Texture2D, content_position: Vector2) -> Color:
+	var image := texture.get_image()
+	var p := Vector2i(content_position / CRTDisplay.CONTENT_SIZE * Vector2(image.get_size()))
+	var pixel := image.get_pixel(p.x, p.y)
+	return pixel.linear_to_srgb() if _is_linear_image(image) else pixel
+
+func _has_color(texture: Texture2D, area: Rect2, expected: Color, tolerance := 0.06) -> bool:
+	var image := texture.get_image()
+	var scale := Vector2(image.get_size()) / CRTDisplay.CONTENT_SIZE
+	var region := Rect2i(Vector2i(area.position * scale), Vector2i(area.size * scale))
+	for y in range(region.position.y, region.end.y):
+		for x in range(region.position.x, region.end.x):
+			var pixel := image.get_pixel(x, y)
+			if _is_linear_image(image):
+				pixel = pixel.linear_to_srgb()
+			if maxf(absf(pixel.r - expected.r), maxf(absf(pixel.g - expected.g),
+				absf(pixel.b - expected.b))) < tolerance:
+				return true
+	return false
+
+func _test_dual_ghosts(display: CRTDisplay, game: Node) -> void:
+	game.progress.data.records["0"] = {
+		"ghost": [[0.0, 400.0, 450.0, 0.0], [1.0, 500.0, 450.0, 0.0], [2.0, 600.0, 450.0, 0.0]],
+		"all_stars_ghost": [[0.0, 800.0, 450.0, 0.0], [1.0, 900.0, 450.0, 0.0], [2.0, 1000.0, 450.0, 0.0]]
+	}
+	game.progress.data.settings.ghost = false
+	game._launch(0, false)
+	check(game.best_ghost.size() == 3 and game.all_stars_ghost.size() == 3,
+		"both local replays load even when initially hidden by settings")
+	var level: Dictionary = game.levels[0].duplicate(true)
+	level.bounds = Rect2(0, 0, 1440, 900)
+	level.start = Vector2(720, 600)
+	level.exit = Vector2(1300, 600)
+	for key: String in ["walls", "stars", "circles", "gravity", "movers", "hazards", "markers"]:
+		level[key] = []
+	game.world.reset(level)
+	game.camera_center = Vector2(720, 450)
+	game.zoom = 1.0
+	game.transition = 0.0
+	game.starfield.clear()
+	game.world.elapsed = 0.5
+	game.queue_redraw()
+	await _frames(display, 3)
+	var blank := display.source.get_texture().get_image()
+	game.progress.data.settings.ghost = true
+	game.queue_redraw()
+	await _frames(display, 3)
+	var texture := display.source.get_texture()
+	check(_has_color(texture, Rect2(420, 410, 100, 18), game.INK.lerp(game.PHOSPHOR, 0.7), 0.04),
+		"fastest ghost interpolates its path and renders its pale label above the ship")
+	check(_has_color(texture, Rect2(820, 482, 120, 18), game.INK.lerp(game.REWARD, 0.7), 0.04)
+		and _has_color(texture, Rect2(845, 420, 10, 5), game.INK.lerp(game.REWARD, 0.35), 0.04),
+		"all-stars ghost renders a reward-colored label below its larger ringed ship")
+	check(root.get_texture().get_image().save_png("res://build/qa/dual-ghosts.png") == OK,
+		"capture both distinguishable local ghost ships through the CRT")
+	game.world.elapsed = 1.5
+	game.queue_redraw()
+	await _frames(display, 2)
+	check(game.ghost_cursor == 1 and game.all_stars_ghost_cursor == 1,
+		"each replay advances its own cursor against flight time")
+	game._restart_after_death()
+	check(game.ghost_cursor == 0 and game.all_stars_ghost_cursor == 0,
+		"retry resets both ghost cursors")
+	game.world.reset(level)
+	game.camera_center = Vector2(720, 450)
+	game.zoom = 1.0
+	game.transition = 0.0
+	game.world.elapsed = 2.1
+	game.queue_redraw()
+	await _frames(display, 3)
+	var region := Rect2i(390, 405, 640, 100)
+	check(texture.get_image().get_region(region).get_data() == blank.get_region(region).get_data(),
+		"both ghosts disappear after their recorded paths finish")
+	game._launch(0, true, 42)
+	check(game.best_ghost.is_empty() and game.all_stars_ghost.is_empty(),
+		"endless never loads campaign ghosts")
+	game.progress.data.records.erase("0")
+
+func _test_no_minimap(display: CRTDisplay, game: Node) -> void:
+	for endless: bool in [false, true]:
+		game._launch(0, endless, 42)
+		var level: Dictionary = Campaign.endless_level() if endless else game.levels[0].duplicate(true)
+		level.bounds = Rect2(0, 0, 1440, 900)
+		level.start = Vector2(720, 450)
+		level.exit = Vector2(250, 450)
+		for key: String in ["walls", "stars", "circles", "gravity", "movers", "hazards",
+			"markers", "star_values", "safe_route"]:
+			level[key] = []
+		game.world.reset(level, false, endless, 42)
+		game.camera_center = Vector2(720, 450)
+		game.zoom = 1.0
+		game.transition = 0.0
+		game.starfield.clear()
+		game.best_ghost.clear()
+		game.queue_redraw()
+		await _frames(display, 3)
+		check(not _has_color(display.source.get_texture(), Rect2(1175, 665, 220, 110),
+			game.PHOSPHOR),
+			"%s gameplay leaves the former minimap area free of its player dot" % [
+				"endless" if endless else "campaign"])
+
+func _test_palettes(display: CRTDisplay, game: Node, final_texture: Texture2D) -> void:
+	game._launch(0, false)
+	var level: Dictionary = game.levels[0].duplicate(true)
+	level.bounds = Rect2(0, 0, 1440, 900)
+	level.start = Vector2(250, 450)
+	level.exit = Vector2(1100, 450)
+	level.walls = [Rect2(420, 340, 120, 180)]
+	level.stars = [Vector2(850, 430)]
+	level.circles = []
+	level.gravity = []
+	level.movers = []
+	game.world.reset(level)
+	game.camera_center = Vector2(720, 450)
+	game.zoom = 1.0
+	game.transition = 0.0
+	game.starfield.clear()
+	game.best_ghost.clear()
+	for id: String in FlightPalette.SCHEMES:
+		game.progress.data.settings = _display_defaults()
+		game.progress.data.settings.color_scheme = id
+		game._apply_color_scheme()
+		game.ui.apply_display_settings(game.progress.data.settings)
+		game.ui.settings_view(game.progress.data.settings)
+		await _frames(display, 2)
+		if game.ui.buttons.size() <= 12:
+			check(false, "palette settings were interrupted by %s / %s" % [game.ui.screen, game.screens])
+			return
+		game.ui.selected = 12
+		game.ui.buttons[12].grab_focus()
+		await _frames(display, 2)
+		var palette := FlightPalette.new(id)
+		check(not display.effects_enabled and not display._history_valid
+			and game.ui.buttons[12].text.contains(str(FlightPalette.SCHEMES[id][0]).to_upper())
+			and _has_color(display.source.get_texture(), Rect2(125, 96, 800, 60), game.ui.TEXT),
+			"%s renders the selected theme in the actual unfiltered menu" % id)
+		game.ui.game_hud(level, 0, false, false)
+		game.queue_redraw()
+		await _frames(display, 4)
+		var background := _sample(display.source.get_texture(), Vector2(23, 300))
+		check(absf(background.r - palette.background.r) < 0.004
+			and absf(background.g - palette.background.g) < 0.004
+			and absf(background.b - palette.background.b) < 0.004,
+			"%s paints its actual world background" % id)
+		check(_has_color(display.source.get_texture(), Rect2(248, 446, 12, 8), palette.primary)
+			and _has_color(display.source.get_texture(), Rect2(840, 420, 20, 20), game.STARLIGHT)
+			and _has_color(display.source.get_texture(), Rect2(1090, 440, 28, 20), palette.reward),
+			"%s renders independent ship, collectible and portal colors without changing shapes" % id)
+		var fill := palette.color("#27180f")
+		check(_has_color(display.source.get_texture(), Rect2(430, 370, 40, 40), fill)
+			and _has_color(display.source.get_texture(), Rect2(418, 360, 5, 100),
+				fill.lerp(palette.hazard, 0.724), 0.12),
+			"%s renders themed hazard fill and hatching/outline" % id)
+		check(display.effects_enabled and display.history_enabled and display._history_valid
+			and _has_color(final_texture, Rect2(230, 425, 50, 50), palette.primary, 0.18)
+			and final_texture.get_image().get_data() != display.source.get_texture().get_image().get_data(),
+			"%s survives the actual CRT glow, glass and temporal-history passes" % id)
+		check(final_texture.get_image().save_png("res://build/qa/theme-%s.png" % id) == OK,
+			"capture %s with live HUD, hazard, reward, portal and CRT effects" % id)
+	game.progress.data.settings = _display_defaults()
+	game._apply_color_scheme()
+	game.ui.apply_display_settings(game.progress.data.settings)
+
+func _test_hazards(display: CRTDisplay, game: Node) -> void:
+	var level := Campaign.endless_level()
+	level.bounds = Rect2(0, 0, 1440, 900)
+	level.start = Vector2(100, 500)
+	level.exit = Vector2(1350, 500)
+	var configurations: Array[Dictionary] = []
+	var index := 0
+	for kind: String in FlightHazards.INTRODUCTIONS:
+		configurations.append({"kind": kind, "lane": Rect2(200 + index * 230, 360, 160, 80),
+			"radius": 22.0 if kind == "asteroid" else 18.0,
+			"speed": FlightHazards.SPEEDS[kind], "phase": 0.0})
+		index += 1
+	level.hazards = configurations
+	game._launch(17, false)
+	game.world.reset(level)
+	game.camera_center = Vector2(720, 450)
+	game.zoom = 1.0
+	game.transition = 0.0
+	game.best_ghost.clear()
+	game.ui.game_hud(level, 17, false, false)
+	game.world.hazards[4].state = "warning"
+	game.world.hazards[4].timer = 1.0
+	game.world.hazards[4].target = Vector2(1260, 400)
+	game.queue_redraw()
+	await _frames(display, 4)
+	for actor: Dictionary in game.world.hazards:
+		check(_has_color(display.source.get_texture(), Rect2(actor.position - Vector2(24, 24),
+			Vector2(48, 48)), game.ORANGE, 0.3),
+			"%s has a visible lethal silhouette at its simulated collision position" % actor.kind)
+	var before := display.source.get_texture().get_image().get_region(Rect2i(412, 373, 40, 50)).get_data()
+	game.world.hazards[1].time = 0.8
+	game.queue_redraw()
+	await _frames(display, 2)
+	check(before != display.source.get_texture().get_image().get_region(Rect2i(412, 373, 40, 50)).get_data(),
+		"debris visibly tumbles instead of sharing the asteroid silhouette")
+	check(_has_color(display.source.get_texture(), Rect2(1145, 397, 50, 6), game.ORANGE, 0.3),
+		"interceptor locked-charge warning renders along its attack line")
+	check(_has_color(display.source.get_texture(), Rect2(1035, 387, 25, 27), game.REWARD, 0.3),
+		"optional salvage uses reward coloring distinct from the lethal rival")
+	check(root.get_texture().get_image().save_png("res://build/qa/campaign-hazards.png") == OK,
+		"capture all five new campaign hazards and the charge telegraph")
+	game._launch(14, false)
+	game.queue_redraw()
+	await _frames(display, 3)
+	check(game.ui.tutorial.text.contains("INTERCEPTOR")
+		and game.ui.tutorial.get_global_rect().end.y <= CRTDisplay.CONTENT_SIZE.y - 25,
+		"milestone briefing is visible before flight and fits within the HUD: %s / %s" % [
+			game.ui.tutorial.text, game.ui.tutorial.get_global_rect()])
+	check(root.get_texture().get_image().save_png("res://build/qa/campaign-interceptor.png") == OK,
+		"capture the real level-15 introduction and its safe encounter placement")
+
+func _test_progression(display: CRTDisplay, game: Node) -> void:
+	game._launch(6, false)
+	var shutter: Dictionary = game.world.level.shutters[0]
+	game.camera_center = shutter.position
+	game.zoom = 1.0
+	game.transition = 0.0
+	game.world.position = shutter.position - Vector2(280, 0)
+	game.world.elapsed = 1.0
+	game.queue_redraw()
+	await _frames(display, 3)
+	var aperture := Rect2i(712, 390, 16, 120)
+	var open_pixels := display.source.get_texture().get_image().get_region(aperture).get_data()
+	check(game.world.clearance(shutter.position, FlightWorld.RADIUS, game.world.elapsed) > 0
+		and _has_color(display.source.get_texture(), Rect2(610, 210, 230, 30), game.PHOSPHOR),
+		"the real shortcut renders its open aperture and countdown above the staging lane")
+	check(root.get_texture().get_image().save_png("res://build/qa/progression-shutter-open.png") == OK,
+		"capture the optional timed shortcut with its safe lower bypass")
+	game.world.elapsed = 6.0
+	game.queue_redraw()
+	await _frames(display, 2)
+	check(_has_color(display.source.get_texture(), Rect2(610, 210, 230, 30), game.ORANGE),
+		"the shutter warning countdown visibly switches to the lethal hazard color before closing")
+	game.world.elapsed = 9.0
+	game.queue_redraw()
+	await _frames(display, 2)
+	check(game.world.clearance(shutter.position, FlightWorld.RADIUS, game.world.elapsed) <= 0
+		and open_pixels != display.source.get_texture().get_image().get_region(aperture).get_data(),
+		"closed shutter panels visibly fill the same aperture blocked by simulation")
+	check(root.get_texture().get_image().save_png("res://build/qa/progression-shutter-closed.png") == OK,
+		"capture the closed shutter and its visible countdown")
+
+func _test_hdr_effects(display: CRTDisplay, game: Node, probe: SubViewport) -> void:
+	if not display.source.use_hdr_2d:
+		return
+	game._launch(0, false)
+	var level: Dictionary = game.levels[0].duplicate(true)
+	level.bounds = Rect2(0, 0, 1440, 900)
+	level.start = Vector2(720, 450)
+	level.exit = Vector2(1300, 450)
+	for key: String in ["walls", "stars", "circles", "gravity", "movers", "hazards", "markers"]:
+		level[key] = []
+	game.world.reset(level)
+	game.camera_center = Vector2(720, 450)
+	game.zoom = 1.0
+	game.transition = 0.0
+	game.starfield.clear()
+	game.particles.clear()
+	game.rings.clear()
+	var values := _display_defaults()
+	values.hdr_enabled = true
+	values.reduced_motion = true
+	game.progress.data.settings = values
+	display.apply_settings(values)
+	display.set_screen("game")
+	game.world.thrusting = true
+	game.queue_redraw()
+	await _frames(display, 3)
+	display.material_crt.set_shader_parameter("output_max_linear_value", 4.0)
+	RenderingServer.force_draw(false)
+	check(_sample(display.effects_source.get_texture(), Vector2(700, 450)).a > 0.8
+		and _sample(display.effects_source.get_texture(), Vector2(724, 450)).a < 0.01,
+		"live thrust mask follows the flame core without covering the rocket hull")
+	check(_sample(probe.get_texture(), Vector2(700, 450)).r > 1.1
+		and _sample(probe.get_texture(), Vector2(724, 450)).r <= 1.01,
+		"actual rendered thrusters exceed SDR white while the ship stays at its old brightness")
+	var source := display.source.get_texture().get_image().get_data()
+	values.hdr_thrusters = false
+	display.apply_settings(values)
+	game.queue_redraw()
+	await _frames(display, 3)
+	display.material_crt.set_shader_parameter("output_max_linear_value", 4.0)
+	RenderingServer.force_draw(false)
+	check(_sample(probe.get_texture(), Vector2(700, 450)).r <= 1.01
+		and source == display.source.get_texture().get_image().get_data(),
+		"disabling HDR thrusters removes only their HDR energy, not their original drawing")
+	game.world.state = FlightWorld.State.DEAD
+	game._feedback({"type": "death", "reason": "HULL BREACH",
+		"impact_speed": 260.0, "position": Vector2(600, 450)})
+	game._burst(Vector2(850, 450), game.REWARD, 6, 100.0)
+	game.queue_redraw()
+	await _frames(display, 3)
+	display.material_crt.set_shader_parameter("output_max_linear_value", 4.0)
+	RenderingServer.force_draw(false)
+	check(_sample(display.effects_source.get_texture(), Vector2(600, 450)).a > 0.8
+		and _sample(display.effects_source.get_texture(), Vector2(850, 450)).a < 0.01,
+		"collision feedback marks impact sparks, but reward particles remain unmarked")
+	check(_sample(probe.get_texture(), Vector2(600, 450)).r > 1.1
+		and _sample(probe.get_texture(), Vector2(850, 450)).r <= 1.01,
+		"actual collision sparks are HDR while pickup celebrations keep their old style")
+	check(probe.get_texture().get_image().save_exr("res://build/qa/hdr-collision.exr") == OK,
+		"capture floating-point collision energy and unchanged reward particles")
+	values.hdr_collisions = false
+	values.hdr_thrusters = true
+	display.apply_settings(values)
+	game.queue_redraw()
+	await _frames(display, 3)
+	check(_sample(display.effects_source.get_texture(), Vector2(600, 450)).a < 0.01,
+		"collision HDR has its own independent off switch")
+	game.particles.clear()
+	game.rings.clear()
+	values.hdr_collisions = true
+	display.apply_settings(values)
+	game._feedback({"type": "death", "reason": "FUEL EXHAUSTED",
+		"impact_speed": 0.0, "position": Vector2(600, 450)})
+	game.queue_redraw()
+	await _frames(display, 3)
+	check(_sample(display.effects_source.get_texture(), Vector2(600, 450)).a < 0.01,
+		"non-collision failures do not accidentally become HDR explosions")
+	display.set_screen("title")
+	check(not display.material_crt.get_shader_parameter("hdr_effects_enabled")
+		and display.effects_source.render_target_update_mode == SubViewport.UPDATE_DISABLED,
+		"leaving flight disables the mask and prevents stale collision HDR on title artwork")
+	game.progress.data.settings = _display_defaults()
+	display.apply_settings(game.progress.data.settings)
+	game.particles.clear()
+	game.rings.clear()
+	game.death_timer = 0.0
+
+func _run() -> void:
+	if DisplayServer.get_name() == "headless":
+		push_error("CRT rendering checks require a graphical renderer, not --headless.")
+		quit(1)
+		return
+	var watchdog := Timer.new()
+	watchdog.one_shot = true
+	root.add_child(watchdog)
+	watchdog.start(90.0)
+	watchdog.timeout.connect(func() -> void:
+		push_error("CRT rendering checks timed out waiting for a rendered frame.")
+		quit(1))
+	var display := load("res://scenes/main.tscn").instantiate() as CRTDisplay
+	var game := display.get_node("Source/Game")
+	game.pilot.free()
+	game.set_script(RenderGame)
+	game.progress.save_path = save_path
+	root.add_child(display)
+	game.progress.data.settings.hdr_enabled = false
+	display.apply_settings(game.progress.data.settings)
+	display.set_process(false)
+	game.set_process(false)
+	game.set_physics_process(false)
+	game._on_action("replay_intro", 0)
+	var startup := game.ui.root.get_child(0) as FlightStartup
+	startup.set_process(false)
+	await _frames(display, 4)
+	DirAccess.make_dir_recursive_absolute("res://build/qa")
+	var space := startup.find_child("SpaceDrift", true, false) as FlightStartup.SpaceDrift
+	space.set_process(false)
+	check(root.get_texture().get_image().save_png("res://build/qa/story-space.png") == OK,
+		"capture screen zero with the transparent car over the native starfield")
+	check(startup.adrift_label.is_visible_in_tree()
+		and startup.adrift_label.get_global_rect().end.y < startup.skip_hint.get_global_rect().position.y,
+		"the native live adrift counter fits above the opening screen's skip instructions")
+	var before_counter := startup.adrift_label.text
+	OS.delay_msec(1100)
+	startup._process(0.0)
+	check(startup.adrift_label.text != before_counter,
+		"the opening adrift counter advances after a real elapsed second")
+	var before_stars := display.source.get_texture().get_image().get_region(Rect2i(100, 100, 200, 100)).get_data()
+	space._process(3.0)
+	await _frames(display, 2)
+	var after_stars := display.source.get_texture().get_image().get_region(Rect2i(100, 100, 200, 100)).get_data()
+	check(before_stars != after_stars, "the starfield visibly drifts and twinkles behind the car")
+	startup._process(8.0)
+	await _frames(display, 2)
+	check(root.get_texture().get_image().save_png("res://build/qa/story-bubble.png") == OK,
+		"capture the flying-bubble broadcast as the first screen")
+	startup._process(8.0)
+	startup._process(5.5)
+	await _frames(display, 2)
+	check(startup.skip_hint.get_global_rect().end.y <= CRTDisplay.CONTENT_SIZE.y
+		and startup.skip_hint.is_visible_in_tree(),
+		"terminal skip instructions remain visible within the game viewport")
+	check(root.get_texture().get_image().save_png("res://build/qa/startup-terminal.png") == OK,
+		"capture Starman's update as the second screen with native Godot text")
+	startup._process(4.0)
+	startup._process(3.0)
+	await _frames(display, 2)
+	check(root.get_texture().get_image().save_png("res://build/qa/story-download.png") == OK,
+		"capture the third screen downloading at 50 percent")
+	startup._process(9.0)
+	await _frames(display, 2)
+	var mission := startup.find_child("HomeMessage", true, false) as Label
+	check(mission.is_visible_in_tree() and mission.get_global_rect().end.y < CRTDisplay.CONTENT_SIZE.y - 32,
+		"the complete mission message fits within the installation screen")
+	check(root.get_texture().get_image().save_png("res://build/qa/story-installed.png") == OK,
+		"capture installed thrusters and the native Godot mission message")
+	startup._process(14.0)
+	await _frames(display, 4)
+	check(root.get_texture().get_image().save_png("res://build/qa/crt-title.png") == OK,
+		"capture the GL-rendered title")
+	game._on_action("play", 0)
+	if game.ui.screen == "startup":
+		game._finish_startup()
+	var pilot_prompt := game.ui.root.get_child(0) as CampaignPilotPrompt
+	pilot_prompt.reduced_motion = true
+	pilot_prompt.username.text = "@ELONMUSK"
+	pilot_prompt.username.text_changed.emit(pilot_prompt.username.text)
+	await _frames(display, 3)
+	check(pilot_prompt.fan.is_visible_in_tree()
+		and pilot_prompt.fan.get_global_rect().end.x < CRTDisplay.CONTENT_SIZE.x - 32,
+		"the Elon greeting is visible and fits inside the campaign identity prompt")
+	check(root.get_texture().get_image().save_png("res://build/qa/campaign-pilot.png") == OK,
+		"capture native username entry and the case-insensitive Elon greeting")
+	pilot_prompt._guest()
+	game.transition = 0.0
+	game.queue_redraw()
+	await _frames(display, 3)
+	var flight_history: Texture2D = display.material_crt.get_shader_parameter("history_texture")
+	var title_ghost := _sample(flight_history, Vector2(160, 190)).r
+	check(title_ghost < 0.2,
+		"launching a flight cannot capture bright title lettering into temporal history (%0.4f)" % title_ghost)
+	check(root.get_texture().get_image().save_png("res://build/qa/crt-flight.png") == OK,
+		"capture gameplay and HUD through the same final shader")
+	check(not game.ui.hud.has("goals") and not game.ui.hud.has("score") and not game.ui.hud.has("streak")
+		and game.ui.hud.time.is_visible_in_tree() and game.ui.hud.stars.is_visible_in_tree(),
+		"campaign instruments retain time and stars without center mastery or score clutter")
+	check(game.ui.tutorial.get_global_rect().end.y <= CRTDisplay.CONTENT_SIZE.y - 25
+		and game.ui.thrust_left.get_global_rect().position.x > game.ui.tutorial.get_global_rect().end.x,
+		"coaching and compact Shift keys fit in separate readable bottom groups")
+	check(float(display.material_crt.get_shader_parameter("burn_in")) == 0.0
+		and float(game.progress.data.settings.burn_in) > 0.0,
+		"flight suppresses simulated title burn-in without altering saved CRT preferences")
+	var rocket: Vector2 = (game.world.position - game.camera_center) * game.zoom + CRTDisplay.CONTENT_SIZE * 0.5
+	var sample_rect := Rect2i(Vector2i(rocket + Vector2(-35, -35)), Vector2i(180, 170))
+	var source_scale := Vector2(display.source.get_texture().get_size()) / CRTDisplay.CONTENT_SIZE
+	sample_rect = Rect2i(Vector2i(Vector2(sample_rect.position) * source_scale), Vector2i(Vector2(sample_rect.size) * source_scale))
+	var stopped_ship := display.source.get_texture().get_image().get_region(sample_rect).get_data()
+	game.world.velocity = Vector2(0, 260)
+	game.queue_redraw()
+	await _frames(display, 3)
+	check(stopped_ship == display.source.get_texture().get_image().get_region(sample_rect).get_data()
+		and game.world.angle == 0.0, "changing velocity adds no arrow, rest indicator, label or drift tick around the ship")
+	game._launch(0, true, 42)
+	await _frames(display, 3)
+	var seed_caption := false
+	for item: Node in game.ui.root.find_children("*", "Label", true, false):
+		seed_caption = seed_caption or (item as Label).text == "SEED 42"
+	check(seed_caption, "the launched course seed renders in the endless HUD")
+	check(game.ui.hud.score.is_visible_in_tree() and game.ui.hud.streak.is_visible_in_tree()
+		and game.ui.hud.score.get_global_rect().end.x < game.ui.hud.streak.get_global_rect().position.x
+		and game.ui.buttons[0].get_global_rect().end.x <= CRTDisplay.CONTENT_SIZE.x - 25,
+		"endless score and streak remain readable beside stars and pause")
+	game._launch(0, false)
+	game.world.state = FlightWorld.State.COMPLETE
+	game.world.fuel = 95
+	game.ui.results(game.world, {"new_best": true, "previous_time": 12.0, "mastery": game.world.goals()}, false, 0)
+	await _frames(display, 3)
+	check(game.ui.buttons.back().get_global_rect().end.y < CRTDisplay.CONTENT_SIZE.y - 55,
+		"campaign results keep all five targets, saved mastery and Shift actions above the footer")
+	var result_text := ""
+	for item: Node in game.ui.root.find_children("*", "Label", true, false):
+		result_text += (item as Label).text + "\n"
+	check(result_text.contains("FINISH") and result_text.contains("STARS") and result_text.contains("PAR")
+		and result_text.contains("FUEL") and result_text.contains("BURNS") and result_text.contains("SAVED"),
+		"results still render all five current targets and independent saved mastery")
+	check(root.get_texture().get_image().save_png("res://build/qa/gameplay-goals-results.png") == OK,
+		"capture independent current-run and saved mastery results")
+	game.ui.level_select(game.levels, game.progress)
+	await _frames(display, 3)
+	check(game.ui.buttons[19].get_global_rect().end.y < CRTDisplay.CONTENT_SIZE.y - 120,
+		"all twenty flight-log entries retain target states without pushing actions offscreen")
+	check(game.ui.buttons[0].text.contains("F ") and game.ui.buttons[0].text.contains("T≤")
+		and game.ui.buttons[0].text.contains("90%") and game.ui.buttons[0].text.contains("B≤"),
+		"flight-log entries retain separate saved target states after live HUD removal")
+	check(root.get_texture().get_image().save_png("res://build/qa/gameplay-flight-log.png") == OK,
+		"capture all campaign target states in the flight selector")
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800)]:
+		root.size = viewport_size
+		await _frames(display, 3)
+		for index in range(3):
+			game._launch(index, false)
+			game.transition = 0.0
+			game.queue_redraw()
+			await _frames(display, 3)
+			check(game.ui.hud.time.get_global_rect().end.x < game.ui.hud.stars.get_global_rect().position.x
+				and game.ui.buttons[0].get_global_rect().end.x <= CRTDisplay.CONTENT_SIZE.x - 25
+				and game.ui.tutorial.get_global_rect().end.y <= CRTDisplay.CONTENT_SIZE.y - 25
+				and game.ui.thrust_left.get_global_rect().position.x > game.ui.tutorial.get_global_rect().end.x,
+				"opening flight %d instruments, pause, coaching and keys fit at %s" % [index + 1, viewport_size])
+			check(root.get_texture().get_image().save_png("res://build/qa/opening-%d-%dx%d.png" % [
+				index + 1, viewport_size.x, viewport_size.y]) == OK,
+				"capture opening flight %d at %s" % [index + 1, viewport_size])
+	game._launch(0, true)
+	game.world.reset(Campaign.endless_level(), false, true, 1982)
+	game.camera_focus = Vector2(1050, 500)
+	game.zoom = 0.85
+	game._snap_camera()
+	game.transition = 0.0
+	game.queue_redraw()
+	await _frames(display, 3)
+	check(root.get_texture().get_image().save_png("res://build/qa/endless-satellites.png") == OK,
+		"capture endless pillars as solar-array satellites at gameplay scale")
+	var walls: Array = game.world.level.walls.duplicate()
+	var pillar: Rect2 = walls[1]
+	var center: Vector2 = (pillar.get_center() - game.camera_center) * game.zoom + CRTDisplay.CONTENT_SIZE * 0.5
+	var source_image := display.source.get_texture().get_image()
+	var pixel_scale := Vector2(source_image.get_size()) / CRTDisplay.CONTENT_SIZE
+	var body_region := Rect2i(Vector2i((center - Vector2(12, 20)) * pixel_scale),
+		Vector2i(Vector2(24, 40) * pixel_scale))
+	var satellite_pixels := source_image.get_region(body_region).get_data()
+	var markers: Array = game.world.level.markers
+	game.world.level.markers = []
+	game.queue_redraw()
+	await _frames(display, 2)
+	check(source_image.get_data() == display.source.get_texture().get_image().get_data(),
+		"endless encounter and bonus-route metadata add no on-screen text notes")
+	game.world.level.markers = markers
+	var clearance: float = game.world.clearance(pillar.get_center(), 0, game.world.elapsed)
+	game.world.endless = false
+	game.queue_redraw()
+	await _frames(display, 2)
+	check(satellite_pixels != display.source.get_texture().get_image().get_region(body_region).get_data(),
+		"endless pillars use distinct satellite artwork while campaign pillars retain their wall rendering")
+	check(game.world.level.walls == walls
+		and game.world.clearance(pillar.get_center(), 0, game.world.elapsed) == clearance,
+		"satellite rendering preserves obstacle geometry and collision clearance")
+	# Read a retained target, not the platform's potentially double-buffered window.
+	var probe := SubViewport.new()
+	probe.size = Vector2i(CRTDisplay.CONTENT_SIZE)
+	probe.disable_3d = true
+	probe.use_hdr_2d = display.source.use_hdr_2d
+	probe.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(probe)
+	var final_plate := TextureRect.new()
+	final_plate.size = CRTDisplay.CONTENT_SIZE
+	final_plate.texture = display.source.get_texture()
+	final_plate.material = display.material_crt
+	probe.add_child(final_plate)
+	await _test_no_minimap(display, game)
+	await _test_dual_ghosts(display, game)
+	await _test_palettes(display, game, probe.get_texture())
+	await _test_hazards(display, game)
+	await _test_progression(display, game)
+	await _test_hdr_effects(display, game, probe)
+	game.hide()
+	game.ui.hide()
+	var black := ColorRect.new()
+	black.size = CRTDisplay.CONTENT_SIZE
+	black.color = Color.BLACK
+	display.source.add_child(black)
+	var marker := ColorRect.new()
+	marker.position = Vector2(240, 400)
+	marker.size = Vector2(64, 48)
+	marker.color = Color(1.0, 0.65, 0.25)
+	display.source.add_child(marker)
+	var values := _display_defaults()
+	for key: String in ["curvature_enabled", "alignment_enabled", "rounded_corners",
+		"vignette_enabled", "reflection_enabled", "glow_enabled", "burn_enabled",
+		"scanlines_enabled", "roll_enabled", "jitter_enabled", "tear_enabled",
+		"hold_enabled", "ghost_enabled", "noise_enabled"]:
+		values[key] = false
+	for key: String in ["corner_darkness", "edge_shadow", "bezel_shadow", "glass_tint", "motion_blur"]:
+		values[key] = 0.0
+	values.trail_intensity = 0.8
+	values.persistence_duration = 0.5
+	values.persistence_cap = 0.7
+	display.apply_settings(values)
+	display.set_screen("game")
+	await _frames(display, 3)
+	var old_position := marker.position + marker.size * 0.5
+	var history: Texture2D = display.material_crt.get_shader_parameter("history_texture")
+	check(_sample(history, old_position).r > 0.6 and _sample(history, old_position).r <= 0.71,
+		"feedback captures bright source highlights and enforces the brightness cap")
+	marker.position.x += 320
+	await _frames(display, 1)
+	history = display.material_crt.get_shader_parameter("history_texture")
+	var after_move := _sample(history, old_position).r
+	check(_sample(display.source.get_texture(), old_position).r < 0.01 and after_move > 0.3,
+		"previous-frame information leaves a trail where the current source is black")
+	check(_sample(probe.get_texture(), old_position).r > 0.1,
+		"the final GL pass displays temporal phosphor afterglow")
+	await _frames(display, 30)
+	history = display.material_crt.get_shader_parameter("history_texture")
+	var faded := _sample(history, old_position).r
+	check(faded < after_move * 0.05,
+		"history fades instead of accumulating stale frames (%0.4f -> %0.4f)" % [after_move, faded])
+	values.persistence_duration = 2.0
+	values.decay_rate = 0.25
+	display.apply_settings(values)
+	await _frames(display, 4)
+	var slow_trail_position := marker.position + marker.size * 0.5
+	marker.position.x += 180
+	await _frames(display, 128, 1.0 / 15.0)
+	history = display.material_crt.get_shader_parameter("history_texture")
+	check(_sample(history, slow_trail_position).r < 0.025,
+		"slow-decay 8-bit feedback does not get stuck at a quantization floor")
+	values.persistence_enabled = false
+	display.apply_settings(values)
+	await _frames(display, 2)
+	check(_sample(probe.get_texture(), old_position).r < 0.01,
+		"disabling persistence removes previous-frame imagery immediately")
+	values.warm_highlights = 0.0
+	display.apply_settings(values)
+	await _frames(display, 2)
+	var highlight_position := marker.position + marker.size * 0.5
+	var original_highlight := _sample(probe.get_texture(), highlight_position)
+	values.warm_highlights = 0.85
+	display.apply_settings(values)
+	await _frames(display, 2)
+	var bright_highlight := _sample(probe.get_texture(), highlight_position)
+	check(bright_highlight.g > original_highlight.g + 0.15
+		and bright_highlight.r > bright_highlight.g and bright_highlight.g > bright_highlight.b,
+		"warm highlight boost visibly brightens orange without losing its hue")
+	marker.color = Color("#120b08")
+	await _frames(display, 2)
+	var dark_pixel := _sample(probe.get_texture(), highlight_position)
+	check(absf(dark_pixel.r - marker.color.r) < 0.01,
+		"warm highlight boost leaves deep amber shadows unchanged")
+	marker.color = Color(0.2, 0.6, 1.0)
+	await _frames(display, 2)
+	check(absf(_sample(probe.get_texture(), highlight_position).g - marker.color.g) < 0.01,
+		"warm highlight boost preserves non-warm palette colors")
+	marker.color = Color(1.0, 0.65, 0.25)
+	values.glow_enabled = true
+	display.apply_settings(values)
+	await _frames(display, 2)
+	var halo_position := marker.position + Vector2(-4, marker.size.y * 0.5)
+	var bright_halo := _sample(probe.get_texture(), halo_position)
+	var bloomed_highlight := _sample(probe.get_texture(), highlight_position)
+	check(bloomed_highlight.r > bloomed_highlight.g and bloomed_highlight.g < 0.97
+		and bloomed_highlight.g > bloomed_highlight.b + 0.15,
+		"SDR bloom preserves orange highlight detail instead of clipping to pale white: %s" % bloomed_highlight)
+	values.warm_highlights = 0.0
+	display.apply_settings(values)
+	await _frames(display, 2)
+	check(bright_halo.g > _sample(probe.get_texture(), halo_position).g + 0.015,
+		"warm highlights emit a wider, brighter halo through the actual GL bloom pass")
+	values.warm_highlights = 0.85
+	display.apply_settings(values)
+	await _frames(display, 2)
+	check(probe.get_texture().get_image().save_png("res://build/qa/warm-highlights.png") == OK,
+		"capture bright orange phosphor and its bloom against black")
+	values.glow_enabled = false
+	values.warm_highlights = 0.0
+	marker.color = Color("#ffb32e")
+	display.apply_settings(values)
+	await _frames(display, 2)
+	var original_yellow := _sample(probe.get_texture(), highlight_position)
+	values.warm_highlights = 0.85
+	display.apply_settings(values)
+	await _frames(display, 2)
+	var bright_yellow := _sample(probe.get_texture(), highlight_position)
+	check(bright_yellow.g > original_yellow.g + 0.12
+		and bright_yellow.g > bright_yellow.b + 0.3,
+		"SDR yellow highlights gain brightness while retaining their golden saturation")
+	marker.color = Color(1.0, 0.65, 0.25)
+	values.glow_enabled = false
+	values.curvature_enabled = true
+	values.curvature = 1.0
+	values.curvature_x = 0.12
+	values.curvature_y = 0.06
+	values.edge_stretch = 0.02
+	values.overscan = 0.01
+	values.alignment_enabled = true
+	values.offset_x = 0.02
+	values.offset_y = -0.01
+	values.scale_x = 1.025
+	values.scale_y = 0.975
+	values.image_rotation = 1.5
+	display.apply_settings(values)
+	await _frames(display, 2)
+	var target := marker.position + marker.size * 0.5
+	var pointer := target / CRTDisplay.CONTENT_SIZE * display.size
+	for i in range(32):
+		pointer += (target - display.display_to_content(pointer)) / CRTDisplay.CONTENT_SIZE * display.size * 0.65
+	check(_sample(probe.get_texture(), pointer / display.size * CRTDisplay.CONTENT_SIZE).r > 0.95,
+		"CPU pointer remapping matches GL curvature, stretching, overscan, offsets, scaling and rotation")
+	values.persistence_enabled = true
+	display.apply_settings(values)
+	await _frames(display, 2)
+	display.set_screen("settings")
+	await _frames(display, 1)
+	check(not display._history_valid and not display.history_enabled,
+		"settings bypass temporal rendering and invalidate history")
+	check(_sample(probe.get_texture(), marker.position + marker.size * 0.5).r > 0.95,
+		"unfiltered settings bypass phosphor brightness and glass processing")
+	root.size = Vector2i(960, 600)
+	await _frames(display, 3)
+	check(display.source.size == Vector2i(display.size)
+		and display.buffers[0].size == Vector2i(display.size) / 2,
+		"GL render targets follow a resized window")
+	marker.queue_free()
+	black.queue_free()
+	game.show()
+	game.ui.show()
+	values = _display_defaults()
+	display.apply_settings(values)
+	game.ui.crt_settings_view(values, 3)
+	await _frames(display, 3)
+	check(root.get_texture().get_image().save_png("res://build/qa/crt-settings.png") == OK,
+		"capture readable, unfiltered calibration controls")
+	game.ui.settings_view(values)
+	await _frames(display, 3)
+	check(game.ui.buttons.back().get_global_rect().end.y < CRTDisplay.CONTENT_SIZE.y - 50.0,
+		"basic settings keeps its Back button above the footer after resizing")
+	check(root.get_texture().get_image().save_png("res://build/qa/crt-preferences.png") == OK,
+		"capture the scrollable preferences screen")
+	game.ui.audio_settings_view(FlightProgress.default_settings(), 0)
+	await _frames(display, 3)
+	check(not display.effects_enabled and root.get_texture().get_image().save_png("res://build/qa/arcade-audio.png") == OK,
+		"audio calibration renders as a readable, unfiltered menu")
+	history = null
+	flight_history = null
+	probe.queue_free()
+	display.queue_free()
+	watchdog.queue_free()
+	await process_frame
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(save_path)
+	print("CRT render results: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)

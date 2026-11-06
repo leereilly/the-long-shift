@@ -1,0 +1,32 @@
+[gd_scene format=3 uid="uid://d1s2jhdnnd8iw"]
+
+[ext_resource type="Script" uid="uid://dlhp7002m8s0r" path="res://scripts/main.gd" id="1"]
+[ext_resource type="Script" uid="uid://bbqkypqqm3auj" path="res://scripts/crt_display.gd" id="2"]
+
+[node name="ShiftHappens" type="Control" unique_id=637423100]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("2")
+
+[node name="Source" type="SubViewport" parent="." unique_id=1263821988]
+disable_3d = true
+size = Vector2i(1440, 900)
+render_target_update_mode = 4
+
+[node name="Game" type="Node2D" parent="Source" unique_id=1540693433]
+script = ExtResource("1")
+
+[node name="Output" type="TextureRect" parent="." unique_id=1158137407]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+expand_mode = 1

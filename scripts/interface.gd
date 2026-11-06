@@ -1,0 +1,671 @@
+class_name FlightInterface
+extends CanvasLayer
+
+signal action_requested(action: String, value: int)
+
+var palette := FlightPalette.new()
+var INK := Color("#120b08")
+var AMBER := Color("#ffb32e")
+var TEXT := Color("#ffe1a3")
+var MUTED := Color("#c6945d")
+var ORANGE := Color("#ff8c24")
+const WORDMARK := preload("res://assets/title/wordmark.svg")
+
+var root: Control
+var buttons: Array[Button] = []
+var selected := 0
+var screen := "title"
+var hud: Dictionary = {}
+var toast: Label
+var tutorial: Label
+var thrust_left: Label
+var thrust_right: Label
+var _theme: Theme
+var display: CRTDisplay
+var crt: TextureRect
+var crt_page := 0
+var audio_page := 0
+var audio_setting_keys: Array[String] = []
+var pilot: GitHubPilot
+var pilot_avatar: TextureRect
+
+func _ready() -> void:
+	layer = 10
+	root = Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+	_theme = Theme.new()
+	_theme.default_font = ThemeDB.fallback_font
+	_theme.default_font_size = 20
+	_style_theme()
+	root.theme = _theme
+	crt = display.output
+	display.set_burn_texture(_burn_pattern())
+	if pilot != null:
+		pilot.avatar_updated.connect(_update_pilot_avatar)
+
+func apply_palette(value: FlightPalette) -> void:
+	palette = value
+	INK = palette.background
+	AMBER = palette.primary
+	TEXT = palette.color("#ffe1a3")
+	MUTED = palette.color("#c6945d")
+	ORANGE = palette.hazard
+	_style_theme()
+
+func _style_theme() -> void:
+	_theme.set_color("font_color", "Label", TEXT)
+	_theme.set_color("font_color", "Button", TEXT)
+	_theme.set_color("font_hover_color", "Button", AMBER)
+	_theme.set_color("font_focus_color", "Button", AMBER)
+	_theme.set_color("font_disabled_color", "Button", palette.color("#80603e"))
+	for state_name: String in ["normal", "hover", "pressed", "focus", "disabled"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = palette.color("#39220e") if state_name in ["hover", "focus"] else palette.color("#1b100a")
+		box.border_color = AMBER if state_name in ["hover", "focus", "pressed"] else palette.color("#69431f")
+		box.set_border_width_all(1)
+		box.set_corner_radius_all(2)
+		box.content_margin_left = 22
+		box.content_margin_right = 22
+		box.content_margin_top = 12
+		box.content_margin_bottom = 12
+		_theme.set_stylebox(state_name, "Button", box)
+	for key: String in ["font_color", "caret_color", "font_placeholder_color", "selection_color"]:
+		if palette.id == "defaultamber":
+			if _theme.has_color(key, "LineEdit"):
+				_theme.clear_color(key, "LineEdit")
+		else:
+			_theme.set_color(key, "LineEdit", Color(AMBER, 0.25) if key == "selection_color" else TEXT)
+	for state_name: String in ["normal", "focus"]:
+		if palette.id == "defaultamber":
+			if _theme.has_stylebox(state_name, "LineEdit"):
+				_theme.clear_stylebox(state_name, "LineEdit")
+		else:
+			_theme.set_stylebox(state_name, "LineEdit", _theme.get_stylebox(state_name, "Button"))
+
+func apply_display_settings(settings: Dictionary) -> void:
+	display.apply_settings(settings)
+
+func update_display_motion(velocity: Vector2) -> void:
+	display.update_motion(velocity)
+
+func _burn_pattern() -> ViewportTexture:
+	var plate := SubViewport.new()
+	plate.size = Vector2i(1440, 900)
+	plate.transparent_bg = true
+	plate.disable_3d = true
+	plate.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(plate)
+	var title_mark := TextureRect.new()
+	title_mark.texture = WORDMARK
+	title_mark.position = Vector2(790, 145)
+	title_mark.size = Vector2(540, 202)
+	plate.add_child(title_mark)
+	var system_mark := _label("SH / FLIGHT SYSTEMS", 16, Color.WHITE)
+	system_mark.position = Vector2(64, 26)
+	plate.add_child(system_mark)
+	var telemetry_mark := _label("FUEL  [||||||||||]  100%                 FLIGHT SYSTEMS / ONLINE", 17, Color.WHITE)
+	telemetry_mark.position = Vector2(32, 800)
+	plate.add_child(telemetry_mark)
+	return plate.get_texture()
+
+func clear(next_screen: String) -> void:
+	screen = next_screen
+	display.set_screen(next_screen)
+	buttons.clear()
+	hud.clear()
+	selected = 0
+	tutorial = null
+	toast = null
+	thrust_left = null
+	thrust_right = null
+	pilot_avatar = null
+	for child: Node in root.get_children():
+		root.remove_child(child)
+		child.queue_free()
+
+func _label(text: String, font_size := 20, color: Variant = null) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", TEXT if color == null else color)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label
+
+func _margin(parent: Control, left: int, top: int, right: int, bottom: int) -> MarginContainer:
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", left)
+	margin.add_theme_constant_override("margin_top", top)
+	margin.add_theme_constant_override("margin_right", right)
+	margin.add_theme_constant_override("margin_bottom", bottom)
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(margin)
+	return margin
+
+func _vbox(parent: Node, spacing := 12) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", spacing)
+	parent.add_child(box)
+	return box
+
+func _button(parent: Node, text: String, action: String, value := 0, disabled := false) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.custom_minimum_size = Vector2(0, 53)
+	button.disabled = disabled
+	button.pressed.connect(func() -> void: action_requested.emit(action, value))
+	button.mouse_entered.connect(func() -> void:
+		if not button.disabled:
+			selected = buttons.find(button)
+			button.grab_focus())
+	parent.add_child(button)
+	buttons.append(button)
+	return button
+
+func _focus_first() -> void:
+	for i in range(buttons.size()):
+		if not buttons[i].disabled:
+			selected = i
+			buttons[i].grab_focus()
+			break
+
+func cycle() -> void:
+	if buttons.is_empty():
+		return
+	for i in range(buttons.size()):
+		selected = (selected + 1) % buttons.size()
+		if not buttons[selected].disabled:
+			buttons[selected].grab_focus()
+			return
+
+func confirm() -> void:
+	if not buttons.is_empty() and not buttons[selected].disabled:
+		buttons[selected].pressed.emit()
+
+func focus_option(index: int) -> void:
+	selected = index
+	buttons[index].grab_focus()
+	var scroll := buttons[index].get_parent().get_parent() as ScrollContainer
+	if scroll != null:
+		# Rebuilt containers need their layout pass before restoring a scrolled option.
+		scroll.ensure_control_visible.call_deferred(buttons[index])
+
+func _footer(text := "LEFT SHIFT   select     /     RIGHT SHIFT   confirm     /     mouse works too") -> void:
+	var margin := _margin(root, 64, 0, 64, 25)
+	var label := _label(text, 16, MUTED)
+	label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	margin.add_child(label)
+
+func _topline(right_text: String) -> void:
+	var margin := _margin(root, 64, 26, 64, 0)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	margin.add_child(row)
+	row.add_child(_label("SH / FLIGHT SYSTEMS", 16, AMBER))
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+	var context := _label(right_text, 16, MUTED)
+	context.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(context)
+
+func _update_pilot_avatar() -> void:
+	if is_instance_valid(pilot_avatar):
+		pilot_avatar.texture = pilot.avatar
+		pilot_avatar.visible = pilot.avatar != null
+
+func startup_view() -> FlightStartup:
+	clear("startup")
+	var startup := FlightStartup.new()
+	startup.apply_palette(palette)
+	startup.reduced_motion = bool(display.settings.get("reduced_motion", false))
+	root.add_child(startup)
+	return startup
+
+func pilot_view() -> CampaignPilotPrompt:
+	clear("pilot")
+	var prompt := CampaignPilotPrompt.new()
+	prompt.palette = palette
+	prompt.pilot = pilot
+	prompt.reduced_motion = bool(display.settings.get("reduced_motion", false))
+	root.add_child(prompt)
+	return prompt
+
+func title(progress: FlightProgress) -> void:
+	clear("title")
+	_topline("INDEPENDENT ARCADE DIVISION  /  001")
+	var brand_margin := _margin(root, 0, 105, 80, 500)
+	brand_margin.anchor_left = 0.53
+	var brand := _vbox(brand_margin, 12)
+	brand.add_child(_label("A TWO-BUTTON FLIGHT EXPERIMENT", 15, AMBER))
+	var wordmark := TextureRect.new()
+	wordmark.name = "TitleWordmark"
+	wordmark.texture = WORDMARK
+	wordmark.custom_minimum_size = Vector2(0, 202)
+	wordmark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	wordmark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	wordmark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wordmark.accessibility_name = "SHIFT HAPPENS"
+	brand.add_child(wordmark)
+	brand.add_child(_label("Two keys. One rocket. Zero brakes.", 23, TEXT))
+	var menu_margin := _margin(root, 80, 460, 0, 35)
+	menu_margin.anchor_right = 0.37
+	var box := _vbox(menu_margin, 8)
+	for item: Array in [
+		["01    CONTINUE CAMPAIGN" if progress.data.campaign_intro_seen else "01    PLAY CAMPAIGN", "play"],
+		["02    ENDLESS", "endless"],
+		["03    FLIGHT LOG", "levels"],
+		["04    SETTINGS / AUDIO + CRT", "settings"],
+		["05    EXIT GAME", "exit"]]:
+		var button := _button(box, item[0], item[1])
+		button.custom_minimum_size.y = 42
+		button.add_theme_font_size_override("font_size", 18)
+		for state_name: String in ["normal", "hover", "pressed", "focus"]:
+			var style := StyleBoxFlat.new()
+			style.bg_color = palette.color("#30200f") if state_name in ["hover", "focus", "pressed"] else Color(INK, 0.65)
+			style.border_color = AMBER if state_name in ["hover", "focus", "pressed"] else palette.color("#69431f")
+			style.border_width_left = 3 if state_name in ["hover", "focus", "pressed"] else 1
+			style.content_margin_left = 18
+			button.add_theme_stylebox_override(state_name, style)
+	var stats := _label("%02d / 20 FLIGHTS UNLOCKED     %s m TRAVELED\nFORWARD BEST %06d  /  LEGACY %06d  /  CRASHES %d" % [
+		int(progress.data.unlocked), _number(float(progress.data.distance)),
+		int(progress.data.get("endless_forward_best", 0)), int(progress.data.endless_best), int(progress.data.deaths)], 14, MUTED)
+	box.add_child(stats)
+	box.add_child(_label("L / R SHIFT   rotate left / right\nBOTH   thrust   /   RELEASE   coast", 15, MUTED))
+	_footer("LEFT SHIFT   select     /     RIGHT SHIFT   confirm")
+	_focus_first()
+
+func exit_view() -> void:
+	clear("exit")
+	_overlay()
+	_topline("FLIGHT SYSTEMS  /  POWER OFF")
+	var column := _vbox(_margin(root, 360, 300, 360, 200), 24)
+	column.add_child(_label("Exit game?", 40))
+	column.add_child(_label("Your progress will be saved.", 22, MUTED))
+	_button(column, "YES / LEFT SHIFT", "exit_confirm")
+	_button(column, "NO / RIGHT SHIFT", "back")
+	_footer("LEFT SHIFT   yes, exit     /     RIGHT SHIFT   no, return     /     ESC   cancel")
+	focus_option(1)
+
+func exit_complete_view() -> void:
+	clear("exited")
+	_overlay()
+	var column := _vbox(_margin(root, 360, 300, 360, 200), 24)
+	column.add_child(_label("Flight systems offline.", 40))
+	column.add_child(_label("Progress saved. You can close this tab.", 22, MUTED))
+
+func level_select(levels: Array[Dictionary], progress: FlightProgress) -> void:
+	clear("levels")
+	_topline("CAMPAIGN  /  FLIGHT LOG")
+	var margin := _margin(root, 80, 105, 80, 95)
+	var column := _vbox(margin, 15)
+	column.add_child(_label("Choose your next bad idea.", 40))
+	column.add_child(_label("F finish / ★ all stars / T par time / 90% fuel + delivery / B few burns. Earn separately; + saved.", 17, MUTED))
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 14)
+	column.add_child(grid)
+	for i in range(levels.size()):
+		var record: Dictionary = progress.data.records.get(str(i), {})
+		var unlocked := i < int(progress.data.unlocked) or bool(progress.data.settings.practice)
+		var status := "%s  /  %.2fs" % [record.medal, float(record.time)] if not record.is_empty() else "READY" if unlocked else "LOCKED"
+		var earned := progress.achievements(i)
+		status += "\n%sF %s★ %sT≤%ds %s90%% %sB≤%d" % [
+			"+" if earned.get("finish", false) else "-", "+" if earned.get("stars", false) else "-",
+			"+" if earned.get("time", false) else "-", int(levels[i].par),
+			"+" if earned.get("fuel", false) else "-", "+" if earned.get("burns", false) else "-", int(levels[i].burn_target)]
+		var button := _button(grid, "%02d  %s\n%s" % [i + 1, levels[i].name, status], "level", i, not unlocked)
+		button.custom_minimum_size = Vector2(300, 91)
+		button.add_theme_font_size_override("font_size", 17)
+	var navigation := HBoxContainer.new()
+	navigation.add_theme_constant_override("separation", 16)
+	column.add_child(navigation)
+	_button(navigation, "REPLAY INTRODUCTION", "replay_intro")
+	_button(navigation, "BACK TO FLIGHT DECK", "back")
+	_footer("LEFT SHIFT   next flight     /     RIGHT SHIFT   launch     /     practice opens every flight")
+	_focus_first()
+
+func settings_view(settings: Dictionary) -> void:
+	clear("settings")
+	_overlay()
+	_topline("CONFIGURATION  /  PILOT PREFERENCES")
+	var margin := _margin(root, 120, 100, 120, 95)
+	var column := _vbox(margin, 11)
+	column.add_child(_label("Make yourself comfortable.", 40))
+	column.add_child(_label("Select an option to cycle it. Preferences are saved automatically.", 19, MUTED))
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	column.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 20)
+	grid.add_theme_constant_override("v_separation", 14)
+	scroll.add_child(grid)
+	var options := [
+		["SOUND EFFECTS", "sfx", "%d%%" % roundi(float(settings.sfx) * 100)],
+		["MUSIC", "music", "%d%%" % roundi(float(settings.music) * 100)],
+		["MUTE ALL AUDIO", "mute", "ON" if settings.mute else "OFF"],
+		["REDUCED MOTION / FLASH", "reduced_motion", "ON" if settings.reduced_motion else "OFF"],
+		["SCREEN SHAKE", "shake", "%d%%" % roundi(float(settings.shake) * 100)],
+		["HIGH CONTRAST", "contrast", "ON" if settings.contrast else "OFF"],
+		["PRACTICE MODE", "practice", "ON" if settings.practice else "OFF"],
+		["PERSONAL-BEST GHOSTS", "ghost", "ON" if settings.ghost else "OFF"],
+		["SCREEN BURN-IN", "burn_in", _intensity(float(settings.burn_in))],
+		["SCANLINES", "scanlines", _intensity(float(settings.scanlines))],
+		["MOTION BLUR", "motion_blur", _intensity(float(settings.motion_blur))],
+		["CURVED SCREEN", "curvature", _intensity(float(settings.curvature))],
+		["COLOR SCHEME", "color_scheme", FlightPalette.SCHEMES[settings.get("color_scheme", "defaultamber")][0].to_upper()]
+	]
+	for i in range(options.size()):
+		var option: Array = options[i]
+		var button := _button(grid, "%s\n%s" % [option[0], option[2]], "setting", i)
+		button.custom_minimum_size = Vector2(380, 80)
+		button.add_theme_font_size_override("font_size", 17)
+	column.add_child(_label("High contrast bypasses CRT effects. Reduced motion disables afterglow and instability.\nSettings stay unfiltered. Return to flight to see your calibration.", 17, MUTED))
+	column.add_child(_label("PRACTICE: unlimited fuel, checkpoints, all levels. No records or unlocks.", 17, MUTED))
+	_button(column, "AUDIO / ARCADE SOUND ENGINE", "audio")
+	_button(column, "ADVANCED CRT CALIBRATION", "crt")
+	_button(column, "BACK", "back")
+	_footer()
+	_focus_first()
+
+func audio_settings_view(settings: Dictionary, page := 0) -> void:
+	clear("audio")
+	_overlay()
+	audio_page = clampi(page, 0, ArcadeAudioProfile.PATCHES.size() + 2)
+	audio_setting_keys.clear()
+	_topline("AUDIO  /  PROCEDURAL CABINET SYNTHESIZER")
+	var margin := _margin(root, 80, 90, 80, 75)
+	var column := _vbox(margin, 12)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 16)
+	column.add_child(tabs)
+	for item: Array in [["MIXER / QUALITY", 0], ["SPEAKER / PRESETS", 1], ["SOUND LIBRARY", 2]]:
+		_button(tabs, item[0], "audio_page", item[1])
+	var heading := "MIXER / QUALITY" if audio_page == 0 else "SPEAKER / PRESETS"
+	var effect := ""
+	if audio_page == 2:
+		heading = "SOUND LIBRARY / PREVIEW + TUNE"
+	elif audio_page >= 3:
+		effect = ArcadeAudioProfile.PATCHES.keys()[audio_page - 3]
+		heading = ArcadeAudioProfile.PATCHES[effect].label
+	column.add_child(_label(heading, 34))
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	column.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 12)
+	scroll.add_child(grid)
+	if audio_page == 1:
+		for i in range(3):
+			_button(grid, ArcadeAudioProfile.PRESETS[i], "audio_preset", i).add_theme_font_size_override("font_size", 17)
+	var specs: Dictionary = ArcadeAudioProfile.PARAMETERS if effect.is_empty() else ArcadeAudioProfile.effect_specs(effect)
+	if audio_page == 2:
+		var keys := ArcadeAudioProfile.PATCHES.keys()
+		for i in range(keys.size()):
+			var card := _vbox(grid, 4)
+			card.add_child(_label(ArcadeAudioProfile.PATCHES[keys[i]].label, 17, AMBER))
+			_button(card, "PREVIEW", "audio_preview", i)
+			_button(card, "TUNE / ENABLE", "audio_page", i + 3)
+	else:
+		for key: String in specs:
+			var spec: Array = specs[key]
+			if effect.is_empty() and (int(spec[5]) != audio_page or key == "audio_preset"):
+				continue
+			audio_setting_keys.append(key)
+			var value: Variant = settings[key]
+			var text := ("ON" if value else "OFF") if value is bool else str(snappedf(float(value), 0.001))
+			if key == "audio_quality":
+				text = "%d Hz" % ArcadeAudioProfile.RATES[int(value)]
+			var button := _button(grid, "%s\n%s" % [spec[0], text], "audio_setting", audio_setting_keys.size() - 1)
+			button.custom_minimum_size = Vector2(380, 76)
+			button.add_theme_font_size_override("font_size", 17)
+		if not effect.is_empty():
+			_button(grid, "PREVIEW THIS SOUND", "audio_preview", audio_page - 3)
+	column.add_child(_label("CABINET: %s   /   No external samples. Previews respect mute and effect switches.\nThruster previews run for one second. Music and speaker artifacts have independent levels." % ArcadeAudioProfile.PRESETS[int(settings.audio_preset)], 17, MUTED))
+	_button(column, "BACK TO SETTINGS", "back")
+	_footer()
+	_focus_first()
+
+func crt_settings_view(settings: Dictionary, page := 0) -> void:
+	clear("crt")
+	_overlay()
+	crt_page = wrapi(page, 0, CRTProfile.PAGES.size())
+	_topline("CRT CALIBRATION  /  %02d OF %02d" % [crt_page + 1, CRTProfile.PAGES.size()])
+	var margin := _margin(root, 80, 100, 80, 80)
+	var column := _vbox(margin, 12)
+	column.add_child(_label(CRTProfile.PAGES[crt_page], 36))
+	column.add_child(_label("Select to cycle. Values save automatically. This interface is unfiltered.", 18, MUTED))
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	column.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 12)
+	scroll.add_child(grid)
+	var keys := CRTProfile.PARAMETERS.keys()
+	for i in range(keys.size()):
+		var key: String = keys[i]
+		var spec: Array = CRTProfile.PARAMETERS[key]
+		if int(spec[5]) != crt_page:
+			continue
+		var value: Variant = settings[key]
+		var text := ("ON" if value else "OFF") if value is bool else ("%0.4f" % float(value)).trim_suffix("0").trim_suffix("0").trim_suffix("0").trim_suffix(".")
+		var button := _button(grid, "%s\n%s" % [spec[0], text], "crt_setting", i)
+		button.custom_minimum_size = Vector2(380, 76)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_font_size_override("font_size", 16)
+		button.tooltip_text = "Range %s to %s; step %s" % [spec[2], spec[3], spec[4]]
+	var navigation := HBoxContainer.new()
+	navigation.add_theme_constant_override("separation", 20)
+	column.add_child(navigation)
+	_button(navigation, "< PREVIOUS", "crt_page", crt_page - 1)
+	_button(navigation, "NEXT >", "crt_page", crt_page + 1)
+	_button(navigation, "BACK TO SETTINGS", "back")
+	column.add_child(_label("Afterglow: half-resolution feedback, no duplicate scene rendering.\nBurn-in is simulated artwork, not physical monitor damage.", 17, MUTED))
+	_focus_first()
+
+static func _intensity(value: float) -> String:
+	return "OFF" if is_zero_approx(value) else "%d%%" % roundi(value * 100.0)
+
+func game_hud(level: Dictionary, index: int, is_endless: bool, is_practice: bool) -> void:
+	clear("game")
+	var margin := _margin(root, 32, 25, 32, 0)
+	var row := HBoxContainer.new()
+	row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_theme_constant_override("separation", 26)
+	margin.add_child(row)
+	var identity := HBoxContainer.new()
+	identity.name = "FlightIdentity"
+	identity.add_theme_constant_override("separation", 12)
+	identity.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(identity)
+	var identified := pilot != null and pilot.eligible
+	if identified:
+		identity.name = "PilotBadge"
+		pilot_avatar = TextureRect.new()
+		pilot_avatar.custom_minimum_size = Vector2(48, 48)
+		pilot_avatar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		pilot_avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pilot_avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pilot_avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		identity.add_child(pilot_avatar)
+		_update_pilot_avatar()
+	var names := _vbox(identity, 1)
+	if identified:
+		names.custom_minimum_size.x = 330
+		var username := _label("@" + pilot.login, 18, AMBER)
+		username.name = "PilotHandle"
+		username.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		username.clip_text = true
+		username.tooltip_text = username.text
+		username.mouse_filter = Control.MOUSE_FILTER_PASS
+		names.add_child(username)
+	names.add_child(_label("ENDLESS / SURVIVAL" if is_endless else "%02d / %s" % [index + 1, Campaign.WORLDS[int(level.world)]], 14, AMBER))
+	names.add_child(_label(level.name, 24))
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+	var fields := [["time", "FLIGHT TIME"], ["stars", "STARS"]]
+	if is_endless:
+		fields = [["time", "FLIGHT TIME"], ["score", "SCORE"], ["streak", "STREAK"], ["stars", "STARS"]]
+	for item: Array in fields:
+		var group := _vbox(row, 2)
+		group.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		group.add_child(_label(item[1], 14, MUTED))
+		var label := _label("0", 28, AMBER if item[0] == "streak" else TEXT)
+		group.add_child(label)
+		hud[item[0]] = label
+	var pause := _button(row, "II", "pause")
+	pause.custom_minimum_size = Vector2(55, 53)
+	pause.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pause.tooltip_text = "Pause flight. Switching tabs also pauses safely."
+	var bottom := _margin(root, 32, 0, 32, 32)
+	bottom.anchor_top = 0.88
+	var bottom_row := HBoxContainer.new()
+	bottom_row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	bottom.add_child(bottom_row)
+	var telemetry := _vbox(bottom_row, 3)
+	hud.fuel = _label("FUEL  [||||||||||]  100%", 17, AMBER)
+	telemetry.add_child(hud.fuel)
+	hud.speed = _label("0 m/s", 17, MUTED)
+	telemetry.add_child(hud.speed)
+	if is_practice:
+		telemetry.add_child(_label("PRACTICE / NO RECORDS", 14, ORANGE))
+	var filler := Control.new()
+	filler.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bottom_row.add_child(filler)
+	var keys := HBoxContainer.new()
+	keys.alignment = BoxContainer.ALIGNMENT_END
+	keys.add_theme_constant_override("separation", 12)
+	bottom_row.add_child(keys)
+	thrust_left = _label("[ L SHIFT ]", 16, MUTED)
+	thrust_right = _label("[ R SHIFT ]", 16, MUTED)
+	keys.add_child(thrust_left)
+	keys.add_child(thrust_right)
+	var prompt_margin := _margin(root, 300, 0, 300, 32)
+	prompt_margin.anchor_top = 0.88
+	tutorial = _label("", 19, TEXT)
+	tutorial.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tutorial.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prompt_margin.add_child(tutorial)
+	var notice_margin := _margin(root, 160, 127 if identified else 102, 160, 0)
+	toast = _label("", 20, AMBER)
+	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	notice_margin.add_child(toast)
+	if is_endless:
+		names.add_child(_label("SEED %d" % int(level.get("course_seed", 0)), 12, MUTED))
+
+func update_hud(snapshot: Dictionary) -> void:
+	if screen != "game":
+		return
+	hud.time.text = "%05.2f" % snapshot.time
+	if hud.has("score"):
+		hud.score.text = "%06d" % int(snapshot.score)
+		hud.streak.text = "x%.1f" % snapshot.streak
+	hud.stars.text = "%d / %d" % [snapshot.stars, snapshot.total_stars]
+	var bars := clampi(ceili(float(snapshot.fuel) / 10.0), 0, 10)
+	hud.fuel.text = "FUEL  [" + "|".repeat(bars) + ".".repeat(10 - bars) + "]  %d%%" % int(snapshot.fuel)
+	if snapshot.unlimited:
+		hud.fuel.text = "FUEL  /  UNLIMITED"
+	hud.fuel.add_theme_color_override("font_color", ORANGE if float(snapshot.fuel) < 20.0 else AMBER)
+	hud.speed.text = "%03d m/s" % int(snapshot.speed)
+	if hud.has("score"):
+		hud.speed.text += "  /  %d m" % int(snapshot.distance)
+	tutorial.text = snapshot.prompt
+
+func update_keys(left: bool, right: bool) -> void:
+	if is_instance_valid(thrust_left):
+		thrust_left.add_theme_color_override("font_color", AMBER if left else MUTED)
+		thrust_right.add_theme_color_override("font_color", AMBER if right else MUTED)
+
+func pause_view() -> void:
+	clear("pause")
+	_overlay()
+	var column := _center_column(560)
+	column.add_child(_label("TAKE A BREATHER.", 48))
+	column.add_child(_label("Your rocket is exactly where you left it.", 21, MUTED))
+	_button(column, "RESUME FLIGHT", "resume")
+	_button(column, "RETRY FROM START", "retry")
+	_button(column, "SETTINGS", "settings")
+	_button(column, "BACK TO FLIGHT DECK", "title")
+	_footer()
+	_focus_first()
+
+func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: int) -> void:
+	clear("results")
+	_overlay()
+	var column := _center_column(670)
+	var heading := "SHIFT ENDED." if is_endless else "CAMPAIGN COMPLETE." if index == 19 else "NICELY SHIFTED."
+	column.add_child(_label(heading, 49, AMBER))
+	var label := "SURVIVAL REPORT" if is_endless else "%s MEDAL  /  %s" % [world.medal(), world.level.name]
+	column.add_child(_label(label, 22, ORANGE))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 40)
+	column.add_child(row)
+	for item: Array in [["FLIGHT TIME", "%.2fs" % world.elapsed], ["SCORE", "%06d" % roundi(world.points)],
+		["STARS", str(world.collected_count())]]:
+		var group := _vbox(row, 4)
+		group.add_child(_label(item[0], 14, MUTED))
+		group.add_child(_label(item[1], 37))
+	if world.practice:
+		column.add_child(_label("PRACTICE FLIGHT / NO RECORDS SAVED", 18, MUTED))
+	elif record.get("new_best", false):
+		column.add_child(_label("NEW ENDLESS PERSONAL BEST" if is_endless else "NEW PERSONAL BEST  /  GHOST RECORDED", 19, AMBER))
+	if is_endless:
+		column.add_child(_label("Previous best  %06d" % int(record.get("previous_score", 0)), 18, MUTED))
+		column.add_child(_label("NORMAL COURSE / SEED %d" % world.course_seed, 17, AMBER))
+	if float(record.get("previous_time", 0.0)) > 0.0 and not is_endless:
+		column.add_child(_label("Previous best  %.2fs" % float(record.previous_time), 18, MUTED))
+	if world.efficient_medal() and not is_endless:
+		column.add_child(_label("NO SHIFT GIVEN  /  EXCEPTIONAL FUEL EFFICIENCY", 17, AMBER))
+	column.add_child(_label("%d%% FUEL   /   %d THRUSTS   /   %d NEAR MISSES" % [
+		roundi(world.fuel), world.thrust_activations, world.near_misses], 17, MUTED))
+	if not is_endless:
+		var targets := world.goal_summary().split("  /  ")
+		column.add_child(_label("%s / %s / %s\n%s / %s" % [targets[0], targets[1], targets[2], targets[3], targets[4]], 15, MUTED))
+		column.add_child(_label(FlightProgress.mastery_text(record.get("mastery", {})), 14, MUTED))
+	if not is_endless and index < 19:
+		_button(column, "NEXT FLIGHT", "next")
+	_button(column, "RETRY SAME COURSE" if is_endless else "ONE MORE TRY", "retry")
+	if is_endless:
+		_button(column, "NEW COURSE / NORMAL", "new_course")
+	_button(column, "BACK TO FLIGHT DECK", "title")
+	_footer()
+	_focus_first()
+
+func _overlay() -> void:
+	var shade := ColorRect.new()
+	shade.color = Color(INK, 0.96)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(shade)
+
+func _center_column(width: int) -> VBoxContainer:
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(center)
+	var column := _vbox(center, 20)
+	column.custom_minimum_size.x = width
+	return column
+
+static func _number(value: float) -> String:
+	return "%.1fk" % (value / 1000.0) if value >= 1000.0 else str(roundi(value))

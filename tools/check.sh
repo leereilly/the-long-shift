@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+GODOT_BIN="${GODOT_BIN:-godot}"
+mkdir -p build
+touch build/.gdignore
+"$GODOT_BIN" --headless --path . --editor --import > build/import.log 2>&1
+if grep -E 'SCRIPT ERROR:|^ERROR:' build/import.log; then
+  exit 1
+fi
+"$GODOT_BIN" --headless --path . --script res://tests/run.gd > build/tests.log 2>&1
+cat build/tests.log
+if grep -E 'SCRIPT ERROR:|^ERROR:' build/tests.log; then
+  exit 1
+fi

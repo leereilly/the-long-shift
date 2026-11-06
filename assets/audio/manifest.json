@@ -1,0 +1,16 @@
+{
+  "assets": [
+    {
+      "path": "pondering-the-cosmos.mp3",
+      "title": "Pondering the Cosmos",
+      "author": "Ruskerdax",
+      "source": "https://opengameart.org/content/pondering-the-cosmos",
+      "download": "https://opengameart.org/sites/default/files/Ruskerdax%20-%20Pondering%20the%20Cosmos_0.mp3",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "attribution_notice": "This music is released to the public domain, which means you are free to use, modify, and distribute it in any form as you see fit. I would appreciate being credited and notified if you use this music for something, however you are not required to do so.",
+      "modifications": "Original MP3 unchanged; Godot import enables looping.",
+      "role": "Endless-mode background music; routed through the existing music and cabinet mixer buses."
+    }
+  ]
+}

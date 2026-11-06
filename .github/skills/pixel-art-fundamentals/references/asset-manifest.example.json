@@ -1,0 +1,10 @@
+{
+  "image": "ship.png",
+  "size": [64, 16],
+  "frame_size": [16, 16],
+  "frame_count": 4,
+  "palette": ["#120B08", "#FFB32E", "#FF8C24", "#FFE1A3"],
+  "max_colors": 4,
+  "allow_transparency": true,
+  "durations_ms": [80, 80, 80, 80]
+}
