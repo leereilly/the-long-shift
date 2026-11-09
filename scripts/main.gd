@@ -13,6 +13,7 @@ var HONEY := Color("#d99a36")
 var REWARD := Color("#ffb32e")
 var STARLIGHT := Color("#ffe1a3")
 const TITLE_ART := preload("res://assets/title/orbital-roadster.svg")
+const KONAMI_CODE := [KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_RIGHT, KEY_B, KEY_A]
 
 var world := FlightWorld.new()
 var levels: Array[Dictionary] = Campaign.all()
@@ -56,6 +57,7 @@ var _web_callback: JavaScriptObject
 var _save_warning_shown := false
 var _closing := false
 var _intro_level := -1
+var _konami_keys: Array[int] = []
 
 func _ready() -> void:
 	_rng.seed = 438901
@@ -138,6 +140,9 @@ func _web_key(arguments: Array) -> void:
 func _input(event: InputEvent) -> void:
 	if _closing:
 		return
+	if event is InputEventKey and _konami_key(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and (event.physical_keycode == KEY_ESCAPE or event.keycode == KEY_ESCAPE):
 		if event.pressed and not event.echo:
 			match screens.back():
@@ -173,6 +178,24 @@ func _input(event: InputEvent) -> void:
 					_key_changed(side, event.pressed)
 			get_viewport().set_input_as_handled()
 
+func _konami_key(event: InputEventKey) -> bool:
+	if screens.back() != "title":
+		_konami_keys.clear()
+		return false
+	if not event.pressed or event.echo:
+		return false
+	var key := int(event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode)
+	_konami_keys.append(key)
+	if _konami_keys.size() > KONAMI_CODE.size():
+		_konami_keys.pop_front()
+	if _konami_keys == KONAMI_CODE:
+		_konami_keys.clear()
+		progress.unlock_all()
+		audio.unlock()
+		audio.play_event("record")
+		ui.title(progress)
+	return KONAMI_CODE.has(key)
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and is_instance_valid(ui):
 		_lose_focus()
@@ -196,6 +219,7 @@ func _close_cabinet() -> void:
 		get_tree().quit()
 
 func _lose_focus() -> void:
+	_konami_keys.clear()
 	if screens.back() == "startup":
 		(ui.root.get_child(0) as FlightStartup).release_keys()
 	left_down = false
@@ -237,6 +261,7 @@ func _key_changed(side: int, down: bool) -> void:
 			ui.confirm()
 
 func _on_action(action: String, value: int) -> void:
+	_konami_keys.clear()
 	audio.unlock()
 	if action != "audio_preview":
 		audio.play_event("ui_select")
@@ -251,7 +276,7 @@ func _on_action(action: String, value: int) -> void:
 			if screens.back() == "exit":
 				_close_cabinet()
 		"play":
-			_request_campaign(mini(int(progress.data.unlocked) - 1, 19))
+			_request_campaign(mini(int(progress.data.unlocked) - 1, levels.size() - 1))
 		"endless":
 			_launch(0, true)
 		"new_course":
@@ -303,7 +328,8 @@ func _on_action(action: String, value: int) -> void:
 			_bank_distance()
 			_launch(level_index, world.endless, flight_seed if world.endless else -1)
 		"next":
-			_launch(mini(level_index + 1, 19), false)
+			if progress.is_unlocked(level_index + 1):
+				_launch(level_index + 1, false)
 		"title":
 			audio.set_paused(true)
 			audio.set_endless_music(false)
@@ -384,6 +410,8 @@ func _change_crt_setting(index: int) -> void:
 	ui.buttons[focus_index].grab_focus()
 
 func _request_campaign(index: int) -> void:
+	if not progress.is_unlocked(index):
+		return
 	if index == 0 or not progress.data.campaign_intro_seen:
 		_start_intro(index)
 	else:
@@ -405,9 +433,15 @@ func _prompt_campaign(index: int) -> void:
 			JavaScriptBridge.eval("window.shiftHappensTextEntry = false;")
 		_on_action("back", 0))
 
+func _fresh_seed() -> int:
+	var seed_value := (int(Time.get_unix_time_from_system() * 1000.0) ^ Time.get_ticks_usec()) & 0x7fffffff
+	return seed_value if seed_value != flight_seed else (seed_value + 1) & 0x7fffffff
+
 func _launch(index: int, endless: bool, seed_value := -1) -> void:
+	if not endless and not progress.is_unlocked(index):
+		return
 	level_index = index
-	flight_seed = seed_value if seed_value >= 0 else (int(Time.get_unix_time_from_system() * 1000.0) ^ Time.get_ticks_usec()) & 0x7fffffff
+	flight_seed = seed_value if seed_value >= 0 else _fresh_seed()
 	world.reset(Campaign.endless_level() if endless else levels[index],
 		bool(progress.data.settings.practice), endless, flight_seed)
 	world.level.course_seed = flight_seed
@@ -427,7 +461,7 @@ func _launch(index: int, endless: bool, seed_value := -1) -> void:
 	ghost_cursor = 0
 	all_stars_ghost = []
 	all_stars_ghost_cursor = 0
-	if not endless:
+	if not endless and not world.level.get("procedural", false):
 		var record: Dictionary = progress.data.records.get(str(index), {})
 		best_ghost = record.get("ghost", [])
 		all_stars_ghost = record.get("all_stars_ghost", [])
@@ -447,8 +481,12 @@ func _restart_after_death() -> void:
 		world.respawn_checkpoint()
 		banked_distance = world.distance
 	else:
+		if world.level.get("procedural", false):
+			flight_seed = _fresh_seed()
 		world.reset(Campaign.endless_level() if world.endless else levels[level_index],
 			world.practice, world.endless, flight_seed)
+		if world.level.get("procedural", false):
+			ui.game_hud(world.level, level_index, false, world.practice)
 		banked_distance = 0.0
 		ghost_cursor = 0
 		all_stars_ghost_cursor = 0
@@ -525,7 +563,12 @@ func _feedback(event: Dictionary) -> void:
 			var collision: bool = event.reason in ["HULL BREACH", "CARGO LOST"]
 			_burst(event.position, ORANGE, 62, 350.0, true, "collision" if collision else "")
 			_ring(event.position, PHOSPHOR, 170.0, 0.45, collision)
-			_notice(FlightWorld.failure_advice(event.reason, float(event.impact_speed)))
+			var impact_position: Vector2 = event.position
+			var near_dock: bool = not world.endless and (
+				(world.level.get("precision", false) and impact_position.distance_to(world.level.exit) <= 350.0)
+				or (world.level.has("cargo") and not world.cargo_delivered
+					and impact_position.distance_to(world.level.delivery) <= 350.0))
+			_notice(FlightWorld.failure_advice(event.reason, float(event.impact_speed), near_dock))
 			notice_timer = 4.5
 		"complete":
 			_bank_distance()
@@ -536,6 +579,7 @@ func _feedback(event: Dictionary) -> void:
 					audio.play_event("record")
 			_burst(event.position, REWARD, 55, 240.0)
 			screens.append("results")
+			record.next_unlocked = progress.is_unlocked(level_index + 1)
 			ui.results(world, record, false, level_index)
 
 func _bank_distance() -> void:
@@ -614,6 +658,8 @@ func _prompt() -> String:
 		return "LEFT SHIFT turns left. RIGHT SHIFT turns right.\nHold BOTH to thrust. Release to coast."
 	if world.level.has("cargo") and not world.cargo_delivered:
 		return "Approach the marked crate to attach your tether." if not world.cargo_attached else "Deliver gently. Cargo must enter the bay below 95 m/s."
+	if world.collected_count() < 3 and not world.endless and world.position.distance_to(world.level.exit) < 600.0:
+		return "EXIT LOCKED / Collect all three stars (%d/3)." % world.collected_count()
 	if world.level.get("precision", false) and world.position.distance_to(world.level.exit) < 600.0:
 		return "PRECISION LANDING  /  Arrive below 95 m/s.\nTurn against your momentum, then thrust to brake."
 	if world.elapsed < 7.0:
@@ -863,13 +909,14 @@ func _draw_world() -> void:
 		var p: Vector2 = section.position
 		if _visible(Rect2(p - Vector2(200, 130), Vector2(400, 260))):
 			var color := MUTED if section.get("recovery", false) else AMBER
-			_text(p + Vector2(-80, -110), section.label, 12, color)
+			if not str(section.label).is_empty():
+				_text(p + Vector2(-80, -110), section.label, 12, color)
 			if section.get("recovery", false):
 				draw_arc(p, 95, -PI * 0.75, PI * 0.75, 40, Color(color, 0.3), 1, true)
 	_draw_campaign_hazards(hazard_color)
 	for i in range(l.stars.size()):
 		if not world.stars_taken[i]:
-			_draw_collectible(l.stars[i], 10, visual_time * 1.3 + i, REWARD)
+			_draw_collectible(world.star_position(i), 10, visual_time * 1.3 + i, REWARD)
 	if world.practice:
 		for i in range(l.checkpoints.size()):
 			var color := REWARD if i <= world.checkpoint else MUTED
@@ -1091,7 +1138,7 @@ func _draw_pad(p: Vector2, color: Color, radius: float, label: String, dashed: b
 
 func _draw_exit() -> void:
 	var p: Vector2 = world.level.exit
-	var color := REWARD if world.cargo_delivered else MUTED
+	var color := REWARD if world.cargo_delivered and world.collected_count() >= 3 else MUTED
 	var radius := 43.0
 	var pulse := 1.0 if progress.data.settings.reduced_motion else 1.0 + sin(visual_time * 2.0) * 0.025
 	draw_circle(p, radius * 1.4, Color(color, 0.035))
@@ -1103,7 +1150,7 @@ func _draw_exit() -> void:
 		var x := p.x - 10 + i * 9
 		draw_polyline(PackedVector2Array([Vector2(x - 4, p.y - 7), Vector2(x + 3, p.y),
 			Vector2(x - 4, p.y + 7)]), color, 1.5, true)
-	var label := "EXIT / LOCKED" if not world.cargo_delivered else "LAND / <95 m/s" if world.level.precision else "EXIT / GO GO GO"
+	var label := "EXIT / STARS %d/3" % world.collected_count() if world.collected_count() < 3 else "EXIT / LOCKED" if not world.cargo_delivered else "LAND / <95 m/s" if world.level.precision else "EXIT / GO GO GO"
 	_text(p + Vector2(-54, 84), label, 12, color)
 
 func _draw_ghost() -> void:
@@ -1179,6 +1226,17 @@ func _draw_navigation() -> void:
 	if world.level.has("cargo") and not world.cargo_delivered:
 		target = world.level.delivery if world.cargo_attached else world.cargo_position
 		label = "DELIVERY" if world.cargo_attached else "CARGO"
+	elif world.collected_count() < 3:
+		var nearest := INF
+		for index in range(world.level.stars.size()):
+			if world.stars_taken[index]:
+				continue
+			var pickup := world.star_position(index)
+			var distance := world.position.distance_squared_to(pickup)
+			if distance < nearest:
+				nearest = distance
+				target = pickup
+				label = "STAR"
 	var screen_target := (target - camera_center) * zoom + Vector2(720, 450)
 	var inset := Rect2(65, 155, 1310, 550)
 	if not inset.has_point(screen_target):

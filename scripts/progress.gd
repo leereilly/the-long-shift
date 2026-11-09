@@ -7,7 +7,7 @@ const DEFAULT_SETTINGS := {"sfx": 0.7, "music": 0.3, "mute": false, "reduced_mot
 	"burn_in": 0.25, "scanlines": 0.5, "motion_blur": 0.25, "curvature": 0.5,
 	"color_scheme": "defaultamber"}
 
-var data: Dictionary = {"version": 1, "unlocked": 1, "records": {}, "deaths": 0, "campaign_intro_seen": false,
+var data: Dictionary = {"version": 1, "unlocked": 1, "all_levels_unlocked": false, "records": {}, "deaths": 0, "campaign_intro_seen": false,
 	"distance": 0.0, "endless_best": 0, "settings": default_settings()}
 var error_message := ""
 var save_path := SAVE_PATH
@@ -56,9 +56,11 @@ func _valid_save(value: Dictionary) -> bool:
 	for key: String in ["unlocked", "deaths", "distance", "endless_best"]:
 		if not (value.get(key) is float or value.get(key) is int):
 			return false
-	if int(value.unlocked) < 1 or int(value.unlocked) > 20:
+	if int(value.unlocked) < 1 or int(value.unlocked) > Campaign.LEVEL_COUNT:
 		return false
 	if value.has("campaign_intro_seen") and not value.campaign_intro_seen is bool:
+		return false
+	if value.has("all_levels_unlocked") and not value.all_levels_unlocked is bool:
 		return false
 	if value.has("endless_forward_best") and not _nonnegative_number(value.endless_forward_best):
 		return false
@@ -92,7 +94,7 @@ func _valid_save(value: Dictionary) -> bool:
 		for field: String in ["time", "score", "thrusts", "stars"]:
 			if not (record.get(field) is float or record.get(field) is int):
 				return false
-		if not record.get("medal") in ["BRONZE", "SILVER", "GOLD"] or not record.get("efficient") is bool:
+		if not record.get("medal") in ["NO MEDAL", "BRONZE", "SILVER", "GOLD"] or not record.get("efficient") is bool:
 			return false
 		if record.has("all_stars_time") and not _nonnegative_number(record.all_stars_time):
 			return false
@@ -145,7 +147,7 @@ func finish(index: int, world: FlightWorld) -> Dictionary:
 	var all_stars_time := float(previous.get("all_stars_time", 0.0))
 	var new_all_stars_best := bool(earned.stars) and (
 		not previous.has("all_stars_time") or world.elapsed < all_stars_time)
-	var ranks := {"BRONZE": 0, "SILVER": 1, "GOLD": 2}
+	var ranks := {"NO MEDAL": -1, "BRONZE": 0, "SILVER": 1, "GOLD": 2}
 	var medal := world.medal()
 	if not previous.is_empty() and ranks[previous.medal] > ranks[medal]:
 		medal = previous.medal
@@ -162,9 +164,18 @@ func finish(index: int, world: FlightWorld) -> Dictionary:
 	if new_all_stars_best or previous.has("all_stars_time"):
 		data.records[key]["all_stars_time"] = world.elapsed if new_all_stars_best else all_stars_time
 		data.records[key]["all_stars_ghost"] = world.trajectory.duplicate(true) if new_all_stars_best else previous.get("all_stars_ghost", [])
-	data.unlocked = mini(20, maxi(int(data.unlocked), index + 2))
+	if world.medal() != "NO MEDAL":
+		data.unlocked = mini(Campaign.LEVEL_COUNT, maxi(int(data.unlocked), index + 2))
 	save()
 	return {"new_best": new_best, "previous_time": previous_time, "mastery": mastery}
+
+func is_unlocked(index: int) -> bool:
+	return index >= 0 and index < Campaign.LEVEL_COUNT and (
+		bool(data.get("all_levels_unlocked", false)) or index < int(data.unlocked))
+
+func unlock_all() -> bool:
+	data.all_levels_unlocked = true
+	return save()
 
 static func mastery_text(earned: Dictionary) -> String:
 	var text := "SAVED"

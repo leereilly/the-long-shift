@@ -44,8 +44,10 @@ func _room() -> Dictionary:
 func _run() -> void:
 	_test_flight()
 	_test_collision_and_gravity()
+	_test_required_stars_and_orbits()
 	_test_cargo_and_checkpoints()
 	_test_saves()
+	_test_medal_progression()
 	_test_hdr_style_migration()
 	_test_dual_ghost_saves()
 	_test_mastery_and_courses()
@@ -56,6 +58,10 @@ func _run() -> void:
 	_test_endless()
 	_test_campaign_hazards()
 	_test_progression_encounters()
+	await _test_open_flight_log()
+	await _test_campaign_access()
+	_test_spiral_route()
+	_test_procedural_course()
 	_test_campaign()
 	_test_opening_routes()
 	await _test_interface_and_focus()
@@ -205,8 +211,69 @@ func _test_collision_and_gravity() -> void:
 	check(w.clearance(Vector2(5100, 5000), 11, PI / 2) > 60, "rotating-bar collision follows simulation time")
 	check(FlightWorld.rect_distance(Vector2(5, 5), Rect2(0, 0, 10, 10)) == -5, "wall signed distance is negative inside geometry")
 
+func _test_required_stars_and_orbits() -> void:
+	var levels := Campaign.all()
+	check(levels[0].stars[2].y != levels[0].stars[0].y
+		and levels[0].exit.y != levels[0].stars[0].y,
+		"first flight offsets its third star and exit from the first two stars")
+	for index in range(levels.size()):
+		var level: Dictionary = levels[index]
+		for section: Dictionary in level.get("sections", []):
+			check(not str(section.label).contains("RECOVERY / COAST")
+				and not str(section.label).contains("SHORTCUT")
+				and not str(section.label).contains("TIMED"),
+				"flight %02d omits the removed recovery and shortcut labels" % (index + 1))
+		for practice: bool in [false, true]:
+			for count in [0, 2, 3]:
+				var w := FlightWorld.new()
+				w.reset(level, practice)
+				w.position = w.level.exit
+				w.cargo_delivered = true
+				for star in range(count):
+					w.stars_taken[star] = true
+				w.step(DT, false, false)
+				check(w.state == (FlightWorld.State.COMPLETE if count == 3 else FlightWorld.State.FLYING),
+					"flight %02d requires three stars before exiting (practice=%s stars=%d)" % [
+						index + 1, practice, count])
+	var orbit_world := FlightWorld.new()
+	orbit_world.reset(levels[8])
+	var moved := false
+	for index in range(orbit_world.level.stars.size()):
+		var initial := orbit_world.star_position(index, 0.0)
+		var later := orbit_world.star_position(index, 20.0)
+		if initial.distance_to(later) > 10:
+			moved = true
+			orbit_world.elapsed = 20.0 - DT
+			orbit_world.position = later
+			orbit_world.step(DT, false, false)
+			check(orbit_world.stars_taken[index], "moving stars are collected at their current orbital position")
+	check(moved, "level nine stars slowly orbit their gravity wells")
+	for level: Dictionary in levels:
+		orbit_world.reset(level)
+		for index: int in level.get("star_orbits", {}):
+			var orbit: Dictionary = level.star_orbits[index]
+			var radius: float = orbit.offset.length()
+			var safe := true
+			for phase in range(72):
+				var time := TAU * phase / (72 * absf(float(orbit.speed)))
+				var point := orbit_world.star_position(index, time)
+				safe = safe and is_equal_approx(point.distance_to(orbit.center), radius)
+				safe = safe and orbit_world.clearance(point, FlightWorld.RADIUS, time, false) > 0
+			check(safe and radius * absf(float(orbit.speed)) < 25,
+				"%s orbital stars stay slow, maintain their radius, and remain reachable for a full revolution" % level.name)
+	orbit_world.reset(levels[8], true)
+	orbit_world.level.checkpoints = [orbit_world.position]
+	orbit_world.step(DT, false, false)
+	var saved_position := orbit_world.star_position(1)
+	orbit_world.elapsed += 100
+	orbit_world.state = FlightWorld.State.DEAD
+	orbit_world.respawn_checkpoint()
+	check(orbit_world.star_position(1).is_equal_approx(saved_position),
+		"practice checkpoints restore orbital phase with the simulation clock")
+
 func _test_cargo_and_checkpoints() -> void:
 	var l := _room()
+	l.stars = [Vector2(5400, 5000), Vector2(5500, 5000), Vector2(5600, 5000)]
 	l.cargo = Vector2(5035, 5000)
 	l.delivery = Vector2(5200, 5000)
 	var w := FlightWorld.new()
@@ -226,11 +293,17 @@ func _test_cargo_and_checkpoints() -> void:
 	check(w.state == FlightWorld.State.DEAD, "cargo hazard collision destroys the attempt")
 	w.reset(l)
 	w.position = l.exit
+	w.stars_taken.fill(true)
 	w.step(DT, false, false)
-	check(w.state == FlightWorld.State.FLYING, "exit stays locked until delivery")
+	check(w.state == FlightWorld.State.FLYING, "three collected stars do not bypass cargo delivery")
+	w.cargo_delivered = true
+	w.step(DT, false, false)
+	check(w.state == FlightWorld.State.COMPLETE, "cargo exits open after both delivery and three stars")
 	l = _room()
 	l.precision = true
+	l.stars = [Vector2(5100, 5000), Vector2(5200, 5000), Vector2(5300, 5000)]
 	w.reset(l)
+	w.stars_taken.fill(true)
 	w.position = l.exit
 	w.velocity = Vector2(200, 0)
 	w.step(DT, false, false)
@@ -354,6 +427,158 @@ func _test_saves() -> void:
 		malformed = loaded.data.duplicate(true)
 		malformed.settings.merge(bad, true)
 		check(not loaded._valid_save(malformed), "invalid advanced CRT settings are rejected: %s" % bad)
+
+func _test_medal_progression() -> void:
+	var store := FlightProgress.new()
+	store.save_path = temporary_save + "-medals"
+	var w := FlightWorld.new()
+	w.reset(Campaign.all()[0])
+	w.state = FlightWorld.State.COMPLETE
+	w.stars_taken.fill(true)
+	w.elapsed = 10000.0
+	check(w.medal() == "NO MEDAL", "a completion slower than bronze earns no medal")
+	store.finish(0, w)
+	check(store.data.unlocked == 1 and store.data.records.has("0"),
+		"a slow completion saves its record without unlocking the next flight")
+	for level: Dictionary in Campaign.all():
+		check(level.has("medal_times"), "flight has explicit measured gold, silver and bronze times: " + level.name)
+		if not level.has("medal_times"):
+			continue
+		w.reset(level)
+		w.state = FlightWorld.State.COMPLETE
+		w.stars_taken.fill(true)
+		var times: Dictionary = w.level.medal_times
+		check(times.gold > 0 and times.gold < times.silver and times.silver < times.bronze,
+			"medal thresholds increase from gold to bronze: " + level.name)
+		for tier: String in ["gold", "silver", "bronze"]:
+			w.elapsed = float(times[tier])
+			check(w.medal() == tier.to_upper(), "exact %s threshold earns its medal: %s" % [tier, level.name])
+		w.elapsed = float(times.bronze) + DT
+		check(w.medal() == "NO MEDAL", "a time just outside bronze cannot earn a medal: " + level.name)
+		if level == Campaign.all()[0]:
+			store.finish(0, w)
+			check(store.data.unlocked == 1, "missing bronze by one physics tick keeps the next flight locked")
+			w.elapsed = float(times.bronze)
+			w.practice = true
+			store.finish(0, w)
+			check(store.data.unlocked == 1, "a bronze practice time cannot unlock a flight")
+			w.practice = false
+			store.finish(0, w)
+			var loaded := FlightProgress.new()
+			loaded.save_path = store.save_path
+			loaded.load_save()
+			check(loaded.data.unlocked == 2 and loaded.data.records["0"].medal == "BRONZE",
+				"an exact bronze completion unlocks the next flight across save reloads")
+			w.elapsed = float(times.bronze) + 10.0
+			store.finish(0, w)
+			check(store.data.unlocked == 2 and store.data.records["0"].medal == "BRONZE",
+				"a later slow run cannot remove an earned medal or relock a flight")
+	var legacy := store.data.duplicate(true)
+	legacy.erase("all_levels_unlocked")
+	check(store._valid_save(legacy), "older saves without an unlock override remain compatible")
+	for invalid: Variant in [1, "true", null]:
+		var malformed := store.data.duplicate(true)
+		malformed.all_levels_unlocked = invalid
+		check(not store._valid_save(malformed), "invalid permanent-unlock flags are rejected: %s" % str(invalid))
+	DirAccess.remove_absolute(store.save_path)
+
+func _test_campaign_access() -> void:
+	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate() as CRTDisplay
+	var game := display.get_node("Source/Game")
+	game.progress.save_path = temporary_save + "-access"
+	root.add_child(display)
+	game.set_process(false)
+	game.set_physics_process(false)
+	game.progress.data = FlightProgress.new().data
+	game.progress.data.campaign_intro_seen = true
+	game._on_action("levels", 0)
+	await process_frame
+	var locked: bool = not game.ui.buttons[0].disabled
+	for index in range(1, game.levels.size()):
+		locked = locked and game.ui.buttons[index].disabled and game.ui.buttons[index].text.contains("LOCKED")
+	check(locked, "only flight one is available on a fresh save")
+	game._on_action("level", 22)
+	check(game.screens.back() == "levels", "a direct level action cannot bypass a locked card")
+	game._launch(22, false)
+	game._on_action("next", 0)
+	check(game.screens.back() == "levels", "direct launch and next actions cannot bypass a bronze lock")
+	game._launch(0, false)
+	game.world.state = FlightWorld.State.COMPLETE
+	game.world.stars_taken.fill(true)
+	game.world.elapsed = float(game.world.level.medal_times.bronze) + 1.0 if game.world.level.has("medal_times") else 10000.0
+	game._feedback({"type": "complete", "position": game.world.position})
+	check(game.ui.buttons[0].disabled and game.ui.buttons[0].text.contains("BRONZE REQUIRED"),
+		"a slow completion keeps Next Flight visibly locked on results")
+	game._on_action("retry", 0)
+	game.world.state = FlightWorld.State.COMPLETE
+	game.world.stars_taken.fill(true)
+	game.world.elapsed = float(game.world.level.medal_times.bronze) if game.world.level.has("medal_times") else 1.0
+	game._feedback({"type": "complete", "position": game.world.position})
+	check(not game.ui.buttons[0].disabled and game.ui.buttons[0].text == "NEXT FLIGHT",
+		"earning bronze enables Next Flight immediately on results")
+	game.ui.confirm()
+	check(game.screens == ["game"] and game.level_index == 1, "Next Flight launches the newly unlocked course")
+	game.progress.data = FlightProgress.new().data
+	game.progress.data.campaign_intro_seen = true
+	game._on_action("title", 0)
+	var sequence := [KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_RIGHT, KEY_B, KEY_A]
+	for key: int in sequence.slice(0, 5):
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.pressed = true
+		display._input(event)
+	game._lose_focus()
+	for key: int in sequence.slice(5):
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.pressed = true
+		display._input(event)
+	check(not game.progress.data.get("all_levels_unlocked", false), "focus loss cancels a partial Konami code")
+	game._on_action("levels", 0)
+	for key: int in sequence:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.pressed = true
+		display._input(event)
+	check(not game.progress.data.get("all_levels_unlocked", false), "the code only works on the title screen")
+	game._on_action("title", 0)
+	var wrong_sequence := sequence.duplicate()
+	wrong_sequence[4] = KEY_RIGHT
+	for key: int in wrong_sequence:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.pressed = true
+		display._input(event)
+	check(not game.progress.data.get("all_levels_unlocked", false), "an incorrect code cannot unlock maps")
+	for key: int in sequence.slice(0, 9):
+		var event := InputEventKey.new()
+		event.physical_keycode = key
+		event.pressed = true
+		display._input(event)
+		event.echo = true
+		display._input(event)
+		event.echo = false
+		event.pressed = false
+		display._input(event)
+	check(not game.progress.data.get("all_levels_unlocked", false), "releases, repeat events and an incomplete code do not unlock maps")
+	var last_key := InputEventKey.new()
+	last_key.physical_keycode = KEY_A
+	last_key.pressed = true
+	display._input(last_key)
+	check(game.progress.data.get("all_levels_unlocked", false) and game.screens == ["title"],
+		"the complete Konami code unlocks all maps without leaving the title")
+	var loaded := FlightProgress.new()
+	loaded.save_path = game.progress.save_path
+	loaded.load_save()
+	check(loaded.data.get("all_levels_unlocked", false) and loaded.data.records.is_empty()
+		and loaded.data.unlocked == 1, "the override persists without fabricating medals or changing earned progression")
+	game._on_action("levels", 0)
+	var all_open := true
+	for index in range(game.levels.size()):
+		all_open = all_open and not game.ui.buttons[index].disabled
+	check(all_open, "Konami unlock makes every mission selectable")
+	display.free()
+	DirAccess.remove_absolute(loaded.save_path)
 
 func _test_hdr_style_migration() -> void:
 	var store := FlightProgress.new()
@@ -827,6 +1052,10 @@ func _test_endless() -> void:
 			a.step(DT, bool(input.x), bool(input.y))
 			for marker: Dictionary in a.level.markers:
 				patterns[marker.label] = true
+				if marker.get("recovery", false):
+					patterns["RECOVERY"] = true
+					if not str(marker.label).is_empty():
+						patterns["RECOVERY TEXT"] = true
 			if a.state != FlightWorld.State.FLYING:
 				break
 		check(a.state == FlightWorld.State.FLYING and a.furthest_x > 26000,
@@ -835,8 +1064,9 @@ func _test_endless() -> void:
 		check(a.level.circles.size() < 20 and a.level.gravity.size() < 8 and a.level.markers.size() < 35
 			and a.level.star_values.size() == a.stars_taken.size(),
 			"endless trims every generated hazard, marker and pickup state together")
-	for pattern: String in ["SLALOM", "ROTATING BARS", "ASTEROID FIELD", "GRAVITY", "RECOVERY / COAST"]:
+	for pattern: String in ["SLALOM", "ROTATING BARS", "ASTEROID FIELD", "GRAVITY", "RECOVERY"]:
 		check(patterns.has(pattern), "endless contains functional %s sections" % pattern)
+	check(not patterns.has("RECOVERY TEXT"), "endless recovery stretches omit the removed text")
 	a.reset(Campaign.endless_level(), false, true, 42)
 	var gate_center: float = a.level.walls[0].end.y + (a.level.walls[1].position.y - a.level.walls[0].end.y) * 0.5
 	var route := [Vector2(1000, 500), Vector2(1380, 230), Vector2(1480, gate_center),
@@ -916,7 +1146,7 @@ func _test_mastery_and_courses() -> void:
 func _test_campaign_hazards() -> void:
 	var introductions := {"asteroid": 3, "debris": 6, "patrol": 9, "rival": 12, "interceptor": 15}
 	var levels := Campaign.all()
-	for index in range(levels.size()):
+	for index in range(20):
 		var kinds: Array = []
 		for hazard: Dictionary in levels[index].get("hazards", []):
 			kinds.append(hazard.kind)
@@ -1008,7 +1238,7 @@ func _test_progression_encounters() -> void:
 	check(levels[0].bounds.size == Vector2(2850, 1100)
 		and levels[3].bounds.size == Vector2(2300, 1200),
 		"progression expansion preserves the four opening lessons")
-	for index in range(4, levels.size()):
+	for index in range(4, 20):
 		var level: Dictionary = levels[index]
 		check(level.get("sections", []).size() >= 3 and level.bounds.size.x >= 3900,
 			"flight %02d has an expanded teach/develop/recovery structure" % (index + 1))
@@ -1060,44 +1290,37 @@ func _test_progression_encounters() -> void:
 
 func _test_campaign() -> void:
 	var all_levels := Campaign.all()
-	check(all_levels.size() == 20, "campaign contains all twenty authored flights")
+	check(all_levels.size() == 23, "campaign preserves earlier flights and appends the procedural maze")
 	var artifacts: Dictionary = {}
 	for index in range(all_levels.size()):
 		var completed := false
 		var last_report := ""
-		for cruise: float in [220.0, 180.0, 145.0]:
+		for cruise: float in [180.0, 145.0, 110.0]:
 			var w := FlightWorld.new()
 			w.reset(all_levels[index])
 			var route_index := 0
 			var trace: Array = []
 			var last_bits := -1
-			for frame in range(18000):
+			for frame in range(45000 if index == 22 else 36000 if index >= 20 else 24000):
 				if w.state != FlightWorld.State.FLYING:
 					break
-				var route: Array = w.level.route
-				var target: Vector2 = route[route_index]
-				var final_target := route_index == route.size() - 1
-				var delivering := false
-				if w.level.has("cargo") and w.cargo_attached and not w.cargo_delivered:
-					var delivery_index := route.size() - 2
-					if route_index >= delivery_index:
-						target = w.level.delivery + Vector2(28, 0)
-						final_target = true
-						delivering = true
-				if not final_target and w.position.distance_to(target) < 105.0:
-					route_index += 1
-					target = route[route_index]
-					final_target = route_index == route.size() - 1
-				if w.cargo_delivered and w.level.has("cargo") and route_index == route.size() - 2:
-					route_index += 1
-					target = route[route_index]
-					final_target = true
-				var input := _pilot(w, target, cruise, final_target or delivering)
+				var route: Array = w.level.star_route
+				var target := _route_target(w, route[route_index])
+				if w.level.has("cargo") and route_index == route.size() - 2 and not w.cargo_delivered:
+					target = w.level.delivery + Vector2(28, 0)
+				var input := _pilot(w, target, cruise, index != 7 or route_index == route.size() - 1)
 				var bits := int(input.x) + int(input.y) * 2
 				if bits != last_bits:
 					trace.append([frame, bits])
 					last_bits = bits
 				w.step(DT, bool(input.x), bool(input.y))
+				var star_index: int = w.level.stars.find(route[route_index])
+				var reached_star: bool = star_index >= 0 and w.level.get("star_orbits", {}).has(star_index) and w.stars_taken[star_index]
+				if w.state == FlightWorld.State.FLYING and (reached_star or (
+					w.position.distance_to(target) < 20 and (index == 7 or w.velocity.length() < 95))):
+					if route_index < route.size() - 1 and (
+						not w.level.has("cargo") or route_index != route.size() - 2 or w.cargo_delivered):
+						route_index += 1
 			last_report = "%s t=%.2f fuel=%.1f pos=%s cargo=%s target=%d" % [
 				FlightWorld.State.keys()[w.state], w.elapsed, w.fuel, w.position, w.cargo_delivered, route_index]
 			if w.state == FlightWorld.State.COMPLETE:
@@ -1111,41 +1334,188 @@ func _test_campaign() -> void:
 						bits = int(trace[cursor][1])
 						cursor += 1
 					replay.step(DT, (bits & 1) != 0, (bits & 2) != 0)
-				check(replay.state == FlightWorld.State.COMPLETE, "flight %02d replays to completion using only the two input bits" % (index + 1))
-				artifacts[str(index + 1)] = {"time": w.elapsed, "fuel": w.fuel, "inputs": trace}
+				check(replay.state == FlightWorld.State.COMPLETE and replay.collected_count() == 3,
+					"flight %02d replays its three-star completion using only the two input bits" % (index + 1))
+				check(w.medal() == "GOLD", "flight %02d has an achievable gold target on its measured all-star route" % (index + 1))
+				artifacts[str(index + 1)] = {"time": w.elapsed, "fuel": w.fuel,
+					"medal_times": w.level.medal_times, "inputs": trace}
 				print("FLIGHT %02d: %.2fs / %.1f%% fuel / %d thrusts / %d stars" % [
 					index + 1, w.elapsed, w.fuel, w.thrust_activations, w.collected_count()])
 				break
-		check(completed, "flight %02d completable with real two-button physics: %s" % [index + 1, last_report])
-		var collected_all := false
-		for cruise: float in [180.0, 145.0, 110.0]:
-			var collector := FlightWorld.new()
-			collector.reset(all_levels[index])
-			var route: Array = collector.level.star_route
-			var waypoint := 0
-			for frame in range(24000):
-				var target: Vector2 = route[waypoint]
-				if collector.level.has("cargo") and waypoint == route.size() - 2 and not collector.cargo_delivered:
-					target = collector.level.delivery + Vector2(28, 0)
-				var input := _pilot(collector, target, cruise, index != 7 or waypoint == route.size() - 1)
-				collector.step(DT, bool(input.x), bool(input.y))
-				if collector.state != FlightWorld.State.FLYING:
-					break
-				if collector.position.distance_to(target) < 20 and (index == 7 or collector.velocity.length() < 95):
-					if waypoint < route.size() - 1:
-						if not collector.level.has("cargo") or waypoint != route.size() - 2 or collector.cargo_delivered:
-							waypoint += 1
-			last_report = "%s t=%.1f fuel=%.1f stars=%d at %s target=%d" % [
-				FlightWorld.State.keys()[collector.state], collector.elapsed, collector.fuel,
-				collector.collected_count(), collector.position, waypoint]
-			if collector.state == FlightWorld.State.COMPLETE and collector.collected_count() == collector.level.stars.size():
-				collected_all = true
-				break
-		check(collected_all, "flight %02d deliberate all-star route is physically reachable: %s" % [index + 1, last_report])
+		check(completed, "flight %02d three-star route is completable with real two-button physics: %s" % [index + 1, last_report])
 	DirAccess.make_dir_recursive_absolute("res://build/qa")
 	var file := FileAccess.open("res://build/qa/campaign-inputs.json", FileAccess.WRITE)
 	if file != null:
 		file.store_string(JSON.stringify(artifacts))
+
+func _test_open_flight_log() -> void:
+	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate() as CRTDisplay
+	var game := display.get_node("Source/Game")
+	game.progress.save_path = temporary_save + "-open-log"
+	root.add_child(display)
+	game.set_process(false)
+	game.set_physics_process(false)
+	game.progress.data.unlocked = 1
+	game.progress.data.all_levels_unlocked = true
+	game.progress.data.settings.practice = false
+	game.progress.data.campaign_intro_seen = true
+	game._on_action("levels", 0)
+	await process_frame
+	check(game.ui.buttons.size() == game.levels.size() + 3,
+		"flight log contains every flight, an Endless tile, replay, and back")
+	check(game.ui.root.find_children("*", "ScrollContainer", true, false).is_empty(),
+		"flight log has no scrollbar or clipped scrolling content")
+	var clean_cards := true
+	var all_visible := true
+	var safe_area := Rect2(65, 155, 1310, 620)
+	for index in range(game.levels.size()):
+		check(not game.ui.buttons[index].disabled and not game.ui.buttons[index].text.contains("LOCKED"),
+			"flight %02d is selectable on a fresh non-practice save" % (index + 1))
+		clean_cards = clean_cards and game.ui.buttons[index].text.split("\n").size() == 2
+		all_visible = all_visible and safe_area.encloses(game.ui.buttons[index].get_global_rect())
+	check(clean_cards, "flight-log cards show only flight identity and ready/record status, without mastery rows")
+	check(all_visible, "all 23 mission cards fit on the flight-log screen at once")
+	var legend_removed := true
+	for label: Node in game.ui.root.find_children("*", "Label", true, false):
+		legend_removed = legend_removed and not (label as Label).text.begins_with("F finish /")
+	check(legend_removed, "flight log omits the removed mastery row's legend")
+	var endless: Button = game.ui.buttons[game.levels.size()]
+	check(endless.text == "ENDLESS MODE" and endless.get_parent() == game.ui.buttons[0].get_parent(),
+		"Endless fills the last slot of the mission grid")
+	if endless.text == "ENDLESS MODE":
+		game.ui.focus_option(game.levels.size())
+		game.ui.confirm()
+		check(game.screens == ["game"] and game.world.endless,
+			"the glowing Endless tile launches survival with Shift-only menu controls")
+		game._on_action("title", 0)
+		game._on_action("levels", 0)
+	game._on_action("level", game.levels.size() - 1)
+	(game.ui.root.get_child(0) as CampaignPilotPrompt)._guest()
+	check(game.level_index == game.levels.size() - 1 and game.screens == ["game"] and not game.world.practice,
+		"the new final flight launches normally without prior unlocks")
+	if game.levels.size() >= 21:
+		var level: Dictionary = game.levels[20]
+		game.world.reset(level)
+		check(level.bounds.size.y > level.bounds.size.x and level.sections.size() >= 6,
+			"new flight explores a tall room network instead of another horizontal extension")
+		for x: float in [450.0, 3350.0]:
+			for y in range(400, 5501, 50):
+				check(game.world.clearance(Vector2(x, y), FlightWorld.RADIUS, 0.0) > 100,
+					"long descent and ascent shafts provide uninterrupted braking clearance")
+		var store := FlightProgress.new()
+		store.save_path = game.progress.save_path
+		game.world.reset(game.levels.back())
+		game.world.state = FlightWorld.State.COMPLETE
+		game.world.stars_taken.fill(true)
+		store.finish(game.levels.size() - 1, game.world)
+		var loaded := FlightProgress.new()
+		loaded.save_path = store.save_path
+		loaded.load_save()
+		check(loaded.error_message.is_empty() and loaded.data.unlocked == game.levels.size()
+			and loaded.data.records.has(str(game.levels.size() - 1)),
+			"new flight records and progression survive save reload")
+	if game.levels.size() >= 23:
+		game.progress.data.records["22"] = {"time": 1.0, "score": 0, "thrusts": 0,
+			"stars": 3, "medal": "GOLD", "efficient": true,
+			"ghost": [[0.0, 650.0, 600.0, 0.0]],
+			"all_stars_ghost": [[0.0, 650.0, 600.0, 0.0]]}
+		game._launch(22, false, 42)
+		check(game.best_ghost.is_empty() and game.all_stars_ghost.is_empty(),
+			"procedural attempts never display saved ghosts from an unrelated maze")
+		var layout: Dictionary = game.world.level.duplicate(true)
+		game._launch(22, false, 42)
+		check(game.world.level == layout, "an explicit procedural seed reproduces the complete layout")
+		game._on_action("retry", 0)
+		check(game.flight_seed != 42 and game.world.level.walls != layout.walls,
+			"manual procedural retries generate a new maze")
+		layout = game.world.level.duplicate(true)
+		game.world.state = FlightWorld.State.DEAD
+		game._restart_after_death()
+		check(game.world.level.walls != layout.walls and game.world.level.course_seed == game.flight_seed,
+			"automatic crash retries regenerate geometry and update the displayed seed")
+		game.progress.data.settings.practice = true
+		game._launch(22, false, 42)
+		game.world.position = game.world.level.checkpoints[0]
+		game.world.step(DT, false, false)
+		layout = game.world.level.duplicate(true)
+		game.world.state = FlightWorld.State.DEAD
+		game._restart_after_death()
+		check(game.world.level == layout and game.flight_seed == 42
+			and game.world.state == FlightWorld.State.FLYING,
+			"practice checkpoint respawns preserve the maze containing the checkpoint")
+	display.free()
+	if FileAccess.file_exists(temporary_save + "-open-log"):
+		DirAccess.remove_absolute(temporary_save + "-open-log")
+
+func _test_spiral_route() -> void:
+	var levels := Campaign.all()
+	if levels.size() < 22:
+		check(false, "spiral maze is available as flight twenty-two")
+		return
+	var w := FlightWorld.new()
+	w.reset(levels[21])
+	var from := w.position
+	var clear_route := true
+	for target: Vector2 in w.level.route:
+		for step in range(101):
+			clear_route = clear_route and w.clearance(from.lerp(target, step / 100.0),
+				FlightWorld.RADIUS, 0.0) > 100
+		from = target
+	check(clear_route, "spiral route leaves generous clearance around every inward turn")
+	w.angle = (w.level.exit - w.position).angle()
+	for frame in range(1200):
+		w.step(DT, true, true)
+		if w.state != FlightWorld.State.FLYING:
+			break
+	check(w.state == FlightWorld.State.DEAD,
+		"spiral walls prevent a direct flight from the outer entrance to the central exit")
+
+func _test_procedural_course() -> void:
+	var levels := Campaign.all()
+	if levels.size() < 23:
+		check(false, "procedural room maze is available as flight twenty-three")
+		return
+	var largest_area := 0.0
+	for level: Dictionary in levels.slice(0, 22):
+		largest_area = maxf(largest_area, level.bounds.get_area())
+	for seed_value in range(16):
+		var w := FlightWorld.new()
+		w.reset(levels[22], false, false, seed_value)
+		check(is_equal_approx(w.level.bounds.get_area(), largest_area * 2),
+			"procedural maze has twice the area of the largest authored flight")
+		var reached: Array[int] = [0]
+		var cursor := 0
+		while cursor < reached.size():
+			for link: Vector2i in w.level.room_links:
+				var next := link.y if link.x == reached[cursor] else link.x if link.y == reached[cursor] else -1
+				if next >= 0 and not reached.has(next):
+					reached.append(next)
+			cursor += 1
+		check(reached.size() == w.level.rooms.size(), "every generated room connects to the launch room")
+		var waypoint := 0
+		for frame in range(45000):
+			var target: Vector2 = w.level.star_route[waypoint]
+			var input := _pilot(w, target, 180.0, true)
+			w.step(DT, bool(input.x), bool(input.y))
+			if w.state != FlightWorld.State.FLYING:
+				break
+			if w.position.distance_to(target) < 20 and w.velocity.length() < 95:
+				waypoint = mini(waypoint + 1, w.level.star_route.size() - 1)
+		check(w.state == FlightWorld.State.COMPLETE and w.collected_count() == 3,
+			"procedural seed %d completes its all-star route with real inputs (%s, %.1fs, %.1f%% fuel)" % [
+				seed_value, FlightWorld.State.keys()[w.state], w.elapsed, w.fuel])
+		check(w.medal() == "GOLD", "procedural seed %d has achievable layout-adjusted medal targets" % seed_value)
+		var length := 0.0
+		var previous: Vector2 = w.level.start
+		for point: Vector2 in w.level.star_route:
+			length += previous.distance_to(point)
+			previous = point
+		print("PROCEDURAL %d: %.2fs / %.0fm route / %d waypoints / %d rooms" % [
+			seed_value, w.elapsed, length, w.level.star_route.size(), w.level.route.size()])
+
+func _route_target(w: FlightWorld, waypoint: Vector2) -> Vector2:
+	var index: int = w.level.stars.find(waypoint)
+	return w.star_position(index) if index >= 0 else waypoint
 
 func _pilot(w: FlightWorld, target: Vector2, cruise: float, stop: bool) -> Vector2i:
 	var to_target := target - w.position
@@ -1167,12 +1537,12 @@ func _test_opening_routes() -> void:
 	var levels := Campaign.all()
 	var runway := FlightWorld.new()
 	runway.reset(levels[0])
-	for frame in range(2400):
+	for frame in range(900):
 		runway.step(DT, frame < 132, frame < 132)
 		if runway.state != FlightWorld.State.FLYING:
 			break
-	check(runway.state == FlightWorld.State.COMPLETE and runway.coast_time > 2.0,
-		"first lesson can finish with one real burn followed by a moving coast")
+	check(runway.state == FlightWorld.State.FLYING and runway.collected_count() == 2 and runway.coast_time > 2.0,
+		"first lesson teaches a moving coast, but the offset third star now requires a turn")
 	for direction: Vector2 in [Vector2.RIGHT, (levels[1].exit - levels[1].start).normalized()]:
 		var shortcut := FlightWorld.new()
 		shortcut.reset(levels[1])
@@ -1241,6 +1611,7 @@ func _test_interface_and_focus() -> void:
 	(display.get_node("Output") as TextureRect).position = Vector2(3124, -634)
 	game.progress.save_path = temporary_save
 	root.add_child(display)
+	game.progress.data.all_levels_unlocked = true
 	check(game.screens == ["title"] and game.ui.screen == "title",
 		"launch reaches the main menu immediately without playing the campaign story")
 	game._on_action("replay_intro", 0)
@@ -1560,6 +1931,32 @@ func _test_interface_and_focus() -> void:
 	for reason: String in ["CARGO LOST", "OUT OF FUEL", "THE STORM CAUGHT UP"]:
 		check(FlightWorld.failure_advice(reason, 0) != FlightWorld.failure_advice("HULL BREACH", 0),
 			"failure coaching is contextual for " + reason)
+	game._launch(3, false)
+	game.world.position = game.world.level.exit - Vector2(200, 0)
+	game.world.velocity = Vector2(160, 0)
+	game.world.level.walls = [Rect2(game.world.position + Vector2(12, -30), Vector2(30, 60))]
+	game.world.step(DT, false, false)
+	check(game.world.state == FlightWorld.State.DEAD, "fast precision-bay approach produces a real collision")
+	game._feedback(game.world.events.back())
+	check(game.notice_text == "Whoah! Slow down there, cowboy!",
+		"fast collision beside a speed-limited dock uses the requested message")
+	for i in range(12):
+		game._process(0.05)
+	check(game.world.state == FlightWorld.State.FLYING and game.notice_timer > 3
+		and game.notice_text == "Whoah! Slow down there, cowboy!",
+		"docking crash message survives the existing automatic retry")
+	for scenario: Dictionary in [
+		{"flight": 0, "distance": 200, "speed": 300, "reason": "HULL BREACH", "cowboy": false},
+		{"flight": 3, "distance": 351, "speed": 300, "reason": "HULL BREACH", "cowboy": false},
+		{"flight": 3, "distance": 200, "speed": 95, "reason": "HULL BREACH", "cowboy": false},
+		{"flight": 12, "distance": 200, "speed": 160, "reason": "CARGO LOST", "cowboy": true},
+		{"flight": 3, "distance": 200, "speed": 300, "reason": "OUT OF FUEL", "cowboy": false}]:
+		game._launch(int(scenario.flight), false)
+		var dock: Vector2 = game.world.level.get("delivery", game.world.level.exit)
+		game._feedback({"type": "death", "position": dock + Vector2(scenario.distance, 0),
+			"reason": scenario.reason, "impact_speed": scenario.speed})
+		check((game.notice_text == "Whoah! Slow down there, cowboy!") == scenario.cowboy,
+			"docking feedback preserves normal-exit, distance, speed, cargo, and failure-reason distinctions: %s" % scenario)
 	game._on_action("title", 0)
 	await process_frame
 	check(game.audio.music.stream == game.audio.sounds.music_loop,

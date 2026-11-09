@@ -52,10 +52,13 @@ var _chunk := 0
 var _rng := RandomNumberGenerator.new()
 
 func reset(data: Dictionary, is_practice := false, is_endless := false, seed_value := 0) -> void:
-	level = data.duplicate(true)
+	_rng.seed = seed_value
+	level = ProceduralCourse.generate(data, _rng) if data.get("procedural", false) else data.duplicate(true)
+	if data.get("procedural", false):
+		level.course_seed = seed_value
+		Campaign.set_medal_times(level, float(level.medal_reference))
 	practice = is_practice
 	endless = is_endless
-	_rng.seed = seed_value
 	course_seed = seed_value
 	position = level.start
 	previous_position = position
@@ -113,7 +116,7 @@ func step(dt: float, left: bool, right: bool) -> void:
 	if powered:
 		velocity += Vector2.from_angle(angle) * THRUST * dt
 		if not practice and not endless:
-			fuel = maxf(0.0, fuel - FUEL_BURN * dt)
+			fuel = maxf(0.0, fuel - float(level.get("fuel_burn", FUEL_BURN)) * dt)
 		coast_time = 0.0
 	else:
 		coast_time += dt
@@ -157,13 +160,14 @@ func step(dt: float, left: bool, right: bool) -> void:
 			points += 75.0 * streak
 			events.append({"type": "near", "position": position})
 	for i in range(level.stars.size()):
-		if not stars_taken[i] and position.distance_to(level.stars[i]) < 27.0:
+		var pickup := star_position(i)
+		if not stars_taken[i] and position.distance_to(pickup) < 27.0:
 			stars_taken[i] = true
 			var value := float(level.get("star_values", [])[i]) if level.has("star_values") else 200.0
 			var award := value * streak
 			points += award
 			streak = minf(5.0, streak + 0.25)
-			events.append({"type": "star", "position": level.stars[i], "points": award})
+			events.append({"type": "star", "position": pickup, "points": award})
 	for event: Dictionary in FlightHazards.resolve_salvage(hazards, position):
 		points += float(event.get("points", 0.0))
 		events.append(event)
@@ -174,7 +178,7 @@ func step(dt: float, left: bool, right: bool) -> void:
 	if not endless:
 		var exit_distance := position.distance_to(level.exit)
 		var slow_enough: bool = velocity.length() <= LANDING_SPEED or not level.get("precision", false)
-		if exit_distance < float(level.get("exit_radius", 43.0)) and slow_enough and cargo_delivered:
+		if exit_distance < float(level.get("exit_radius", 43.0)) and slow_enough and cargo_delivered and collected_count() >= 3:
 			state = State.COMPLETE
 			thrusting = false
 			points += maxf(0.0, float(level.par) * 2.0 - elapsed) * 35.0
@@ -195,6 +199,13 @@ func step(dt: float, left: bool, right: bool) -> void:
 				compact.append(trajectory[i])
 			trajectory = compact
 			_record_interval *= 2.0
+
+func star_position(index: int, at_time := -1.0) -> Vector2:
+	var orbit: Dictionary = level.get("star_orbits", {}).get(index, {})
+	if orbit.is_empty():
+		return level.stars[index]
+	var time := elapsed if at_time < 0.0 else at_time
+	return orbit.center + (orbit.offset as Vector2).rotated(time * float(orbit.speed))
 
 func _update_cargo(dt: float) -> void:
 	if not level.has("cargo") or cargo_delivered:
@@ -340,11 +351,12 @@ func collected_count() -> int:
 	return stars_taken.count(true)
 
 func medal() -> String:
-	if elapsed <= float(level.par) and collected_count() >= 2:
-		return "GOLD"
-	if elapsed <= float(level.par) * 1.65:
-		return "SILVER"
-	return "BRONZE"
+	if state != State.COMPLETE or collected_count() < 3 or not level.has("medal_times"):
+		return "NO MEDAL"
+	for tier: String in ["gold", "silver", "bronze"]:
+		if elapsed <= float(level.medal_times[tier]):
+			return tier.to_upper()
+	return "NO MEDAL"
 
 func efficient_medal() -> bool:
 	return fuel >= 90.0 and state == State.COMPLETE
@@ -363,7 +375,9 @@ func goal_summary() -> String:
 		"+" if targets.time else "-", float(level.par), "+" if targets.fuel else "-",
 		"+" if targets.burns else "-", thrust_activations, int(level.get("burn_target", 3))]
 
-static func failure_advice(reason: String, impact_speed: float) -> String:
+static func failure_advice(reason: String, impact_speed: float, near_speed_limited_dock := false) -> String:
+	if near_speed_limited_dock and impact_speed > LANDING_SPEED and reason in ["HULL BREACH", "CARGO LOST"]:
+		return "Whoah! Slow down there, cowboy!"
 	match reason:
 		"CARGO LOST": return "CARGO LOST / Take wider turns; slow before threading the tether."
 		"OUT OF FUEL": return "OUT OF FUEL / Use shorter burns, then coast. Rotation is free."
@@ -414,7 +428,7 @@ func _add_endless_chunk() -> void:
 		stars_taken.append(false)
 		level.safe_route.append(Vector2(x + 580, 500))
 	else:
-		level.markers.append({"position": Vector2(x + 80, 500), "label": "RECOVERY / COAST"})
+		level.markers.append({"position": Vector2(x + 80, 500), "label": "", "recovery": true})
 		level.safe_route.append(Vector2(x + 320, 500))
 	_chunk += 1
 	level.bounds.size.x = maxf(level.bounds.size.x, _chunk * 640.0 + 2000.0)

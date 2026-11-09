@@ -185,8 +185,8 @@ func _test_palettes(display: CRTDisplay, game: Node, final_texture: Texture2D) -
 			"%s paints its actual world background" % id)
 		check(_has_color(display.source.get_texture(), Rect2(248, 446, 12, 8), palette.primary)
 			and _has_color(display.source.get_texture(), Rect2(840, 420, 20, 20), game.STARLIGHT)
-			and _has_color(display.source.get_texture(), Rect2(1090, 440, 28, 20), palette.reward),
-			"%s renders independent ship, collectible and portal colors without changing shapes" % id)
+			and _has_color(display.source.get_texture(), Rect2(1090, 440, 28, 20), game.MUTED),
+			"%s renders independent ship, collectible and star-locked portal colors without changing shapes" % id)
 		var fill := palette.color("#27180f")
 		check(_has_color(display.source.get_texture(), Rect2(430, 370, 40, 40), fill)
 			and _has_color(display.source.get_texture(), Rect2(418, 360, 5, 100),
@@ -204,6 +204,7 @@ func _test_palettes(display: CRTDisplay, game: Node, final_texture: Texture2D) -
 
 func _test_hazards(display: CRTDisplay, game: Node) -> void:
 	var level := Campaign.endless_level()
+	Campaign.set_medal_times(level, 60.0)
 	level.bounds = Rect2(0, 0, 1440, 900)
 	level.start = Vector2(100, 500)
 	level.exit = Vector2(1350, 500)
@@ -254,6 +255,24 @@ func _test_hazards(display: CRTDisplay, game: Node) -> void:
 		"capture the real level-15 introduction and its safe encounter placement")
 
 func _test_progression(display: CRTDisplay, game: Node) -> void:
+	game._launch(8, false)
+	game.starfield.clear()
+	game.camera_focus = Vector2(1250, 450)
+	game.zoom = 1.0
+	game._snap_camera()
+	game.transition = 0.0
+	var first_position: Vector2 = game.world.star_position(1, 0.0)
+	game.world.elapsed = 20.0
+	var moved_position: Vector2 = game.world.star_position(1)
+	var screen_point: Vector2 = moved_position - game.camera_center + Vector2(720, 450)
+	var old_screen_point: Vector2 = first_position - game.camera_center + Vector2(720, 450)
+	game.queue_redraw()
+	await _frames(display, 3)
+	check(_has_color(display.source.get_texture(), Rect2(screen_point - Vector2(16, 16), Vector2(32, 32)), game.REWARD)
+		and not _has_color(display.source.get_texture(), Rect2(old_screen_point - Vector2(12, 12), Vector2(24, 24)), game.REWARD),
+		"gravity collectibles render at their current orbital pickup position, not their launch position")
+	check(root.get_texture().get_image().save_png("res://build/qa/orbiting-stars.png") == OK,
+		"capture slowly orbiting gravity stars")
 	game._launch(6, false)
 	var shutter: Dictionary = game.world.level.shutters[0]
 	game.camera_center = shutter.position
@@ -269,7 +288,7 @@ func _test_progression(display: CRTDisplay, game: Node) -> void:
 		and _has_color(display.source.get_texture(), Rect2(610, 210, 230, 30), game.PHOSPHOR),
 		"the real shortcut renders its open aperture and countdown above the staging lane")
 	check(root.get_texture().get_image().save_png("res://build/qa/progression-shutter-open.png") == OK,
-		"capture the optional timed shortcut with its safe lower bypass")
+		"capture the required shutter star with its open lower staging lane")
 	game.world.elapsed = 6.0
 	game.queue_redraw()
 	await _frames(display, 2)
@@ -389,6 +408,7 @@ func _run() -> void:
 	game.set_script(RenderGame)
 	game.progress.save_path = save_path
 	root.add_child(display)
+	game.progress.data.all_levels_unlocked = true
 	game.progress.data.settings.hdr_enabled = false
 	display.apply_settings(game.progress.data.settings)
 	display.set_process(false)
@@ -499,7 +519,8 @@ func _run() -> void:
 	game._launch(0, false)
 	game.world.state = FlightWorld.State.COMPLETE
 	game.world.fuel = 95
-	game.ui.results(game.world, {"new_best": true, "previous_time": 12.0, "mastery": game.world.goals()}, false, 0)
+	game.ui.results(game.world, {"new_best": true, "previous_time": 12.0,
+		"mastery": game.world.goals(), "next_unlocked": true}, false, 0)
 	await _frames(display, 3)
 	check(game.ui.buttons.back().get_global_rect().end.y < CRTDisplay.CONTENT_SIZE.y - 55,
 		"campaign results keep all five targets, saved mastery and Shift actions above the footer")
@@ -511,15 +532,102 @@ func _run() -> void:
 		"results still render all five current targets and independent saved mastery")
 	check(root.get_texture().get_image().save_png("res://build/qa/gameplay-goals-results.png") == OK,
 		"capture independent current-run and saved mastery results")
+	game.screens.assign(["title", "levels"])
+	game.progress.data.all_levels_unlocked = false
+	game.progress.data.unlocked = 1
 	game.ui.level_select(game.levels, game.progress)
 	await _frames(display, 3)
-	check(game.ui.buttons[19].get_global_rect().end.y < CRTDisplay.CONTENT_SIZE.y - 120,
-		"all twenty flight-log entries retain target states without pushing actions offscreen")
-	check(game.ui.buttons[0].text.contains("F ") and game.ui.buttons[0].text.contains("T≤")
-		and game.ui.buttons[0].text.contains("90%") and game.ui.buttons[0].text.contains("B≤"),
-		"flight-log entries retain separate saved target states after live HUD removal")
+	var locked_cards: bool = not game.ui.buttons[0].disabled
+	for index in range(1, game.levels.size()):
+		locked_cards = locked_cards and game.ui.buttons[index].disabled and game.ui.buttons[index].text.contains("LOCKED")
+	check(locked_cards, "fresh campaign renders one ready flight and 22 visibly locked cards")
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		await _frames(display, 3)
+		var all_visible := true
+		var safe_area := Rect2(65, 155, 1310, 620)
+		for index in range(game.levels.size() + 1):
+			all_visible = all_visible and safe_area.encloses(game.ui.buttons[index].get_global_rect())
+		check(all_visible and game.ui.root.find_children("*", "ScrollContainer", true, false).is_empty()
+			and game.ui.buttons.back().get_global_rect().end.y < CRTDisplay.CONTENT_SIZE.y - 55,
+			"all missions and Endless fit without scrolling at %s" % viewport_size)
+		check(root.get_texture().get_image().save_png("res://build/qa/flight-grid-%dx%d.png" % [
+			viewport_size.x, viewport_size.y]) == OK,
+			"capture the complete mission grid and glowing Endless option at %s" % viewport_size)
+	var endless: Button = game.ui.buttons[game.levels.size()]
+	var glow := endless.get_theme_stylebox("normal") as StyleBoxFlat
+	check(endless.text == "ENDLESS MODE" and glow.shadow_size > 0 and glow.shadow_color.a > 0,
+		"the final grid tile has a persistent glow even without focus")
+	root.size = Vector2i(1280, 800)
+	await _frames(display, 3)
+	check(game.ui.buttons[0].text.split("\n").size() == 2
+		and not game.ui.buttons[0].text.contains("T≤") and not game.ui.buttons[0].text.contains("B≤"),
+		"flight-log entries render only flight identity and ready/record status, without mastery rows")
 	check(root.get_texture().get_image().save_png("res://build/qa/gameplay-flight-log.png") == OK,
-		"capture all campaign target states in the flight selector")
+		"capture the uncluttered flight selector without mastery rows")
+	game.progress.data.all_levels_unlocked = true
+	game._launch(20, false)
+	game.ui.results(game.world, {"next_unlocked": true}, false, 19)
+	check(game.ui.buttons[0].text == "NEXT FLIGHT",
+		"flight twenty results continue to the appended exploration flight")
+	game.ui.results(game.world, {"next_unlocked": true}, false, 20)
+	check(game.ui.buttons[0].text == "NEXT FLIGHT",
+		"the vertical exploration flight continues to the spiral maze")
+	game.ui.results(game.world, {"next_unlocked": true}, false, 21)
+	check(game.ui.buttons[0].text == "NEXT FLIGHT",
+		"the spiral maze continues to the procedural expedition")
+	game.ui.results(game.world, {}, false, 22)
+	check(game.ui.buttons[0].text != "NEXT FLIGHT",
+		"the new final flight has no nonexistent next flight")
+	game.ui.game_hud(game.world.level, 20, false, false)
+	game.transition = 0.0
+	for stage: Dictionary in [
+		{"name": "descent", "position": Vector2(450, 3000), "velocity": Vector2(0, 300)},
+		{"name": "ascent", "position": Vector2(3350, 3000), "velocity": Vector2(0, -300)},
+		{"name": "rooms", "position": Vector2(1350, 2800), "velocity": Vector2.ZERO}]:
+		game.world.position = stage.position
+		game.world.previous_position = stage.position
+		game.world.velocity = stage.velocity
+		game.world.angle = stage.velocity.angle() if stage.velocity != Vector2.ZERO else 0.0
+		game.camera_focus = stage.position
+		game.zoom = 0.9
+		game._snap_camera()
+		check(absf(game.camera_center.y - game.world.position.y) < 1,
+			"vertical exploration camera follows the %s stage" % stage.name)
+		game.queue_redraw()
+		await _frames(display, 3)
+		check(root.get_texture().get_image().save_png("res://build/qa/vertical-%s.png" % stage.name) == OK,
+			"capture the vertical flight %s with actual room geometry and HUD" % stage.name)
+	game._launch(21, false)
+	game.world.position = Vector2(2575, 2200)
+	game.world.previous_position = game.world.position
+	game.world.angle = PI * 0.5
+	game.camera_focus = game.world.position
+	game.zoom = 0.9
+	game._snap_camera()
+	game.transition = 0.0
+	game.queue_redraw()
+	await _frames(display, 3)
+	check(root.get_texture().get_image().save_png("res://build/qa/spiral-inner-coil.png") == OK,
+		"capture the nested spiral corridors, ship, and flight identity")
+	game._launch(22, false, 42)
+	game.world.position = game.world.level.route[3]
+	game.world.previous_position = game.world.position
+	game.camera_focus = game.world.position
+	game._snap_camera()
+	game.transition = 0.0
+	game.queue_redraw()
+	await _frames(display, 3)
+	var seed_visible := false
+	for item: Node in game.ui.root.find_children("*", "Label", true, false):
+		seed_visible = seed_visible or (item as Label).text.contains("SEED 42 / NEW MAZE")
+	check(seed_visible and root.get_texture().get_image().save_png("res://build/qa/procedural-rooms.png") == OK,
+		"procedural rooms render with room exits, flight identity, and reproducible seed")
+	game.ui.results(game.world, {}, false, 22)
+	await _frames(display, 3)
+	check(game.ui.buttons[0].text == "NEW MAZE / TRY AGAIN"
+		and game.ui.buttons.back().get_global_rect().end.y < CRTDisplay.CONTENT_SIZE.y - 55,
+		"procedural results explain rerolling and keep navigation above the footer")
 	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800)]:
 		root.size = viewport_size
 		await _frames(display, 3)

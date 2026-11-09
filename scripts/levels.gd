@@ -1,6 +1,11 @@
 class_name Campaign
 extends RefCounted
 
+const LEVEL_COUNT := 23
+# Three-star completion times replayed with real two-key physics in tests/run.gd.
+const CLEAN_TIMES := [19.88, 28.11, 22.68, 20.45, 46.79, 74.46, 61.55, 63.34,
+	49.64, 73.44, 61.80, 78.24, 51.41, 57.41, 72.88, 65.41, 59.86, 59.40,
+	69.40, 94.77, 140.73, 177.32]
 const WORLDS := ["LEARNING TO SHIFT", "TIGHT SQUEEZE", "GRAVITY SUCKS", "SPECIAL DELIVERY", "SHIFT GETS REAL"]
 const WORLD_COLORS := ["54f1d2", "ec80bf", "ac9aff", "ffae70", "ff6c81"]
 
@@ -28,13 +33,13 @@ static func _well(x: float, y: float, strength := 1600000.0, influence := 580.0)
 static func all() -> Array[Dictionary]:
 	var levels: Array[Dictionary] = []
 	var l: Dictionary
-	l = _base("A little push", 0, Vector2(2850, 1100), Vector2(220, 550), Vector2(2580, 550), 18,
-		[Vector2(750, 550), Vector2(1550, 550), Vector2(2580, 550)])
-	l.stars = [Vector2(750, 550), Vector2(1450, 550), Vector2(2200, 550)]
-	l.star_route = [Vector2(750, 550), Vector2(1450, 550), Vector2(2200, 550), Vector2(2580, 550)]
+	l = _base("A little push", 0, Vector2(2850, 1100), Vector2(220, 550), Vector2(2580, 350), 22,
+		[Vector2(750, 550), Vector2(1450, 550), Vector2(2200, 350), Vector2(2580, 350)])
+	l.stars = [Vector2(750, 550), Vector2(1450, 550), Vector2(2200, 350)]
+	l.star_route = l.route.duplicate()
 	l.circles = [_circle(1200, 170, 95), _circle(1920, 930, 100)]
 	l.checkpoints = [Vector2(1450, 550)]
-	l.hint = "Burn to build speed. Release both Shifts and ride the runway."
+	l.hint = "Burn, then coast through the first two stars. Turn toward the third star and exit above."
 	levels.append(l)
 
 	l = _base("The long way round", 0, Vector2(3050, 1650), Vector2(220, 1100), Vector2(2750, 950), 30,
@@ -256,11 +261,149 @@ static func all() -> Array[Dictionary]:
 			collection_route.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
 			levels[i].star_route = collection_route
 		if i >= 3:
-			levels[i].hint += " Stars reward the risky line; the exit does not require them."
+			levels[i].hint += " Collect all three stars to unlock the exit."
 		FlightHazards.populate(levels[i], i + 1)
 		CampaignExpansion.apply(levels[i], i + 1)
 		CampaignExpansion.add_crossing(levels[i])
+	levels.append(_vertical_station())
+	levels.append(_spiral_maze())
+	var procedural := _base("Uncharted shift", 4, Vector2(7800, 6000),
+		Vector2(650, 600), Vector2(7150, 5400), 200, [])
+	procedural.procedural = true
+	procedural.fuel_burn = 1.0
+	procedural.burn_target = 40
+	procedural.hint = "A new 30-room maze every attempt. Collect three stars, then find the exit.\nBrake before doorways. Practice checkpoints keep this maze; a full retry charts a new one."
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0
+	levels.append(ProceduralCourse.generate(procedural, rng))
+	for index in range(levels.size()):
+		var level: Dictionary = levels[index]
+		_add_star_orbits(level)
+		set_medal_times(level, float(level.medal_reference) if level.get("procedural", false) else CLEAN_TIMES[index])
 	return levels
+
+static func set_medal_times(level: Dictionary, reference: float) -> void:
+	level.medal_times = {"gold": ceilf(reference * 1.05 / 5.0) * 5.0,
+		"silver": ceilf(reference * 1.35 / 5.0) * 5.0,
+		"bronze": ceilf(reference * 2.0 / 5.0) * 5.0}
+	level.par = level.medal_times.gold
+
+static func _add_star_orbits(level: Dictionary) -> void:
+	var orbits := {}
+	for index in range(level.stars.size()):
+		var star: Vector2 = level.stars[index]
+		var nearest: Dictionary = {}
+		var distance := INF
+		for well: Dictionary in level.gravity:
+			var separation := star.distance_to(well.position)
+			if separation < float(well.get("range", 600.0)) and separation < distance:
+				nearest = well
+				distance = separation
+		if nearest.is_empty():
+			continue
+		var center: Vector2 = nearest.position
+		var bounds: Rect2 = level.bounds
+		var edge := minf(minf(center.x - bounds.position.x, bounds.end.x - center.x),
+			minf(center.y - bounds.position.y, bounds.end.y - center.y))
+		var radius := minf(distance, edge - 50.0)
+		while radius >= 80.0:
+			if _clear_orbit(level, center, radius):
+				var offset := (star - center).normalized() * radius
+				orbits[index] = {"center": center, "offset": offset, "speed": -0.025}
+				level.stars[index] = center + offset
+				for key: String in ["route", "star_route"]:
+					for waypoint in range(level[key].size()):
+						if level[key][waypoint] == star:
+							level[key][waypoint] = level.stars[index]
+				break
+			radius -= 20.0
+	if not orbits.is_empty():
+		level.star_orbits = orbits
+
+static func _clear_orbit(level: Dictionary, center: Vector2, radius: float) -> bool:
+	for wall: Rect2 in level.walls:
+		var nearest := center.distance_to(center.clamp(wall.position, wall.end))
+		var farthest := 0.0
+		for corner: Vector2 in [wall.position, wall.end,
+			Vector2(wall.position.x, wall.end.y), Vector2(wall.end.x, wall.position.y)]:
+			farthest = maxf(farthest, center.distance_to(corner))
+		if radius + 45.0 >= nearest and radius - 45.0 <= farthest:
+			return false
+	for circle: Dictionary in level.circles:
+		if absf(center.distance_to(circle.position) - radius) <= float(circle.radius) + 45.0:
+			return false
+	return true
+
+static func _vertical_station() -> Dictionary:
+	var l := _base("Down is the long way up", 4, Vector2(3900, 6000),
+		Vector2(450, 400), Vector2(1600, 4300), 105,
+		[Vector2(450, 4800), Vector2(450, 5500), Vector2(3350, 5500),
+			Vector2(3350, 1400), Vector2(3350, 550), Vector2(2450, 550),
+			Vector2(2450, 1700), Vector2(1350, 1900), Vector2(1350, 2800),
+			Vector2(2450, 3100), Vector2(2450, 4050), Vector2(1600, 4300)])
+	l.angle = PI * 0.5
+	l.fuel_burn = 2.0
+	l.burn_target = 24
+	l.walls = [
+		Rect2(900, 0, 80, 5200), Rect2(2820, 1050, 80, 4150),
+		Rect2(980, 1200, 1100, 80), Rect2(1640, 2400, 1180, 80),
+		Rect2(980, 3600, 1100, 80), Rect2(980, 4800, 1840, 80),
+		Rect2(1750, 1280, 80, 370), Rect2(1920, 2480, 80, 350),
+		Rect2(1750, 3680, 80, 300)]
+	l.stars = [Vector2(1300, 1850), Vector2(2450, 2850), Vector2(1250, 4200)]
+	l.star_route = [
+		Vector2(450, 4800), Vector2(450, 5500), Vector2(3350, 5500),
+		Vector2(3350, 1400), Vector2(3350, 550), Vector2(2450, 550),
+		Vector2(2450, 1850), Vector2(1300, 1850), Vector2(1350, 2850),
+		Vector2(2450, 2850), Vector2(2450, 4200), Vector2(1250, 4200), l.exit]
+	l.checkpoints = [Vector2(450, 4800), Vector2(3350, 5500), Vector2(3350, 1400),
+		Vector2(2450, 550), Vector2(1350, 2800), Vector2(2450, 4050)]
+	l.sections = [
+		{"position": l.start, "label": "THE DROP / POINT DOWN, BURN, THEN COAST"},
+		{"position": Vector2(450, 4600), "label": "BRAKE BEFORE THE SUMP"},
+		{"position": Vector2(1900, 5500), "label": "THE SUMP / TURN RIGHT, THEN CLIMB", "recovery": true},
+		{"position": Vector2(3350, 3000), "label": "THE LONG WAY UP / COAST UP THE SHAFT"},
+		{"position": Vector2(2450, 550), "label": "CROW'S NEST / ENTER THE CHAMBERS", "recovery": true},
+		{"position": Vector2(2450, 1700), "label": "THE DIVIDED ROOM / EXPLORE LEFT"},
+		{"position": Vector2(1350, 2800), "label": "THE RETURN ROOM / EXPLORE RIGHT"},
+		{"position": Vector2(2450, 4050), "label": "HOME BELOW / EXIT LEFT"}]
+	l.hint = "A VVVVVV-inspired station: descend the left shaft, climb the right, then explore the rooms.\nCollect all three stars. Counter-thrust before each turn."
+	return l
+
+static func _spiral_maze() -> Dictionary:
+	var l := _base("Coil me maybe", 4, Vector2(4200, 4200),
+		Vector2(325, 325), Vector2(1900, 2275), 145,
+		[Vector2(3875, 325), Vector2(3875, 3875), Vector2(325, 3875),
+			Vector2(325, 975), Vector2(3225, 975), Vector2(3225, 3225),
+			Vector2(975, 3225), Vector2(975, 1625), Vector2(2575, 1625),
+			Vector2(2575, 2575), Vector2(1625, 2575), Vector2(1625, 2275),
+			Vector2(1900, 2275)])
+	l.fuel_burn = 2.0
+	l.burn_target = 28
+	l.walls = [
+		Rect2(0, 610, 3590, 80), Rect2(3510, 610, 80, 2980),
+		Rect2(610, 3510, 2980, 80), Rect2(610, 1260, 80, 2330),
+		Rect2(610, 1260, 2330, 80), Rect2(2860, 1260, 80, 1680),
+		Rect2(1260, 2860, 1680, 80), Rect2(1260, 1910, 80, 1030),
+		Rect2(1260, 1910, 1030, 80), Rect2(2210, 1910, 80, 500)]
+	l.stars = [Vector2(3875, 2200), Vector2(3225, 2200), Vector2(2575, 2200)]
+	l.star_route = [
+		Vector2(3875, 325), l.stars[0], Vector2(3875, 3875), Vector2(325, 3875),
+		Vector2(325, 975), Vector2(3225, 975), l.stars[1], Vector2(3225, 3225),
+		Vector2(975, 3225), Vector2(975, 1625), Vector2(2575, 1625), l.stars[2],
+		Vector2(2575, 2575), Vector2(1625, 2575), Vector2(1625, 2275), l.exit]
+	l.checkpoints = [Vector2(325, 3875), Vector2(3225, 975), Vector2(975, 3225),
+		Vector2(2575, 1625), Vector2(1625, 2575)]
+	l.sections = [
+		{"position": l.start, "label": "OUTER COIL / FOLLOW THE WALL CLOCKWISE"},
+		{"position": Vector2(3875, 325), "label": "BRAKE / TURN DOWN"},
+		{"position": Vector2(325, 3875), "label": "FIRST RETURN / CLIMB", "recovery": true},
+		{"position": Vector2(3225, 975), "label": "SECOND WIND / FOLLOW THE COIL IN"},
+		{"position": Vector2(975, 3225), "label": "INNER COIL / SHORTER LEGS", "recovery": true},
+		{"position": Vector2(2575, 1625), "label": "LAST LOOP / BRAKE EARLY"},
+		{"position": Vector2(1625, 2575), "label": "THE HEART / EXIT ABOVE"}]
+	l.hint = "Wind clockwise through the spiral to its heart. Collect all three stars to unlock the exit.\nCoast on the long legs; counter-thrust before each corner. Inner turns arrive sooner."
+	return l
 
 static func endless_level() -> Dictionary:
 	var l := _base("The long shift", 0, Vector2(10000, 1000), Vector2(200, 500), Vector2(999999, 500), 0, [])

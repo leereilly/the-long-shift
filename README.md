@@ -5,7 +5,8 @@
 [**Play in your browser**](https://leereilly.net/shift-happens/) · Desktop keyboard required.
 
 A single-player, amber-CRT vector momentum arcade game made in **Godot 4.7.2**.
-Twenty handcrafted flights across five worlds, plus seeded endless survival.
+Twenty-two handcrafted flights and a procedural expedition across five worlds,
+plus seeded endless survival.
 Gameplay graphics, particles, and arcade sounds are generated at runtime; the
 title artwork and endless-mode soundtrack are bundled with the game.
 No account, network, or backend is required to play.
@@ -118,7 +119,8 @@ Rotation never redirects existing momentum. To brake, turn around while
 coasting, then fire both engines against your velocity. Orange outlined/hatched
 surfaces and moving bars are lethal; golden stars and ring-shaped portals are safe.
 The first three flights teach one idea at a time: **A little push** offers a
-clear thrust-and-coast runway; **The long way round** uses wide, staggered gaps
+thrust-and-coast runway, then an offset third star and exit above the first two;
+**The long way round** uses wide, staggered gaps
 to teach heading changes; **Room to brake** leaves a long approach before an
 offset exit bay. Its drifting asteroids introduce watching moving hazards.
 Coaching follows actual motion and resets on retries, including practice
@@ -127,23 +129,42 @@ sustained powered slowing against your travel, not low speed or drag.
 These lessons never gate the exit.
 Flight four is the first mandatory precision landing, inside a braking bay.
 
-The opening stars reinforce the lesson routes. Later campaign stars take
-deliberate detours or demanding lines; no exit requires collecting them. World
+The opening stars reinforce the lesson routes. **Every campaign exit requires
+all three stars**, including in practice mode. Cargo delivery and precision
+landing speed requirements still apply. Locked exits show the star count;
+navigation points toward uncollected stars once cargo duties are complete.
+Later campaign stars take deliberate detours or demanding lines. World
 finales emphasize a precision bay, a timed rotating-bar sequence, an inner
 gravity slingshot versus an outer orbit, cargo threading/delivery, then all
-those skills together. Five independent targets appear in the flight log
-and results: finish, all stars, par time, at least 90% fuel (with cargo
+those skills together. Five targets appear in the
+results: finish, all stars, par time, at least 90% fuel (with cargo
 delivered where applicable), and a level-specific burn limit. `+` marks a
 satisfied target.
 Targets accumulate across separate successful attempts. Practice, unfinished
 attempts and endless runs cannot earn campaign mastery or unlocks.
+**Flight 1 starts unlocked; bronze or better unlocks the next flight.**
+The other 22 flights start locked, including in practice. A slower successful
+finish saves its records but earns **NO MEDAL** and leaves Next Flight locked.
+Existing earned unlocks, records, and ghosts are retained.
+On the main title menu, type **Up Up Down Down Left Right Left Right B A**
+to permanently unlock all maps. The override survives restarts without awarding
+medals or changing the earned Continue Campaign pointer; partial codes reset
+when leaving the title or losing focus. All 23 mission cards fit in a four-column grid without
+scrolling. A glowing **ENDLESS MODE** tile fills the bottom-right slot and
+launches survival directly; Shift-key navigation includes it before Replay
+Introduction and Back. Mastery and the Continue Campaign progression pointer
+still save normally.
 Existing v1 saves and fastest-flight ghosts are retained; legacy records
 only contribute achievements their stored statistics can prove.
 The quieter campaign HUD groups flight identity, time and stars above fuel,
 speed, contextual coaching and compact Shift-key indicators; off-screen
 navigation cues remain, but gameplay has no minimap. Scores, streaks and traveled distance stay in Endless,
 with its course seed and scoring notices. Campaign pickup notices
-omit points and multipliers; mastery remains in the flight log and results.
+omit points and multipliers; mastery remains in results. Flight-log cards show
+only the flight name and locked/ready status or saved medal/best time; the compact
+mastery row and its legend have been removed.
+Hover a card for medal targets. Campaign HUDs show the current flight's gold,
+silver, and bronze deadlines, including seed-specific procedural targets.
 Gameplay suppresses simulated title-art burn-in for readability without
 changing saved CRT preferences; other screens retain the selected treatment.
 Fastest-flight ghosts saved before the opening courses changed are retained,
@@ -153,19 +174,60 @@ but their old paths may no longer fit the first three flights.
 
 Flights 5–20 now extend into larger, authored courses: staggered bulkheads,
 climbs, switchbacks, orbital curves, cargo chicanes, and longer world finales.
-Recovery stretches separate challenges. Optional timed-shutter shortcuts put
-a star on the demanding line, with an always-open lower bypass for completion.
+Recovery stretches separate challenges. Timed-shutter passages put
+a required star on the demanding line, with an always-open lower lane for
+staging or returning. Recovery/coast and shortcut/timed section banners are
+removed across maps; the actual shutter countdowns and warning colors remain.
 Shutters display their countdown, warn before closing, and collide with both
 ship and cargo. Later flights also include predictable asteroid crossings.
-The first four lessons, flight IDs, unlocks, and existing records are unchanged;
+Flight IDs and existing records are unchanged;
 old ghosts remain available but no longer follow the full expanded courses.
 
 The experiments are grouped by flight number in `scripts/campaign_expansion.gd`.
 Remove an entry from `COURSES` to restore that flight's original layout, or
-tweak its relative waypoints, gates, obstacles, shutter, and par independently.
-Course pars are provisional targets, not measured typical completion times.
+tweak its relative waypoints, gates, obstacles, and shutter independently.
+Final medal targets and gold pars come from measured three-star routes in
+`scripts/levels.gd`, after the expanded geometry has been applied.
 Practice adds recovery checkpoints and restores encounter timing on respawn;
 normal campaign attempts still restart from launch.
+
+Flight 21, **Down is the long way up**, adds a VVVVVV-inspired, 3,900 by 6,000
+station instead of another horizontal runway. Coast down a deep left shaft,
+brake in the sump, climb the right shaft, then descend through interconnected
+rooms with alternating doorways and required star alcoves. Named room signs
+guide the route; practice checkpoints break up the expedition. Up/down travel
+uses the existing thrusters and momentum, not a new gravity-flip control.
+This longer flight consumes 2% fuel per powered second instead of 5.5%;
+the original twenty flights retain their existing fuel budgets. Flight 1 has
+an adjusted par and offset third-star/exit layout.
+
+Flight 22, **Coil me maybe**, winds clockwise through a square spiral maze
+to an exit at its heart. A continuous wall prevents cutting straight to the
+center. Long outer coasts tighten into shorter inner legs, developing early
+counter-thrust braking and repeated right-angle turns. Three required stars
+mark successive inward coils; practice checkpoints divide the route.
+It uses the same 2%-per-second powered fuel budget as flight 21.
+
+Flight 23, **Uncharted shift**, generates a new connected 30-room maze on every
+launch, manual retry, and full crash restart. Its 7,800 by 6,000 footprint is
+twice the area of the largest authored map, flight 21. A seeded depth-first
+generator connects every room with wide doorways, places the exit at the end of
+the longest branch from launch, and scatters optional corner obstacles.
+Room signs list exits as N/E/S/W; three required stars add short detours.
+The HUD and results show the seed for reproducible testing. Medal deadlines
+scale with that maze's required star-and-exit route length. Practice checkpoint
+respawns preserve their current maze; full retries reroll it.
+This expedition burns 1% fuel per powered second. Records and mastery accumulate
+across different layouts, but old ghosts are not displayed on unrelated mazes.
+The generator lives in `scripts/procedural_course.gd`; authored flights and
+Endless retain their existing layouts and retry behavior.
+
+Across campaign gravity maps, stars within a well's influence slowly orbit that
+well on collision-clear circular paths. Orbital radii are adjusted where needed
+to stay inside the map and clear of solid geometry. Pickup positions and
+navigation use the same simulation clock as drawing; pauses freeze them and
+practice checkpoints restore their orbital phase. Stars outside gravity-well
+influence stay stationary.
 
 ### Campaign hazards
 
@@ -204,6 +266,10 @@ standing still. Its speed, corridor difficulty, and hazards increase over time.
 Crashes give specific, nonblocking advice for excessive impact speed, ordinary
 collisions, lost cargo, fuel exhaustion or the storm; it remains visible after
 the fast campaign restart.
+Collision crashes above 95 m/s within 350 m of a precision portal or an
+undelivered cargo bay say: **"Whoah! Slow down there, cowboy!"**
+Ordinary exits, slower or distant collisions, and non-collision failures keep
+their existing advice.
 
 Endless alternates seeded slalom gates, rotating bars, asteroid fields and
 gravity sections with genuinely open recovery stretches. Generous transitions
@@ -333,10 +399,99 @@ interaction. The loading shell reports unsupported features and launch errors.
 4. **Special Delivery** — automatic pickup, trailing cargo, and gentle delivery.
 5. **Shift Gets Real** — combined hazards and the final precision delivery.
 
-Stars, close calls, and controlled coasting build a **SHIFT STREAK** up to 5x.
-Gold requires beating the level's par with at least two stars; silver allows
-up to 1.65x par; every successful flight earns at least bronze. Completing with
-90% fuel earns the additional **NO SHIFT GIVEN** efficiency award.
+### Flight-by-flight guide
+
+These descriptions cover the current Godot/browser campaign, including the
+expanded courses. Each world contains four core flights, with three additional
+exploration flights in the final world. Later flights build on
+earlier mechanics rather than always introducing a new one. Three stars are
+required to exit every flight; timed-shutter passages have an open lower staging
+lane, but their star still requires entering the aperture.
+
+| Flight | Name | What is introduced or developed |
+| --- | --- | --- |
+| 1 | A little push | Introduces thrust and coasting through two aligned stars, then a heading change to the third star and exit above their line. All three stars are required. |
+| 2 | The long way round | Introduces changing heading without redirecting existing momentum, using wide, staggered gaps. |
+| 3 | Room to brake | Teaches counter-thrust braking before an offset exit bay. Introduces drifting asteroids and watching their marked lanes; the exit still accepts any speed. |
+| 4 | Actually, some brakes | First mandatory precision landing: brake inside a protected bay and enter the portal below 95 m/s. |
+| 5 | Thread the needle | Opens Tight Squeeze with narrower passages and staggered bulkheads. Develops small corrections and braking before the next gap. |
+| 6 | Dogleg days | Introduces tumbling debris. Develops advance heading changes through a climb and a switchback around a gantry. |
+| 7 | Mind the gap | Introduces sliding obstacles and the first required timed-shutter star. Watch the countdown and use the lower lane to stage an approach. |
+| 8 | Turnstile | Introduces rotating bars. The world finale combines timed machinery, staggered gaps, and recovery stretches. |
+| 9 | Attractive nuisance | Opens Gravity Sucks with gravity wells and predictable rectangular patrol drones. Learn how attraction bends your travel and intercept slowly orbiting stars. |
+| 10 | Orbital etiquette | Develops stronger orbital curves, moving-star interception, and counter-thrust corrections, then combines a climb around a well with a required shutter star. |
+| 11 | Between two worlds | Introduces paired gravity wells. An extended S-curve develops balancing opposing pulls, intercepting orbiting stars, and recovering between them. |
+| 12 | Slingshot express | Introduces the salvage rival's optional 400-point race. The world finale develops faster inner slingshots versus gentler outer orbits, with orbiting stars, rotating machinery, and a timed passage. |
+| 13 | Precious cargo | Opens Special Delivery with automatic tractor-radius pickup, a physical trailing tether, and intact delivery below 95 m/s to unlock the exit. Broad bends teach settling the load. |
+| 14 | Wide load | Develops clearance for both rocket and crate through constrictions and a cargo chicane. Leave room for the tethered load to swing. |
+| 15 | Handle with flair | Introduces the interceptor's warned, locked-line charge. Develops wide cargo turns and the choice between towing through a shutter or taking the lower bypass. |
+| 16 | Fragile, not timid | Cargo-world finale: thread gaps, time sliding obstacles and rotating bars, coast through recovery stretches, then deliver the crate intact. |
+| 17 | Rush hour | Opens Shift Gets Real with faster moving obstacles and a deliberate asteroid crossing. Develops choosing a high-speed line versus a more forgiving outer lane. |
+| 18 | Heavy traffic | Introduces the mixed-traffic lesson using all five established encounter types. Combines gravity, rotating bars, a timed shortcut, and a further asteroid crossing. |
+| 19 | Signed, sealed, shifted | Develops express cargo delivery through moving machinery and a long switchback. Brake before the return leg so the crate can follow safely. |
+| 20 | Shift happens | Combined-skills finale: tow cargo around gravity wells, climb past machinery, recover, choose a shutter or bypass, deliver intact, and finish with a precision landing below 95 m/s. |
+| 21 | Down is the long way up | VVVVVV-inspired exploration station. Develops long downward and upward coasts, braking at shaft ends, and navigating interconnected rooms with staggered doorways, required star alcoves, and a larger fuel budget. |
+| 22 | Coil me maybe | Fly clockwise through a continuous square spiral to its central exit. Develops repeated corner braking as long outer corridors tighten into shorter inner turns, with required stars on each coil and practice checkpoints. |
+| 23 | Uncharted shift | A new seeded 30-room maze each attempt, twice the area of the largest authored flight. Develops exploration, reading room exits, and braking through broad doorways, with required star detours and a longer fuel budget. |
+
+### Medal times and campaign unlocks
+
+All three stars and any cargo/landing requirements must be satisfied. Gold,
+silver, and bronze are awarded at or below their listed deadlines. Bronze or
+better unlocks the next flight; missing bronze does not invalidate the finish
+or erase an older medal. Practice times never save medals, records, or unlocks.
+Completing with 90% fuel earns the additional **NO SHIFT GIVEN** efficiency award.
+
+These are initial tuning targets, not measured human averages. Authored targets
+use deterministic three-star completion runs with real rotation, thrust,
+braking, hazards, and cargo physics. Gold allows 1.05x that clean-run time,
+silver 1.35x, and bronze 2x, each rounded up to the next five seconds.
+The QA suite replays every route and verifies that gold remains achievable.
+
+| Flight | Name | Clean run | Bronze | Silver | Gold |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | A little push | 19.88s | 40s | 30s | 25s |
+| 2 | The long way round | 28.11s | 60s | 40s | 30s |
+| 3 | Room to brake | 22.68s | 50s | 35s | 25s |
+| 4 | Actually, some brakes | 20.45s | 45s | 30s | 25s |
+| 5 | Thread the needle | 46.79s | 95s | 65s | 50s |
+| 6 | Dogleg days | 74.46s | 150s | 105s | 80s |
+| 7 | Mind the gap | 61.55s | 125s | 85s | 65s |
+| 8 | Turnstile | 63.34s | 130s | 90s | 70s |
+| 9 | Attractive nuisance | 49.64s | 100s | 70s | 55s |
+| 10 | Orbital etiquette | 73.44s | 150s | 100s | 80s |
+| 11 | Between two worlds | 61.80s | 125s | 85s | 65s |
+| 12 | Slingshot express | 78.24s | 160s | 110s | 85s |
+| 13 | Precious cargo | 51.41s | 105s | 70s | 55s |
+| 14 | Wide load | 57.41s | 115s | 80s | 65s |
+| 15 | Handle with flair | 72.88s | 150s | 100s | 80s |
+| 16 | Fragile, not timid | 65.41s | 135s | 90s | 70s |
+| 17 | Rush hour | 59.86s | 120s | 85s | 65s |
+| 18 | Heavy traffic | 59.40s | 120s | 85s | 65s |
+| 19 | Signed, sealed, shifted | 69.40s | 140s | 95s | 75s |
+| 20 | Shift happens | 94.77s | 190s | 130s | 100s |
+| 21 | Down is the long way up | 140.73s | 285s | 190s | 150s |
+| 22 | Coil me maybe | 177.32s | 355s | 240s | 190s |
+| 23 | Uncharted shift (seed 0 example) | 201.67s | 415s | 280s | 220s |
+
+Flight 23 recalculates targets for every generated maze, using required route
+length divided by an effective 135 m/s as its reference, then the same medal
+multipliers and rounding. That speed includes the measured cost of braking
+and star detours, rather than assuming continuous top speed. The HUD shows
+the current seed's actual deadlines. Sixteen seeded all-star routes verify
+achievability; practice checkpoint retries retain their original targets.
+
+In Endless, stars, close calls, and controlled coasting build a **SHIFT STREAK**
+up to 5x. Endless stays available without campaign unlocks.
+
+### Documentation updates
+
+The README now includes all twenty-three flight descriptions, bronze-gated
+progression, the permanent title-screen Konami override, and measured medal
+targets, covering new mechanics,
+hazard introductions, and expanded-course challenges. Repository commit
+instructions in [AGENTS.md](AGENTS.md) require a README update with every commit
+to note its changes and keep this guide current.
 
 ### Scoring
 
@@ -375,15 +530,16 @@ sampled for unusually long attempts):
 
 | Ghost | Qualifying run | Appearance |
 | --- | --- | --- |
-| **FASTEST** | Fastest successful finish, with any number of stars | Small pale ship outline, label above |
+| **FASTEST** | Fastest successful finish (legacy runs may predate the three-star exit rule) | Small pale ship outline, label above |
 | **ALL STARS** | Fastest successful finish collecting every star in that attempt | Larger gold/reward-colored outline with a surrounding ring, label below |
 
 Both replay together against your flight clock, have no collisions, and disappear
 when their recorded paths end. Shape and label placement distinguish them even
 in monochrome themes or when one run holds both records. **PERSONAL-BEST GHOSTS**
 in Settings toggles both. No ghost is recorded for practice, failed flights or
-Endless. A faster star-skipping run cannot erase the all-stars ghost; a slower
-all-stars run cannot erase the fastest ghost. Equal times keep the existing run.
+Endless. New campaign completions collect all three stars; older star-skipping
+records are retained. A slower all-stars run cannot erase the fastest ghost.
+Equal times keep the existing run.
 Legacy saves retain their fastest ghost. Their independent best time and star
 count cannot prove an all-stars replay, so the second ghost starts with your
 next successful all-stars run.
@@ -498,7 +654,7 @@ first interaction to respect browser autoplay restrictions.
 | File | Responsibility |
 | --- | --- |
 | `scripts/flight.gd` | Renderer-independent fixed-step simulation, collision substeps, gravity, cargo constraint, scoring, checkpoints, seeded endless generation |
-| `scripts/levels.gd` | Twenty authored level dictionaries, primitives, route guides, and par times |
+| `scripts/levels.gd` | Twenty-two authored flights, the procedural preview, route guides, and measured medal targets |
 | `scripts/hazards.gd` | Campaign hazard progression, safe encounter lanes, deterministic movement, drone states, swept collision and optional salvage |
 | `scripts/main.gd` | Physical keyboard bridge, screen flow, tutorial, camera, procedural vector drawing, effects, and event orchestration |
 | `scripts/interface.gd` | Anchored/container-based native Controls, two-key focus navigation, event-fed HUD, settings and results |
@@ -558,11 +714,12 @@ a delivery; set `precision = true` for a speed-limited landing. Practice
 checkpoints are a list of safe positions. Keep clearance for **both** hull and
 trailing cargo, and preserve enough braking room for momentum plus a 180° turn.
 
-`route` is only a QA guide: it is not steering assistance, an autopilot, or a
-restriction on the player. Free-flight alternate lines around structures trade
-time against stars and safety. The test-only pilot follows these guides through
+`route` and `star_route` are only QA guides: they are not steering assistance,
+an autopilot, or a restriction on the player. Free-flight alternate lines around
+structures still need all three stars. The test-only pilot follows `star_route`
+and intercepts moving collectibles through
 the real two-bit input API and then replays the recorded inputs independently.
-Update the campaign count/progression UI if extending beyond the designed 20.
+Update `Campaign.LEVEL_COUNT` if adding another flight.
 
 ## Checks
 

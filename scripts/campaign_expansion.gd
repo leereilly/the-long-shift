@@ -106,8 +106,8 @@ static func apply(level: Dictionary, number: int) -> void:
 	level.hint += "\n" + str(course.lesson)
 	level.sections = [
 		{"position": level.start, "label": "INTRODUCE / " + str(level.name).to_upper()},
-		{"position": path[0], "label": "RECOVERY / COAST", "recovery": true},
-		{"position": path[1], "label": str(course.lesson).split(" / ")[0]}]
+		{"position": path[0], "label": "", "recovery": true},
+		{"position": path[1], "label": "" if str(course.lesson).begins_with("TIMED") else str(course.lesson).split(" / ")[0]}]
 	level.checkpoints.append(path[0])
 	if number % 4 == 0:
 		level.sections.append({"position": path[-3], "label": "FINAL APPROACH"})
@@ -147,10 +147,6 @@ static func apply(level: Dictionary, number: int) -> void:
 		var half_gap := float(level.shutters[0].gap) * 0.5
 		level.walls.append(Rect2(center.x - 16, 0, 32, center.y - half_gap))
 		level.walls.append(Rect2(center.x - 16, center.y + half_gap, 32, 90))
-		if level.sections[2].position == shortcut[0]:
-			level.sections[2].label = "SHORTCUT / TIMED SHUTTER"
-		else:
-			level.sections.append({"position": shortcut[0], "label": "SHORTCUT / TIMED SHUTTER"})
 	else:
 		level.stars[2] = path[2]
 	level.star_route.erase(old_star)

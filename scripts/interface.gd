@@ -272,8 +272,10 @@ func title(progress: FlightProgress) -> void:
 			style.border_width_left = 3 if state_name in ["hover", "focus", "pressed"] else 1
 			style.content_margin_left = 18
 			button.add_theme_stylebox_override(state_name, style)
-	var stats := _label("%02d / 20 FLIGHTS UNLOCKED     %s m TRAVELED\nFORWARD BEST %06d  /  LEGACY %06d  /  CRASHES %d" % [
-		int(progress.data.unlocked), _number(float(progress.data.distance)),
+	var access := "ALL FLIGHTS UNLOCKED" if progress.data.get("all_levels_unlocked", false) else "%02d/%02d FLIGHTS OPEN" % [
+		int(progress.data.unlocked), Campaign.LEVEL_COUNT]
+	var stats := _label("%s     %s m TRAVELED\nFORWARD BEST %06d  /  LEGACY %06d  /  CRASHES %d" % [
+		access, _number(float(progress.data.distance)),
 		int(progress.data.get("endless_forward_best", 0)), int(progress.data.endless_best), int(progress.data.deaths)], 14, MUTED)
 	box.add_child(stats)
 	box.add_child(_label("L / R SHIFT   rotate left / right\nBOTH   thrust   /   RELEASE   coast", 15, MUTED))
@@ -305,30 +307,44 @@ func level_select(levels: Array[Dictionary], progress: FlightProgress) -> void:
 	var margin := _margin(root, 80, 105, 80, 95)
 	var column := _vbox(margin, 15)
 	column.add_child(_label("Choose your next bad idea.", 40))
-	column.add_child(_label("F finish / ★ all stars / T par time / 90% fuel + delivery / B few burns. Earn separately; + saved.", 17, MUTED))
 	var grid := GridContainer.new()
 	grid.columns = 4
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 16)
-	grid.add_theme_constant_override("v_separation", 14)
+	grid.add_theme_constant_override("v_separation", 10)
 	column.add_child(grid)
 	for i in range(levels.size()):
 		var record: Dictionary = progress.data.records.get(str(i), {})
-		var unlocked := i < int(progress.data.unlocked) or bool(progress.data.settings.practice)
-		var status := "%s  /  %.2fs" % [record.medal, float(record.time)] if not record.is_empty() else "READY" if unlocked else "LOCKED"
-		var earned := progress.achievements(i)
-		status += "\n%sF %s★ %sT≤%ds %s90%% %sB≤%d" % [
-			"+" if earned.get("finish", false) else "-", "+" if earned.get("stars", false) else "-",
-			"+" if earned.get("time", false) else "-", int(levels[i].par),
-			"+" if earned.get("fuel", false) else "-", "+" if earned.get("burns", false) else "-", int(levels[i].burn_target)]
-		var button := _button(grid, "%02d  %s\n%s" % [i + 1, levels[i].name, status], "level", i, not unlocked)
-		button.custom_minimum_size = Vector2(300, 91)
+		var status := "%s  /  %.2fs" % [record.medal, float(record.time)] if not record.is_empty() else "READY"
+		var locked := not progress.is_unlocked(i)
+		if locked:
+			status = "LOCKED / BRONZE IN FLIGHT %02d" % i
+		var button := _button(grid, "%02d  %s\n%s" % [i + 1, levels[i].name, status], "level", i, locked)
+		button.custom_minimum_size = Vector2(300, 76)
 		button.add_theme_font_size_override("font_size", 17)
+		var times: Dictionary = levels[i].medal_times
+		button.tooltip_text = "GOLD %.0fs / SILVER %.0fs / BRONZE %.0fs\n%s" % [
+			times.gold, times.silver, times.bronze,
+			"Targets adjust to the generated maze; see the flight HUD." if levels[i].get("procedural", false)
+			else "Bronze or better unlocks the next flight. Collect all three stars."]
+	var endless := _button(grid, "ENDLESS MODE", "endless")
+	endless.custom_minimum_size = Vector2(300, 76)
+	endless.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	endless.add_theme_font_size_override("font_size", 19)
+	endless.add_theme_color_override("font_color", AMBER)
+	for state_name: String in ["normal", "hover", "pressed", "focus"]:
+		var style := _theme.get_stylebox(state_name, "Button").duplicate() as StyleBoxFlat
+		style.border_color = AMBER
+		style.set_border_width_all(2)
+		style.shadow_color = Color(AMBER, 0.4)
+		style.shadow_size = 8
+		endless.add_theme_stylebox_override(state_name, style)
 	var navigation := HBoxContainer.new()
 	navigation.add_theme_constant_override("separation", 16)
 	column.add_child(navigation)
 	_button(navigation, "REPLAY INTRODUCTION", "replay_intro")
 	_button(navigation, "BACK TO FLIGHT DECK", "back")
-	_footer("LEFT SHIFT   next flight     /     RIGHT SHIFT   launch     /     practice opens every flight")
+	_footer("LEFT SHIFT   next flight     /     RIGHT SHIFT   launch     /     BRONZE UNLOCKS THE NEXT FLIGHT")
 	_focus_first()
 
 func settings_view(settings: Dictionary) -> void:
@@ -371,7 +387,7 @@ func settings_view(settings: Dictionary) -> void:
 		button.custom_minimum_size = Vector2(380, 80)
 		button.add_theme_font_size_override("font_size", 17)
 	column.add_child(_label("High contrast bypasses CRT effects. Reduced motion disables afterglow and instability.\nSettings stay unfiltered. Return to flight to see your calibration.", 17, MUTED))
-	column.add_child(_label("PRACTICE: unlimited fuel, checkpoints, all levels. No records or unlocks.", 17, MUTED))
+	column.add_child(_label("PRACTICE: unlimited fuel and checkpoints. No records or progression.", 17, MUTED))
 	_button(column, "AUDIO / ARCADE SOUND ENGINE", "audio")
 	_button(column, "ADVANCED CRT CALIBRATION", "crt")
 	_button(column, "BACK", "back")
@@ -521,6 +537,12 @@ func game_hud(level: Dictionary, index: int, is_endless: bool, is_practice: bool
 		names.add_child(username)
 	names.add_child(_label("ENDLESS / SURVIVAL" if is_endless else "%02d / %s" % [index + 1, Campaign.WORLDS[int(level.world)]], 14, AMBER))
 	names.add_child(_label(level.name, 24))
+	if level.get("procedural", false):
+		names.add_child(_label("SEED %d / NEW MAZE EACH ATTEMPT" % int(level.get("course_seed", 0)), 12, MUTED))
+	if not is_endless:
+		var times: Dictionary = level.medal_times
+		names.add_child(_label("GOLD %.0fs / SILVER %.0fs / BRONZE %.0fs" % [
+			times.gold, times.silver, times.bronze], 12, MUTED))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
@@ -567,7 +589,8 @@ func game_hud(level: Dictionary, index: int, is_endless: bool, is_practice: bool
 	tutorial.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tutorial.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	prompt_margin.add_child(tutorial)
-	var notice_margin := _margin(root, 160, 127 if identified else 102, 160, 0)
+	var notice_top := (127 if identified else 102) + (18 if level.get("procedural", false) else 0)
+	var notice_margin := _margin(root, 160, notice_top, 160, 0)
 	toast = _label("", 20, AMBER)
 	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast.vertical_alignment = VERTICAL_ALIGNMENT_TOP
@@ -615,9 +638,10 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 	clear("results")
 	_overlay()
 	var column := _center_column(670)
-	var heading := "SHIFT ENDED." if is_endless else "CAMPAIGN COMPLETE." if index == 19 else "NICELY SHIFTED."
+	var heading := "SHIFT ENDED." if is_endless else "CAMPAIGN COMPLETE." if index == Campaign.LEVEL_COUNT - 1 else "NICELY SHIFTED."
 	column.add_child(_label(heading, 49, AMBER))
-	var label := "SURVIVAL REPORT" if is_endless else "%s MEDAL  /  %s" % [world.medal(), world.level.name]
+	var medal_text := "NO MEDAL" if world.medal() == "NO MEDAL" else world.medal() + " MEDAL"
+	var label := "SURVIVAL REPORT" if is_endless else "%s  /  %s" % [medal_text, world.level.name]
 	column.add_child(_label(label, 22, ORANGE))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 40)
@@ -644,9 +668,13 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 		var targets := world.goal_summary().split("  /  ")
 		column.add_child(_label("%s / %s / %s\n%s / %s" % [targets[0], targets[1], targets[2], targets[3], targets[4]], 15, MUTED))
 		column.add_child(_label(FlightProgress.mastery_text(record.get("mastery", {})), 14, MUTED))
-	if not is_endless and index < 19:
-		_button(column, "NEXT FLIGHT", "next")
-	_button(column, "RETRY SAME COURSE" if is_endless else "ONE MORE TRY", "retry")
+	if not is_endless and index < Campaign.LEVEL_COUNT - 1:
+		var can_continue: bool = record.get("next_unlocked", false)
+		var next := _button(column, "NEXT FLIGHT" if can_continue else "NEXT FLIGHT / BRONZE REQUIRED", "next", 0, not can_continue)
+		next.tooltip_text = "Earn bronze in %.0fs or less to unlock the next flight. Practice cannot unlock flights." % float(world.level.medal_times.bronze)
+	if world.level.get("procedural", false):
+		column.add_child(_label("MAZE SEED %d / RECORDS SPAN DIFFERENT MAZES" % world.course_seed, 14, MUTED))
+	_button(column, "RETRY SAME COURSE" if is_endless else "NEW MAZE / TRY AGAIN" if world.level.get("procedural", false) else "ONE MORE TRY", "retry")
 	if is_endless:
 		_button(column, "NEW COURSE / NORMAL", "new_course")
 	_button(column, "BACK TO FLIGHT DECK", "title")
