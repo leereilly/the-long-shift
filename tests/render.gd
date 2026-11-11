@@ -59,15 +59,15 @@ func _has_color(texture: Texture2D, area: Rect2, expected: Color, tolerance := 0
 				return true
 	return false
 
-func _test_dual_ghosts(display: CRTDisplay, game: Node) -> void:
+func _test_all_stars_ghost(display: CRTDisplay, game: Node) -> void:
 	game.progress.data.records["0"] = {
 		"ghost": [[0.0, 400.0, 450.0, 0.0], [1.0, 500.0, 450.0, 0.0], [2.0, 600.0, 450.0, 0.0]],
 		"all_stars_ghost": [[0.0, 800.0, 450.0, 0.0], [1.0, 900.0, 450.0, 0.0], [2.0, 1000.0, 450.0, 0.0]]
 	}
 	game.progress.data.settings.ghost = false
 	game._launch(0, false)
-	check(game.best_ghost.size() == 3 and game.all_stars_ghost.size() == 3,
-		"both local replays load even when initially hidden by settings")
+	check(game.best_ghost == game.progress.data.records["0"].all_stars_ghost,
+		"only the all-stars replay loads even when initially hidden by settings")
 	var level: Dictionary = game.levels[0].duplicate(true)
 	level.bounds = Rect2(0, 0, 1440, 900)
 	level.start = Vector2(720, 600)
@@ -87,21 +87,21 @@ func _test_dual_ghosts(display: CRTDisplay, game: Node) -> void:
 	game.queue_redraw()
 	await _frames(display, 3)
 	var texture := display.source.get_texture()
-	check(_has_color(texture, Rect2(420, 410, 100, 18), game.INK.lerp(game.PHOSPHOR, 0.7), 0.04),
-		"fastest ghost interpolates its path and renders its pale label above the ship")
+	check(texture.get_image().get_region(Rect2i(390, 405, 240, 100)).get_data()
+		== blank.get_region(Rect2i(390, 405, 240, 100)).get_data(),
+		"obsolete fastest-only ghost is not rendered")
 	check(_has_color(texture, Rect2(820, 482, 120, 18), game.INK.lerp(game.REWARD, 0.7), 0.04)
 		and _has_color(texture, Rect2(845, 420, 10, 5), game.INK.lerp(game.REWARD, 0.35), 0.04),
 		"all-stars ghost renders a reward-colored label below its larger ringed ship")
-	check(root.get_texture().get_image().save_png("res://build/qa/dual-ghosts.png") == OK,
-		"capture both distinguishable local ghost ships through the CRT")
+	check(root.get_texture().get_image().save_png("res://build/qa/all-stars-ghost.png") == OK,
+		"capture the single all-stars ghost ship through the CRT")
 	game.world.elapsed = 1.5
 	game.queue_redraw()
 	await _frames(display, 2)
-	check(game.ghost_cursor == 1 and game.all_stars_ghost_cursor == 1,
-		"each replay advances its own cursor against flight time")
+	check(game.ghost_cursor == 1,
+		"all-stars replay advances its cursor against flight time")
 	game._restart_after_death()
-	check(game.ghost_cursor == 0 and game.all_stars_ghost_cursor == 0,
-		"retry resets both ghost cursors")
+	check(game.ghost_cursor == 0, "retry resets the all-stars ghost cursor")
 	game.world.reset(level)
 	game.camera_center = Vector2(720, 450)
 	game.zoom = 1.0
@@ -111,9 +111,9 @@ func _test_dual_ghosts(display: CRTDisplay, game: Node) -> void:
 	await _frames(display, 3)
 	var region := Rect2i(390, 405, 640, 100)
 	check(texture.get_image().get_region(region).get_data() == blank.get_region(region).get_data(),
-		"both ghosts disappear after their recorded paths finish")
+		"all-stars ghost disappears after its recorded path finishes")
 	game._launch(0, true, 42)
-	check(game.best_ghost.is_empty() and game.all_stars_ghost.is_empty(),
+	check(game.best_ghost.is_empty(),
 		"endless never loads campaign ghosts")
 	game.progress.data.records.erase("0")
 
@@ -691,7 +691,7 @@ func _run() -> void:
 	final_plate.material = display.material_crt
 	probe.add_child(final_plate)
 	await _test_no_minimap(display, game)
-	await _test_dual_ghosts(display, game)
+	await _test_all_stars_ghost(display, game)
 	await _test_palettes(display, game, probe.get_texture())
 	await _test_hazards(display, game)
 	await _test_progression(display, game)

@@ -49,8 +49,6 @@ var peak_speed := 0.0
 var banked_distance := 0.0
 var best_ghost: Array = []
 var ghost_cursor := 0
-var all_stars_ghost: Array = []
-var all_stars_ghost_cursor := 0
 var _rng := RandomNumberGenerator.new()
 var _hud_clock := 0.0
 var _web_callback: JavaScriptObject
@@ -459,12 +457,9 @@ func _launch(index: int, endless: bool, seed_value := -1) -> void:
 	peak_speed = 0.0
 	best_ghost = []
 	ghost_cursor = 0
-	all_stars_ghost = []
-	all_stars_ghost_cursor = 0
 	if not endless and not world.level.get("procedural", false):
 		var record: Dictionary = progress.data.records.get(str(index), {})
-		best_ghost = record.get("ghost", [])
-		all_stars_ghost = record.get("all_stars_ghost", [])
+		best_ghost = record.get("all_stars_ghost", [])
 	camera_focus = world.position
 	zoom = 1.0
 	_snap_camera()
@@ -489,7 +484,6 @@ func _restart_after_death() -> void:
 			ui.game_hud(world.level, level_index, false, world.practice)
 		banked_distance = 0.0
 		ghost_cursor = 0
-		all_stars_ghost_cursor = 0
 		flight_started = left_down or right_down
 	input_armed = true
 	_reset_tutorial()
@@ -575,7 +569,7 @@ func _feedback(event: Dictionary) -> void:
 			var record := {"new_best": false, "previous_time": 0.0}
 			if not world.practice:
 				record = progress.finish(level_index, world)
-				if record.new_best:
+				if record.new_best or record.get("new_all_stars_best", false):
 					audio.play_event("record")
 			_burst(event.position, REWARD, 55, 240.0)
 			screens.append("results")
@@ -1156,10 +1150,9 @@ func _draw_exit() -> void:
 func _draw_ghost() -> void:
 	if world.endless or not progress.data.settings.ghost:
 		return
-	ghost_cursor = _draw_ghost_run(best_ghost, ghost_cursor, false)
-	all_stars_ghost_cursor = _draw_ghost_run(all_stars_ghost, all_stars_ghost_cursor, true)
+	ghost_cursor = _draw_ghost_run(best_ghost, ghost_cursor)
 
-func _draw_ghost_run(samples: Array, cursor: int, all_stars: bool) -> int:
+func _draw_ghost_run(samples: Array, cursor: int) -> int:
 	if samples.is_empty():
 		return 0
 	while cursor + 1 < samples.size() and float(samples[cursor + 1][0]) <= world.elapsed:
@@ -1172,16 +1165,14 @@ func _draw_ghost_run(samples: Array, cursor: int, all_stars: bool) -> int:
 		var heading := lerp_angle(float(a[3]), float(b[3]), t)
 		var forward := Vector2.from_angle(heading)
 		var side := forward.orthogonal()
-		var size := 1.35 if all_stars else 1.0
-		var color := REWARD if all_stars else PHOSPHOR
+		var size := 1.35
+		var color := REWARD
 		var hull := PackedVector2Array([p + forward * 18 * size,
 			p - forward * 12 * size + side * 11 * size, p - forward * 7 * size,
 			p - forward * 12 * size - side * 11 * size, p + forward * 18 * size])
 		draw_polyline(hull, Color(color, 0.45), 1.5, true)
-		if all_stars:
-			draw_arc(p, 29, 0, TAU, 32, Color(color, 0.35), 1, true)
-		_text(p + Vector2(-28, 48 if all_stars else -28),
-			"ALL STARS" if all_stars else "FASTEST", 12, Color(color, 0.7))
+		draw_arc(p, 29, 0, TAU, 32, Color(color, 0.35), 1, true)
+		_text(p + Vector2(-28, 48), "ALL STARS", 12, Color(color, 0.7))
 	return cursor
 
 func _draw_rocket(p: Vector2, heading: float, scale_value: float, thrust: bool, turn: int, alpha: float) -> void:

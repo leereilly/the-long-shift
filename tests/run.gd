@@ -49,7 +49,7 @@ func _run() -> void:
 	_test_saves()
 	_test_medal_progression()
 	_test_hdr_style_migration()
-	_test_dual_ghost_saves()
+	_test_all_stars_ghost_saves()
 	_test_mastery_and_courses()
 	_test_crt_profile()
 	_test_audio()
@@ -72,7 +72,7 @@ func _run() -> void:
 	print("Results: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
-func _test_dual_ghost_saves() -> void:
+func _test_all_stars_ghost_saves() -> void:
 	var store := FlightProgress.new()
 	store.save_path = temporary_save + "-ghosts"
 	var w := FlightWorld.new()
@@ -81,19 +81,21 @@ func _test_dual_ghost_saves() -> void:
 	w.elapsed = 10.0
 	w.trajectory = [[0.05, 100.0, 500.0, 0.0]]
 	store.finish(0, w)
-	check(store.data.records["0"].get("all_stars_ghost", []).is_empty(),
-		"a star-skipping fastest run cannot create an all-stars ghost")
+	check(store.data.records["0"].get("all_stars_ghost", []).is_empty()
+		and not store.data.records["0"].has("ghost"),
+		"a star-skipping fastest run cannot create any ghost")
 	w.elapsed = 15.0
 	w.stars_taken.fill(true)
 	w.trajectory = [[0.05, 200.0, 500.0, 0.0]]
-	store.finish(0, w)
+	var result := store.finish(0, w)
 	var loaded := FlightProgress.new()
 	loaded.save_path = store.save_path
 	loaded.load_save()
 	var record: Dictionary = loaded.data.records["0"]
 	check(float(record.get("all_stars_time", 0)) == 15.0
-		and record.get("all_stars_ghost", []) == w.trajectory and record.ghost[0][1] == 100.0,
-		"slower all-stars completion persists separately from the fastest local ghost")
+		and record.get("all_stars_ghost", []) == w.trajectory and not record.has("ghost")
+		and result.get("new_all_stars_best", false) and not result.new_best,
+		"first all-stars ghost persists and is announced even with a faster star-skipping time")
 	w.elapsed = 8.0
 	w.stars_taken.fill(false)
 	w.trajectory = [[0.05, 300.0, 500.0, 0.0]]
@@ -103,10 +105,10 @@ func _test_dual_ghost_saves() -> void:
 	w.trajectory = [[0.05, 400.0, 500.0, 0.0]]
 	loaded.finish(0, w)
 	record = loaded.data.records["0"]
-	check(record.time == 8.0 and record.ghost[0][1] == 300.0
+	check(record.time == 8.0 and not record.has("ghost")
 		and record.get("all_stars_time", 0) == 12.0
 		and record.get("all_stars_ghost", []) == w.trajectory,
-		"each ghost improves only against its own qualifying time")
+		"only a faster all-stars finish replaces the single ghost")
 	var retained := record.duplicate(true)
 	for elapsed: float in [12.0, 18.0]:
 		w.elapsed = elapsed
@@ -122,18 +124,38 @@ func _test_dual_ghost_saves() -> void:
 	w.endless = true
 	loaded.finish(0, w)
 	check(loaded.data.records["0"] == retained,
-		"ties, slower runs, practice, deaths and endless cannot replace either ghost")
+		"ties, slower runs, practice, deaths and endless cannot replace the all-stars ghost")
 	w.endless = false
 	w.elapsed = 6.0
 	loaded.finish(0, w)
 	record = loaded.data.records["0"]
 	check(record.time == 6.0 and record.get("all_stars_time", 0) == 6.0
-		and record.ghost == record.get("all_stars_ghost", []),
-		"one fastest all-stars run can hold both records")
+		and record.get("all_stars_ghost", []) == w.trajectory and not record.has("ghost"),
+		"a fastest all-stars run still stores only one replay")
+	var dual := loaded.data.duplicate(true)
+	dual.records["0"]["ghost"] = [[0.05, 123.0, 500.0, 0.0]]
+	var file := FileAccess.open(store.save_path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(dual))
+	file.close()
+	loaded.load_save()
+	check(not loaded.data.records["0"].has("ghost")
+		and loaded.data.records["0"].all_stars_ghost == w.trajectory,
+		"loading a dual-ghost save removes the fastest-only replay and retains all-stars")
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(store.save_path))
+	check(not saved.records["0"].has("ghost"), "ghost migration also removes the obsolete replay on disk")
 	var legacy := loaded.data.duplicate(true)
 	legacy.records["0"].erase("all_stars_time")
 	legacy.records["0"].erase("all_stars_ghost")
+	legacy.records["0"]["ghost"] = [[0.05, 123.0, 500.0, 0.0]]
 	check(loaded._valid_save(legacy), "legacy fastest-only saves remain valid")
+	file = FileAccess.open(store.save_path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(legacy))
+	file.close()
+	loaded.load_save()
+	check(not loaded.data.records["0"].has("ghost")
+		and loaded.data.records["0"].get("all_stars_ghost", []).is_empty()
+		and loaded.data.records["0"].time == 6.0 and loaded.data.records["0"].stars == 3,
+		"legacy independent time and star records cannot qualify an unproven all-stars replay")
 	for invalid: Variant in [-1, "fast", INF]:
 		var malformed := loaded.data.duplicate(true)
 		malformed.records["0"]["all_stars_time"] = invalid
@@ -339,7 +361,7 @@ func _test_saves() -> void:
 	loaded.save_path = temporary_save
 	loaded.load_save()
 	check(int(loaded.data.unlocked) == 2 and int(loaded.data.records["0"].score) == 2345, "save survives a fresh instance")
-	check(loaded.data.records["0"].ghost.size() == 1, "compact best-run ghost persists")
+	check(loaded.data.records["0"].all_stars_ghost.size() == 1, "compact all-stars ghost persists")
 	w.elapsed = 20
 	w.points = 3000
 	w.thrust_activations = 7
@@ -349,13 +371,13 @@ func _test_saves() -> void:
 	check(not result.new_best and float(loaded.data.records["0"].time) == 12.0, "slower run preserves fastest time and ghost")
 	check(int(loaded.data.records["0"].score) == 3000 and int(loaded.data.records["0"].thrusts) == 4
 		and int(loaded.data.records["0"].stars) == 3, "score, fewest ignitions, and stars retain independent personal bests")
-	check(loaded.data.records["0"].medal == "GOLD" and loaded.data.records["0"].ghost.size() == 1,
+	check(loaded.data.records["0"].medal == "GOLD" and loaded.data.records["0"].all_stars_ghost.size() == 1,
 		"later runs cannot downgrade medals or erase fastest ghost")
 	var malformed := loaded.data.duplicate(true)
 	malformed.settings.music = "broken"
 	check(not loaded._valid_save(malformed), "invalid save settings are rejected before use")
 	malformed = loaded.data.duplicate(true)
-	malformed.records["0"].ghost = [["not", "a", "valid", "frame"]]
+	malformed.records["0"].all_stars_ghost = [["not", "a", "valid", "frame"]]
 	check(not loaded._valid_save(malformed), "malformed ghost samples are rejected")
 	var legacy := loaded.data.duplicate(true)
 	legacy.erase("campaign_intro_seen")
@@ -1102,14 +1124,17 @@ func _test_mastery_and_courses() -> void:
 	w.fuel = 94
 	w.thrust_activations = 2
 	w.stars_taken = [true, true, true]
+	w.trajectory = [[1, 400, 500, 0]]
 	store.finish(0, w)
 	var loaded := FlightProgress.new()
 	loaded.save_path = temporary_save
 	loaded.load_save()
 	var mastery := loaded.achievements(0)
 	check(mastery.finish and mastery.stars and mastery.time and mastery.fuel and mastery.burns
-		and float(loaded.data.records["0"].time) == 12 and float(loaded.data.records["0"].ghost[0][1]) == 300,
-		"independent attempts union mastery across save/reload without replacing fastest ghost: %s" % mastery)
+		and float(loaded.data.records["0"].time) == 12
+		and float(loaded.data.records["0"].all_stars_time) == 40
+		and float(loaded.data.records["0"].all_stars_ghost[0][1]) == 400,
+		"independent attempts union mastery and keep fastest time separate from all-stars ghost: %s" % mastery)
 	var before := JSON.stringify(loaded.data)
 	for mode: String in ["practice", "incomplete", "endless"]:
 		w.practice = mode == "practice"
@@ -1420,7 +1445,7 @@ func _test_open_flight_log() -> void:
 			"ghost": [[0.0, 650.0, 600.0, 0.0]],
 			"all_stars_ghost": [[0.0, 650.0, 600.0, 0.0]]}
 		game._launch(22, false, 42)
-		check(game.best_ghost.is_empty() and game.all_stars_ghost.is_empty(),
+		check(game.best_ghost.is_empty(),
 			"procedural attempts never display saved ghosts from an unrelated maze")
 		var layout: Dictionary = game.world.level.duplicate(true)
 		game._launch(22, false, 42)

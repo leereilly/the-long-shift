@@ -145,7 +145,7 @@ attempts and endless runs cannot earn campaign mastery or unlocks.
 **Flight 1 starts unlocked; bronze or better unlocks the next flight.**
 The other 22 flights start locked, including in practice. A slower successful
 finish saves its records but earns **NO MEDAL** and leaves Next Flight locked.
-Existing earned unlocks, records, and ghosts are retained.
+Existing earned unlocks, records, and all-stars ghosts are retained.
 On the main title menu, type **Up Up Down Down Left Right Left Right B A**
 to permanently unlock all maps. The override survives restarts without awarding
 medals or changing the earned Continue Campaign pointer; partial codes reset
@@ -154,7 +154,7 @@ scrolling. A glowing **ENDLESS MODE** tile fills the bottom-right slot and
 launches survival directly; Shift-key navigation includes it before Replay
 Introduction and Back. Mastery and the Continue Campaign progression pointer
 still save normally.
-Existing v1 saves and fastest-flight ghosts are retained; legacy records
+Existing v1 saves and all-stars ghosts are retained; legacy records
 only contribute achievements their stored statistics can prove.
 The quieter campaign HUD groups flight identity, time and stars above fuel,
 speed, contextual coaching and compact Shift-key indicators; off-screen
@@ -167,7 +167,7 @@ Hover a card for medal targets. Campaign HUDs show the current flight's gold,
 silver, and bronze deadlines, including seed-specific procedural targets.
 Gameplay suppresses simulated title-art burn-in for readability without
 changing saved CRT preferences; other screens retain the selected treatment.
-Fastest-flight ghosts saved before the opening courses changed are retained,
+All-stars ghosts saved before the opening courses changed are retained,
 but their old paths may no longer fit the first three flights.
 
 ### Progression sandbox
@@ -181,7 +181,7 @@ removed across maps; the actual shutter countdowns and warning colors remain.
 Shutters display their countdown, warn before closing, and collide with both
 ship and cargo. Later flights also include predictable asteroid crossings.
 Flight IDs and existing records are unchanged;
-old ghosts remain available but no longer follow the full expanded courses.
+old all-stars ghosts remain available but no longer follow the full expanded courses.
 
 The experiments are grouped by flight number in `scripts/campaign_expansion.gd`.
 Remove an entry from `COURSES` to restore that flight's original layout, or
@@ -525,24 +525,21 @@ Endless saves its forward-scoring best when a non-practice run ends in a crash.
 The versioned save retains unlocked flights, best time, highest score, fewest
 thrust activations, best star count, best medal, efficiency award, total deaths,
 total distance, endless high score, settings, and a compact 20 Hz positional
-replay for each of **two local ghost ships per campaign level** (adaptively
-sampled for unusually long attempts):
+replay for **one local ghost ship per campaign level**: the fastest successful
+finish collecting every star in that attempt (adaptively sampled for unusually
+long attempts).
 
-| Ghost | Qualifying run | Appearance |
-| --- | --- | --- |
-| **FASTEST** | Fastest successful finish (legacy runs may predate the three-star exit rule) | Small pale ship outline, label above |
-| **ALL STARS** | Fastest successful finish collecting every star in that attempt | Larger gold/reward-colored outline with a surrounding ring, label below |
+The **ALL STARS** ghost is a gold/reward-colored outline with a surrounding ring
+and label below. It replays against your flight clock, has no collisions, and
+disappears when its recorded path ends. **ALL-STARS GHOST** in Settings toggles
+its visibility. No ghost is recorded for practice, failed flights or Endless;
+procedural mazes do not display ghosts from unrelated layouts. Slower runs,
+equal times, and faster runs missing stars cannot replace the ghost.
 
-Both replay together against your flight clock, have no collisions, and disappear
-when their recorded paths end. Shape and label placement distinguish them even
-in monochrome themes or when one run holds both records. **PERSONAL-BEST GHOSTS**
-in Settings toggles both. No ghost is recorded for practice, failed flights or
-Endless. New campaign completions collect all three stars; older star-skipping
-records are retained. A slower all-stars run cannot erase the fastest ghost.
-Equal times keep the existing run.
-Legacy saves retain their fastest ghost. Their independent best time and star
-count cannot prove an all-stars replay, so the second ghost starts with your
-next successful all-stars run.
+Existing all-stars replays are retained. The obsolete fastest-only replay is
+removed from older saves. Legacy independent best time and star count cannot
+prove an all-stars replay, so saves without one start recording with the next
+successful all-stars run. Other records remain independent and are retained.
 
 Records are independent: a slower high-scoring run never erases a faster ghost.
 Native saves live in Godot's `user://` application

@@ -374,7 +374,7 @@ func settings_view(settings: Dictionary) -> void:
 		["SCREEN SHAKE", "shake", "%d%%" % roundi(float(settings.shake) * 100)],
 		["HIGH CONTRAST", "contrast", "ON" if settings.contrast else "OFF"],
 		["PRACTICE MODE", "practice", "ON" if settings.practice else "OFF"],
-		["PERSONAL-BEST GHOSTS", "ghost", "ON" if settings.ghost else "OFF"],
+		["ALL-STARS GHOST", "ghost", "ON" if settings.ghost else "OFF"],
 		["SCREEN BURN-IN", "burn_in", _intensity(float(settings.burn_in))],
 		["SCANLINES", "scanlines", _intensity(float(settings.scanlines))],
 		["MOTION BLUR", "motion_blur", _intensity(float(settings.motion_blur))],
@@ -653,8 +653,10 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 		group.add_child(_label(item[1], 37))
 	if world.practice:
 		column.add_child(_label("PRACTICE FLIGHT / NO RECORDS SAVED", 18, MUTED))
+	elif not is_endless and record.get("new_all_stars_best", false):
+		column.add_child(_label("NEW ALL-STARS BEST / GHOST RECORDED", 19, AMBER))
 	elif record.get("new_best", false):
-		column.add_child(_label("NEW ENDLESS PERSONAL BEST" if is_endless else "NEW PERSONAL BEST  /  GHOST RECORDED", 19, AMBER))
+		column.add_child(_label("NEW ENDLESS PERSONAL BEST" if is_endless else "NEW PERSONAL BEST", 19, AMBER))
 	if is_endless:
 		column.add_child(_label("Previous best  %06d" % int(record.get("previous_score", 0)), 18, MUTED))
 		column.add_child(_label("NORMAL COURSE / SEED %d" % world.course_seed, 17, AMBER))

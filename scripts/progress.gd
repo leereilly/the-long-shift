@@ -49,6 +49,11 @@ func load_save() -> void:
 	for key: String in defaults:
 		if not data.settings.has(key):
 			data.settings[key] = defaults[key]
+	var removed_legacy_ghost := false
+	for record: Dictionary in data.records.values():
+		removed_legacy_ghost = record.erase("ghost") or removed_legacy_ghost
+	if removed_legacy_ghost:
+		save()
 
 func _valid_save(value: Dictionary) -> bool:
 	if value.get("version") != 1 or not value.get("records") is Dictionary or not value.get("settings") is Dictionary:
@@ -158,8 +163,7 @@ func finish(index: int, world: FlightWorld) -> Dictionary:
 		"stars": maxi(world.collected_count(), int(previous.get("stars", 0))),
 		"medal": medal,
 		"efficient": world.efficient_medal() or previous.get("efficient", false),
-		"mastery": mastery,
-		"ghost": world.trajectory.duplicate(true) if new_best else previous.get("ghost", [])
+		"mastery": mastery
 	}
 	if new_all_stars_best or previous.has("all_stars_time"):
 		data.records[key]["all_stars_time"] = world.elapsed if new_all_stars_best else all_stars_time
@@ -167,7 +171,8 @@ func finish(index: int, world: FlightWorld) -> Dictionary:
 	if world.medal() != "NO MEDAL":
 		data.unlocked = mini(Campaign.LEVEL_COUNT, maxi(int(data.unlocked), index + 2))
 	save()
-	return {"new_best": new_best, "previous_time": previous_time, "mastery": mastery}
+	return {"new_best": new_best, "new_all_stars_best": new_all_stars_best,
+		"previous_time": previous_time, "mastery": mastery}
 
 func is_unlocked(index: int) -> bool:
 	return index >= 0 and index < Campaign.LEVEL_COUNT and (
