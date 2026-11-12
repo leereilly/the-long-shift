@@ -42,6 +42,7 @@ func _room() -> Dictionary:
 	return level
 
 func _run() -> void:
+	ProjectSettings.set_setting("scores/environment", "offline")
 	_test_flight()
 	_test_collision_and_gravity()
 	_test_required_stars_and_orbits()

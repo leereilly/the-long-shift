@@ -28,6 +28,11 @@ var audio_page := 0
 var audio_setting_keys: Array[String] = []
 var pilot: GitHubPilot
 var pilot_avatar: TextureRect
+var scores: CampaignScores
+var score_status: Label
+var score_retry: Button
+var online_status: Label
+var _score_avatars: Dictionary = {}
 
 func _ready() -> void:
 	layer = 10
@@ -44,6 +49,8 @@ func _ready() -> void:
 	display.set_burn_texture(_burn_pattern())
 	if pilot != null:
 		pilot.avatar_updated.connect(_update_pilot_avatar)
+	if scores != null:
+		scores.avatar_updated.connect(_update_score_avatar)
 
 func apply_palette(value: FlightPalette) -> void:
 	palette = value
@@ -121,6 +128,7 @@ func clear(next_screen: String) -> void:
 	thrust_left = null
 	thrust_right = null
 	pilot_avatar = null
+	_score_avatars.clear()
 	for child: Node in root.get_children():
 		root.remove_child(child)
 		child.queue_free()
@@ -253,6 +261,11 @@ func title(progress: FlightProgress) -> void:
 	wordmark.accessibility_name = "SHIFT HAPPENS"
 	brand.add_child(wordmark)
 	brand.add_child(_label("Two keys. One rocket. Zero brakes.", 23, TEXT))
+	online_status = _label("", 15, MUTED)
+	online_status.name = "OnlineScoreStatus"
+	online_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	brand.add_child(online_status)
+	update_online_status()
 	var menu_margin := _margin(root, 80, 460, 0, 35)
 	menu_margin.anchor_right = 0.37
 	var box := _vbox(menu_margin, 8)
@@ -538,7 +551,9 @@ func game_hud(level: Dictionary, index: int, is_endless: bool, is_practice: bool
 	names.add_child(_label("ENDLESS / SURVIVAL" if is_endless else "%02d / %s" % [index + 1, Campaign.WORLDS[int(level.world)]], 14, AMBER))
 	names.add_child(_label(level.name, 24))
 	if level.get("procedural", false):
-		names.add_child(_label("SEED %d / NEW MAZE EACH ATTEMPT" % int(level.get("course_seed", 0)), 12, MUTED))
+		names.add_child(_label("SEED %d / %s" % [
+			int(level.get("course_seed", 0)),
+			"FIXED RANKED MAZE" if level.get("ranked_campaign", false) else "NEW MAZE EACH ATTEMPT"], 12, MUTED))
 	if not is_endless:
 		var times: Dictionary = level.medal_times
 		names.add_child(_label("GOLD %.0fs / SILVER %.0fs / BRONZE %.0fs" % [
@@ -638,6 +653,7 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 	clear("results")
 	_overlay()
 	var column := _center_column(670)
+	column.add_theme_constant_override("separation", 10)
 	var heading := "SHIFT ENDED." if is_endless else "CAMPAIGN COMPLETE." if index == Campaign.LEVEL_COUNT - 1 else "NICELY SHIFTED."
 	column.add_child(_label(heading, 49, AMBER))
 	var medal_text := "NO MEDAL" if world.medal() == "NO MEDAL" else world.medal() + " MEDAL"
@@ -675,13 +691,167 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 		var next := _button(column, "NEXT FLIGHT" if can_continue else "NEXT FLIGHT / BRONZE REQUIRED", "next", 0, not can_continue)
 		next.tooltip_text = "Earn bronze in %.0fs or less to unlock the next flight. Practice cannot unlock flights." % float(world.level.medal_times.bronze)
 	if world.level.get("procedural", false):
-		column.add_child(_label("MAZE SEED %d / RECORDS SPAN DIFFERENT MAZES" % world.course_seed, 14, MUTED))
-	_button(column, "RETRY SAME COURSE" if is_endless else "NEW MAZE / TRY AGAIN" if world.level.get("procedural", false) else "ONE MORE TRY", "retry")
+		column.add_child(_label("MAZE SEED %d / %s" % [world.course_seed,
+			"FIXED RANKED MAZE" if world.level.get("ranked_campaign", false) else "LOCAL RECORDS SPAN DIFFERENT MAZES"], 14, MUTED))
+	if not is_endless:
+		column.add_child(_label(CampaignScoreProtocol.NOTICE, 14, MUTED))
+		score_status = _label("Online score status...", 15, AMBER)
+		score_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(score_status)
+		score_retry = _button(column, "RETRY ONLINE SUBMISSION / SAME RECEIPT", "retry_score")
+		score_retry.hide()
+		_button(column, "TOP 10 / THIS TRACK", "scores", index)
+	_button(column, "RETRY SAME COURSE" if is_endless or world.level.get("ranked_campaign", false) else "NEW MAZE / TRY AGAIN" if world.level.get("procedural", false) else "ONE MORE TRY", "retry")
 	if is_endless:
 		_button(column, "NEW COURSE / NORMAL", "new_course")
 	_button(column, "BACK TO FLIGHT DECK", "title")
 	_footer()
 	_focus_first()
+
+func update_score_result(message: String, retryable: bool) -> void:
+	if screen != "results" or not is_instance_valid(score_status):
+		return
+	score_status.text = message
+	score_retry.visible = retryable
+
+func update_online_status() -> void:
+	if screen != "title" or not is_instance_valid(online_status):
+		return
+	if scores == null or not scores.enabled():
+		online_status.text = "ONLINE SCORES / OFFLINE"
+	elif not scores.table_errors.is_empty():
+		online_status.text = "ONLINE SCORES / %s / %d TABLES UNAVAILABLE\nPlay continues; eligible scores still attempt submission." % [
+			scores.environment.to_upper(), scores.table_errors.size()]
+	else:
+		online_status.text = "ONLINE SCORES / %s / %d OF 23 TOP-10 TABLES LOADED" % [
+			scores.environment.to_upper(), scores.tables.size()]
+
+func scores_view(index: int) -> void:
+	clear("scores")
+	_overlay()
+	var column := _center_column(900)
+	column.add_theme_constant_override("separation", 12)
+	var board := CampaignScoreProtocol.board_at(index)
+	column.add_child(_label("TOP 10 / " + str(board.get("display_name", "CAMPAIGN")), 30, AMBER))
+	column.add_child(_label(CampaignScoreProtocol.NOTICE, 18, MUTED))
+	var environment := scores.environment if scores != null else "offline"
+	column.add_child(_label("ENVIRONMENT / " + environment.to_upper(), 16, MUTED))
+	if scores == null or not scores.enabled():
+		column.add_child(_label("Online leaderboards are disabled.", 20))
+	elif scores.table_errors.has(index):
+		var error_label := _label("Leaderboard unavailable: " + str(scores.table_errors[index]), 18, ORANGE)
+		error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(error_label)
+	elif not scores.tables.has(index):
+		column.add_child(_label("Loading top 10...", 20))
+	else:
+		var entries: Array = scores.tables[index]
+		if entries.is_empty():
+			column.add_child(_label("No scores yet. An empty place qualifies.", 20))
+		for entry: Dictionary in entries:
+			column.add_child(_label("%02d   %-24s   %06d" % [
+				int(entry.position), str(entry.username), int(entry.score)], 22))
+	_button(column, "REFRESH TOP 10", "refresh_scores")
+	_button(column, "BACK TO RESULTS", "score_back")
+	_footer()
+	_focus_first()
+
+func attract_scores_view(index: int) -> void:
+	clear("attract")
+	_topline("HIGH SCORE HONOURS  /  FLIGHT %02d OF %02d" % [index + 1, Campaign.LEVEL_COUNT])
+	var column := _center_column(1040)
+	column.add_theme_constant_override("separation", 8)
+	var heading := _label("HIGH SCORES", 48, AMBER)
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(heading)
+	var board := CampaignScoreProtocol.board_at(index)
+	var flight := _label("%02d / %s" % [index + 1, str(board.get("display_name", "CAMPAIGN")).to_upper()], 28, ORANGE)
+	flight.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(flight)
+	var notice := _label(CampaignScoreProtocol.NOTICE, 16, MUTED)
+	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(notice)
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 18)
+	column.add_child(header)
+	var rank_heading := _label("RANK", 18, AMBER)
+	rank_heading.custom_minimum_size.x = 65
+	header.add_child(rank_heading)
+	var pilot_heading := _label("PILOT", 18, AMBER)
+	pilot_heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(pilot_heading)
+	var score_heading := _label("SCORE", 18, AMBER)
+	score_heading.custom_minimum_size.x = 180
+	score_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	header.add_child(score_heading)
+	if scores != null and scores.tables.has(index):
+		var entries: Array = scores.tables[index]
+		if entries.is_empty():
+			_attract_message(column, "NO SCORES YET / BE THE FIRST PILOT ON THE BOARD")
+		for entry: Dictionary in entries:
+			_attract_score_row(column, entry)
+	elif scores == null or not scores.enabled():
+		_attract_message(column, "ONLINE LEADERBOARDS / OFFLINE")
+	elif scores.table_errors.has(index):
+		_attract_message(column, "LEADERBOARD UNAVAILABLE / FLIGHT RECORDS WILL RETURN")
+	else:
+		_attract_message(column, "CONNECTING TO FLIGHT RECORDS / LOADING TOP 10...")
+	_footer("LEFT / RIGHT ARROW OR SHIFT   browse flights     /     ANY OTHER KEY   main menu     /     AUTO ADVANCE   10s")
+
+func _attract_message(column: VBoxContainer, text: String) -> void:
+	var message := _label(text, 22, MUTED)
+	message.custom_minimum_size.y = 460
+	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	column.add_child(message)
+
+func _attract_score_row(column: VBoxContainer, entry: Dictionary) -> void:
+	var row := HBoxContainer.new()
+	row.custom_minimum_size.y = 42
+	row.add_theme_constant_override("separation", 18)
+	column.add_child(row)
+	var color := AMBER if int(entry.position) == 1 else TEXT
+	var rank := _label("%02d" % int(entry.position), 26, color)
+	rank.custom_minimum_size.x = 65
+	rank.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(rank)
+	var badge := Control.new()
+	badge.custom_minimum_size = Vector2(42, 42)
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(badge)
+	var fallback := _label(str(entry.username).substr(0, 2).to_upper(), 20, MUTED)
+	fallback.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fallback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fallback.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	badge.add_child(fallback)
+	var avatar := TextureRect.new()
+	avatar.name = "ScoreAvatar%02d" % int(entry.position)
+	avatar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_child(avatar)
+	var username := str(entry.username)
+	var key := username.to_lower()
+	_score_avatars[key] = {"image": avatar, "fallback": fallback}
+	_update_score_avatar(key)
+	scores.ensure_avatar(username)
+	var name_label := _label(username, 26, color)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(name_label)
+	var score := _label("%06d" % int(entry.score), 30, color)
+	score.custom_minimum_size.x = 180
+	score.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	score.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(score)
+
+func _update_score_avatar(username: String) -> void:
+	if not _score_avatars.has(username) or scores == null:
+		return
+	var badge: Dictionary = _score_avatars[username]
+	badge.image.texture = scores.avatars.get(username)
+	badge.fallback.visible = badge.image.texture == null
 
 func _overlay() -> void:
 	var shade := ColorRect.new()

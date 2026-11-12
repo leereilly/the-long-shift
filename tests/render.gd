@@ -390,7 +390,58 @@ func _test_hdr_effects(display: CRTDisplay, game: Node, probe: SubViewport) -> v
 	game.rings.clear()
 	game.death_timer = 0.0
 
+func _test_attract_scores(display: CRTDisplay, game: Node) -> void:
+	var rows: Array = []
+	var portrait := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	portrait.fill(Color.WHITE)
+	for index in range(10):
+		var username := "ArcadePilot%02d" % index
+		rows.append({"position": index + 1, "username": username, "score": 428425 - index * 257})
+		if index < 9:
+			game.scores.avatars[username.to_lower()] = GitHubPilot.amber_avatar(portrait)
+	game.scores.tables[0] = rows
+	game._advance_attract(10.0)
+	game.queue_redraw()
+	await _frames(display, 4)
+	check(game.ui.screen == "attract", "menu idle transition renders a dedicated high-score screen")
+	var avatars: Array[Node] = game.ui.root.find_children("ScoreAvatar*", "TextureRect", true, false)
+	check(avatars.size() == 10 and (avatars[0] as TextureRect).texture != null
+		and (avatars[9] as TextureRect).texture == null,
+		"score rows render amber avatars or initials without losing the tenth rank")
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		await _frames(display, 3)
+		var fits := true
+		for label: Node in game.ui.root.find_children("*", "Label", true, false):
+			fits = fits and Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses((label as Label).get_global_rect())
+		check(fits, "all ten scores, flight title and controls fit at %dx%d" % [viewport_size.x, viewport_size.y])
+	check(root.get_texture().get_image().save_png("res://build/qa/attract-scores.png") == OK,
+		"capture full ten-rank CRT leaderboard with avatars and fallback initials")
+	var right := InputEventKey.new()
+	right.physical_keycode = KEY_RIGHT
+	right.pressed = true
+	root.push_input(right, true)
+	check(game._attract_track == 1, "forwarded native arrow input browses the score carousel")
+	var shift := InputEventKey.new()
+	shift.physical_keycode = KEY_SHIFT
+	shift.keycode = KEY_SHIFT
+	shift.location = KEY_LOCATION_LEFT
+	shift.pressed = true
+	root.push_input(shift, true)
+	check(game._attract_track == 0, "forwarded native left Shift browses backward")
+	shift.pressed = false
+	root.push_input(shift, true)
+	var enter := InputEventKey.new()
+	enter.physical_keycode = KEY_ENTER
+	enter.pressed = true
+	root.push_input(enter, true)
+	await _frames(display, 2)
+	check(game.screens == ["title"] and game.ui.screen == "title",
+		"forwarded Enter dismisses scores without starting the selected campaign")
+	game.scores.tables.erase(0)
+
 func _run() -> void:
+	ProjectSettings.set_setting("scores/environment", "offline")
 	if DisplayServer.get_name() == "headless":
 		push_error("CRT rendering checks require a graphical renderer, not --headless.")
 		quit(1)
@@ -464,6 +515,7 @@ func _run() -> void:
 	await _frames(display, 4)
 	check(root.get_texture().get_image().save_png("res://build/qa/crt-title.png") == OK,
 		"capture the GL-rendered title")
+	await _test_attract_scores(display, game)
 	game._on_action("play", 0)
 	if game.ui.screen == "startup":
 		game._finish_startup()
@@ -625,7 +677,7 @@ func _run() -> void:
 		"procedural rooms render with room exits, flight identity, and reproducible seed")
 	game.ui.results(game.world, {}, false, 22)
 	await _frames(display, 3)
-	check(game.ui.buttons[0].text == "NEW MAZE / TRY AGAIN"
+	check(game.ui.buttons.any(func(button: Button) -> bool: return button.text == "NEW MAZE / TRY AGAIN")
 		and game.ui.buttons.back().get_global_rect().end.y < CRTDisplay.CONTENT_SIZE.y - 55,
 		"procedural results explain rerolling and keep navigation above the footer")
 	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800)]:

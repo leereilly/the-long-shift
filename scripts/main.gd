@@ -14,6 +14,7 @@ var REWARD := Color("#ffb32e")
 var STARLIGHT := Color("#ffe1a3")
 const TITLE_ART := preload("res://assets/title/orbital-roadster.svg")
 const KONAMI_CODE := [KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_RIGHT, KEY_B, KEY_A]
+const ATTRACT_SECONDS := 10.0
 
 var world := FlightWorld.new()
 var levels: Array[Dictionary] = Campaign.all()
@@ -21,6 +22,11 @@ var progress := FlightProgress.new()
 var audio: FlightSynth
 var ui: FlightInterface
 var pilot := GitHubPilot.new()
+var scores: CampaignScores
+var _score_context: Dictionary = {}
+var _score_submission_id := ""
+var _score_track := 0
+var _result_record: Dictionary = {}
 var screens: Array[String] = ["title"]
 var level_index := 0
 var left_down := false
@@ -56,6 +62,10 @@ var _save_warning_shown := false
 var _closing := false
 var _intro_level := -1
 var _konami_keys: Array[int] = []
+var _attract_clock := 0.0
+var _attract_track := 0
+var _attract_selection := 0
+var _attract_focused := true
 
 func _ready() -> void:
 	_rng.seed = 438901
@@ -69,9 +79,14 @@ func _ready() -> void:
 	add_child(audio)
 	add_child(pilot)
 	pilot.guest("Starman")
+	scores = CampaignScores.new()
+	add_child(scores)
+	scores.result_updated.connect(_score_result_updated)
+	scores.table_updated.connect(_score_table_updated)
 	ui = FlightInterface.new()
 	ui.display = get_parent().get_parent() as CRTDisplay
 	ui.pilot = pilot
+	ui.scores = scores
 	add_child(ui)
 	_apply_color_scheme()
 	ui.apply_display_settings(progress.data.settings)
@@ -122,8 +137,10 @@ func _install_web_input() -> void:
 			window.addEventListener('keydown', e => send(e, true), true);
 			window.addEventListener('keyup', e => send(e, false), true);
 			window.addEventListener('blur', () => window.shiftHappensInput(2, false));
+			window.addEventListener('focus', () => window.shiftHappensInput(3, false));
 			document.addEventListener('visibilitychange', () => {
 				if (document.hidden) window.shiftHappensInput(2, false);
+				else window.shiftHappensInput(3, false);
 			});
 		})();
 	""")
@@ -132,12 +149,21 @@ func _web_key(arguments: Array) -> void:
 	var side := int(arguments[0])
 	if side == 2:
 		_lose_focus()
+	elif side == 3:
+		_attract_focused = true
+		_attract_clock = 0.0
 	else:
 		_key_changed(side, bool(arguments[1]))
 
 func _input(event: InputEvent) -> void:
 	if _closing:
 		return
+	if event is InputEventKey or event is InputEventMouseButton or event is InputEventMouseMotion:
+		if screens.back() == "title":
+			_attract_clock = 0.0
+		if screens.back() == "attract" and _attract_input(event):
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventKey and _konami_key(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -176,6 +202,59 @@ func _input(event: InputEvent) -> void:
 					_key_changed(side, event.pressed)
 			get_viewport().set_input_as_handled()
 
+func _attract_input(event: InputEvent) -> bool:
+	if event is InputEventKey:
+		var key: int = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+		if key == KEY_SHIFT:
+			return false
+		if event.pressed and not event.echo:
+			audio.unlock()
+			if key == KEY_LEFT or key == KEY_RIGHT:
+				_browse_attract(-1 if key == KEY_LEFT else 1)
+			else:
+				_leave_attract()
+		return true
+	if event is InputEventMouseButton and event.pressed:
+		_leave_attract()
+		return true
+	return false
+
+func _advance_attract(dt: float) -> void:
+	if not _attract_focused or _closing:
+		return
+	if screens.back() not in ["title", "attract"] or (screens.back() == "title" and (left_down or right_down)):
+		_attract_clock = 0.0
+		return
+	_attract_clock += dt
+	if _attract_clock < ATTRACT_SECONDS - 0.000001:
+		return
+	if screens.back() == "title":
+		_attract_selection = ui.selected
+		_konami_keys.clear()
+		screens.append("attract")
+		_attract_track = 0
+		_show_attract_track()
+	else:
+		_browse_attract(1)
+
+func _browse_attract(direction: int) -> void:
+	_attract_track = wrapi(_attract_track + direction, 0, levels.size())
+	_show_attract_track()
+
+func _show_attract_track() -> void:
+	_attract_clock = 0.0
+	ui.attract_scores_view(_attract_track)
+	if scores.enabled() and not scores.warming:
+		scores.refresh_track(_attract_track)
+
+func _leave_attract() -> void:
+	_attract_clock = 0.0
+	left_down = false
+	right_down = false
+	screens.pop_back()
+	ui.title(progress)
+	ui.focus_option(_attract_selection)
+
 func _konami_key(event: InputEventKey) -> bool:
 	if screens.back() != "title":
 		_konami_keys.clear()
@@ -197,6 +276,9 @@ func _konami_key(event: InputEventKey) -> bool:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and is_instance_valid(ui):
 		_lose_focus()
+	elif what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		_attract_focused = true
+		_attract_clock = 0.0
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST and is_instance_valid(ui):
 		_close_cabinet()
 
@@ -217,6 +299,8 @@ func _close_cabinet() -> void:
 		get_tree().quit()
 
 func _lose_focus() -> void:
+	_attract_focused = false
+	_attract_clock = 0.0
 	_konami_keys.clear()
 	if screens.back() == "startup":
 		(ui.root.get_child(0) as FlightStartup).release_keys()
@@ -234,6 +318,7 @@ func _lose_focus() -> void:
 func _key_changed(side: int, down: bool) -> void:
 	if _closing or screens.back() == "pilot":
 		return
+	_attract_clock = 0.0
 	if screens.back() == "startup":
 		audio.unlock()
 		if side == 0:
@@ -248,6 +333,10 @@ func _key_changed(side: int, down: bool) -> void:
 		left_down = down
 	else:
 		right_down = down
+	if screens.back() == "attract":
+		if down and not was_down:
+			_browse_attract(-1 if side == 0 else 1)
+		return
 	if down and not was_down and screens.back() != "game":
 		if screens.back() == "exit":
 			_on_action("exit_confirm" if side == 0 else "back", 0)
@@ -259,6 +348,7 @@ func _key_changed(side: int, down: bool) -> void:
 			ui.confirm()
 
 func _on_action(action: String, value: int) -> void:
+	_attract_clock = 0.0
 	_konami_keys.clear()
 	audio.unlock()
 	if action != "audio_preview":
@@ -328,6 +418,19 @@ func _on_action(action: String, value: int) -> void:
 		"next":
 			if progress.is_unlocked(level_index + 1):
 				_launch(level_index + 1, false)
+		"scores":
+			_score_track = value
+			screens.append("scores")
+			ui.scores_view(_score_track)
+			scores.refresh_track(_score_track)
+		"refresh_scores":
+			scores.refresh_track(_score_track)
+		"retry_score":
+			scores.retry(_score_submission_id)
+		"score_back":
+			screens = ["game", "results"]
+			ui.results(world, _result_record, false, level_index)
+			_score_result_updated(_score_submission_id)
 		"title":
 			audio.set_paused(true)
 			audio.set_endless_music(false)
@@ -346,6 +449,9 @@ func _on_action(action: String, value: int) -> void:
 				"pause": ui.pause_view()
 				"levels": ui.level_select(levels, progress)
 				"settings": ui.settings_view(progress.data.settings)
+				"results":
+					ui.results(world, _result_record, false, level_index)
+					_score_result_updated(_score_submission_id)
 				_: ui.title(progress)
 
 func _change_setting(index: int) -> void:
@@ -440,9 +546,14 @@ func _launch(index: int, endless: bool, seed_value := -1) -> void:
 		return
 	level_index = index
 	flight_seed = seed_value if seed_value >= 0 else _fresh_seed()
+	var ranked_seed := scores.ranked_seed(index, pilot.login, bool(progress.data.settings.practice)) if not endless else -1
+	if ranked_seed >= 0:
+		flight_seed = ranked_seed
 	world.reset(Campaign.endless_level() if endless else levels[index],
 		bool(progress.data.settings.practice), endless, flight_seed)
+	_prepare_score_run()
 	world.level.course_seed = flight_seed
+	world.level.ranked_campaign = not _score_context.is_empty()
 	banked_distance = 0.0
 	flight_started = false
 	input_armed = false
@@ -477,9 +588,13 @@ func _restart_after_death() -> void:
 		banked_distance = world.distance
 	else:
 		if world.level.get("procedural", false):
-			flight_seed = _fresh_seed()
+			var ranked_seed := scores.ranked_seed(level_index, pilot.login, world.practice)
+			flight_seed = ranked_seed if ranked_seed >= 0 else _fresh_seed()
 		world.reset(Campaign.endless_level() if world.endless else levels[level_index],
 			world.practice, world.endless, flight_seed)
+		_prepare_score_run()
+		world.level.course_seed = flight_seed
+		world.level.ranked_campaign = not _score_context.is_empty()
 		if world.level.get("procedural", false):
 			ui.game_hud(world.level, level_index, false, world.practice)
 		banked_distance = 0.0
@@ -574,7 +689,39 @@ func _feedback(event: Dictionary) -> void:
 			_burst(event.position, REWARD, 55, 240.0)
 			screens.append("results")
 			record.next_unlocked = progress.is_unlocked(level_index + 1)
+			_result_record = record.duplicate(true)
+			_score_submission_id = scores.submit_run(_score_context, world)
 			ui.results(world, record, false, level_index)
+			_score_result_updated(_score_submission_id)
+
+func _prepare_score_run() -> void:
+	_score_context = {}
+	_score_submission_id = ""
+	if scores.enabled() and not world.endless and not world.practice:
+		_score_context = CampaignScoreProtocol.begin_run(world, level_index, pilot.login)
+
+func _score_result_updated(id: String) -> void:
+	if id != _score_submission_id or ui == null or ui.screen != "results":
+		return
+	var message := "Offline run / no online score sent."
+	if scores.enabled() and not world.practice and not world.endless:
+		if not CampaignScoreProtocol.valid_username(pilot.login):
+			message = "Online scores need a non-reserved 3-24 character ASCII name."
+		elif _score_context.is_empty():
+			message = "This layout is not eligible for the ranked campaign board."
+		elif id.is_empty():
+			message = "Run is not eligible: all stars, fixed 120 Hz, and a 30-minute cap are required."
+		else:
+			message = str(scores.messages.get(id, "Online submission pending..."))
+	ui.update_score_result(message, scores.can_retry(id))
+
+func _score_table_updated(index: int) -> void:
+	if ui != null:
+		ui.update_online_status()
+	if ui != null and ui.screen == "scores" and index == _score_track:
+		ui.scores_view(index)
+	elif ui != null and ui.screen == "attract" and index == _attract_track:
+		ui.attract_scores_view(index)
 
 func _bank_distance() -> void:
 	progress.data.distance = float(progress.data.distance) + maxf(0.0, world.distance - banked_distance)
@@ -669,6 +816,7 @@ func _emit_hud() -> void:
 func _process(dt: float) -> void:
 	if _closing:
 		return
+	_advance_attract(dt)
 	var visual_dt := minf(dt, 0.05)
 	visual_time += visual_dt
 	var is_game: bool = screens.back() == "game"
@@ -786,6 +934,8 @@ func _draw() -> void:
 	if screen in ["startup", "pilot"]:
 		return
 	_draw_stars()
+	if screen == "attract":
+		return
 	if screen in ["title", "levels", "settings", "crt", "audio"] and not screens.has("game"):
 		_draw_title_art()
 	else:

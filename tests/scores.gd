@@ -1,0 +1,401 @@
+extends SceneTree
+
+var passed := 0
+var failed := 0
+
+class StubScores extends CampaignScores:
+	var requests: Array[Dictionary] = []
+	var entries: Array = []
+	var read_fails := false
+	var post_codes: Array[int] = [200]
+	var server_error := "DEPENDENCY_UNAVAILABLE"
+
+	func _ready() -> void:
+		environment = "staging"
+		base_url = "https://scores.test"
+
+	func _request_json(path: String, method := HTTPClient.METHOD_GET,
+			headers := PackedStringArray(), body := "") -> Dictionary:
+		requests.append({"path": path, "method": method, "headers": headers, "body": body})
+		await get_tree().process_frame
+		if method == HTTPClient.METHOD_POST:
+			var payload: Dictionary = JSON.parse_string(body)
+			var code: int = post_codes.pop_front() if not post_codes.is_empty() else 200
+			if code != 200:
+				return {"code": code, "body": {"error": {"code": server_error}}}
+			return {"code": 200, "body": {"api_version": 1, "submission_id": payload.submission_id,
+				"outcome": "inserted", "verification": "unverified", "identity": "username_only",
+				"notice": CampaignScoreProtocol.NOTICE, "best_at_submission": {
+					"level": payload.level, "ruleset": payload.ruleset, "score": payload.score}}}
+		if read_fails:
+			return {"code": 503, "body": {"error": {"code": "READ_BUDGET_EXHAUSTED"}}}
+		return {"code": 200, "body": {"api_version": 1,
+			"level": path.get_slice("/", 3).get_slice("?", 0), "ruleset": "campaign-v1",
+			"verification": "unverified", "identity": "username_only",
+			"notice": CampaignScoreProtocol.NOTICE, "entries": entries}}
+
+class StubAvatar extends GitHubPilot:
+	func _request_profile(_username: String) -> Error:
+		return OK
+
+	func _request_avatar(_user_id: int) -> Error:
+		return OK
+
+class StubAvatarScores extends CampaignScores:
+	var lookups: Array[GitHubPilot] = []
+
+	func _ready() -> void:
+		environment = "staging"
+		base_url = "https://scores.test"
+
+	func _create_avatar_lookup() -> GitHubPilot:
+		var lookup := StubAvatar.new()
+		lookups.append(lookup)
+		return lookup
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func check(condition: bool, message: String) -> void:
+	if condition:
+		passed += 1
+	else:
+		failed += 1
+		push_error("FAIL: " + message)
+
+func _run() -> void:
+	var board: Dictionary = CampaignScoreBoards.BOARDS[0]
+	var world := FlightWorld.new()
+	world.reset(Campaign.all()[0])
+	var context := CampaignScoreProtocol.begin_run(world, 0, "Pilot_7")
+	check(not context.is_empty(), "reviewed runtime layout is eligible")
+	world.state = FlightWorld.State.COMPLETE
+	world.stars_taken.fill(true)
+	world.ticks = 7200
+	world.elapsed = 60.0
+	world.points = 8420.5
+	var body := CampaignScoreProtocol.submission(context, world)
+	check(body.score == 8421 and body.run.ticks == 7200 and body.seed == null,
+		"single-run points use Godot roundi, exact simulation ticks, and static null seed")
+	check(body.level == board.track_id and body.layout_hash == board.layout_hash
+		and body.client_build == board.client_builds[0] and body.run.stars_collected == 3,
+		"payload agrees with the reviewed campaign board")
+	check(body.submission_id.length() == 36 and body.submission_id[14] == "4"
+		and body.submission_id[19] in "89ab",
+		"submission uses a UUIDv4")
+	for flag: String in ["practice", "endless"]:
+		world.set(flag, true)
+		check(CampaignScoreProtocol.submission(context, world).is_empty(), flag + " cannot submit")
+		world.set(flag, false)
+	world.stars_taken[0] = false
+	check(CampaignScoreProtocol.submission(context, world).is_empty(), "missing stars cannot submit")
+	world.stars_taken.fill(true)
+	world.state = FlightWorld.State.DEAD
+	check(CampaignScoreProtocol.submission(context, world).is_empty(), "failed runs cannot submit")
+	world.state = FlightWorld.State.COMPLETE
+	world.ticks = 216001
+	check(CampaignScoreProtocol.submission(context, world).is_empty(), "overlong runs cannot submit")
+	world.ticks = 7200
+	for name_value: String in ["", "ab", "admin", "a".repeat(25), "bad name", "éclair"]:
+		check(not CampaignScoreProtocol.valid_username(name_value), "invalid board name rejected: " + name_value)
+	check(CampaignScoreProtocol.valid_username("Pilot_7"), "ASCII underscores are accepted without a GitHub account")
+	world.reset(Campaign.all()[22], false, false, 0)
+	var procedural := CampaignScoreProtocol.begin_run(world, 22, "Pilot_7")
+	check(not procedural.is_empty() and procedural.board.seed == 0,
+		"ranked procedural layout matches the published seed-zero board")
+	world.reset(Campaign.all()[22], false, false, 42)
+	check(CampaignScoreProtocol.begin_run(world, 22, "Pilot_7").is_empty(),
+		"another procedural seed cannot claim the ranked layout")
+	var ten: Array = []
+	for index in range(10):
+		ten.append({"position": index + 1, "username": "Pilot_%d" % index,
+			"score": 1000 - index, "achieved_at": "2026-11-11T00:00:00.000Z"})
+	check(not CampaignScores.beats_table(991, ten) and CampaignScores.beats_table(992, ten),
+		"a full top ten requires strictly beating tenth place")
+	check(CampaignScores.beats_table(0, []) and CampaignScores.beats_table(0, ten.slice(0, 9)),
+		"empty slots qualify even for zero points")
+	await _test_client(ten)
+	await _test_game_hooks()
+	_test_score_avatars()
+	await _test_attract()
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--payload-output="):
+			var file := FileAccess.open(arg.trim_prefix("--payload-output="), FileAccess.WRITE)
+			check(file != null, "cross-language fixture can be written")
+			if file != null:
+				file.store_string(JSON.stringify(body))
+				file.close()
+	print("Score tests: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)
+
+func _completed_world() -> FlightWorld:
+	var world := FlightWorld.new()
+	world.reset(Campaign.all()[0])
+	world.state = FlightWorld.State.COMPLETE
+	world.stars_taken.fill(true)
+	world.ticks = 7200
+	world.elapsed = 60.0
+	world.points = 5000
+	return world
+
+func _wait_idle(client: CampaignScores, id: String) -> void:
+	for frame in range(500):
+		await process_frame
+		if not client.pending.has(id) or not client.pending[id].busy:
+			return
+	check(false, "client completed within the test frame budget")
+
+func _test_client(ten: Array) -> void:
+	var client := StubScores.new()
+	root.add_child(client)
+	await client.warm_tables()
+	check(client.tables.size() == 23 and client.requests.size() == 23,
+		"startup downloads all 23 campaign tables, never Endless")
+	var world := _completed_world()
+	var initial := FlightWorld.new()
+	initial.reset(Campaign.all()[0])
+	var context := CampaignScoreProtocol.begin_run(initial, 0, "Pilot_7")
+	client.entries = ten
+	world.points = 991
+	var id := client.submit_run(context, world)
+	await _wait_idle(client, id)
+	check(client.messages[id].contains("did not beat tenth") and client.requests[-1].method == HTTPClient.METHOD_GET,
+		"a freshly checked table suppresses a tied or lower tenth-place score")
+	client.entries = []
+	world.points = 5000
+	client.post_codes = [503, 200]
+	id = client.submit_run(context, world)
+	# Mutating the next flight cannot change an in-flight score or receipt.
+	world.points = 0
+	await create_timer(1.2).timeout
+	await _wait_idle(client, id)
+	var posts: Array[Dictionary] = []
+	for request: Dictionary in client.requests:
+		if request.method == HTTPClient.METHOD_POST:
+			posts.append(request)
+	check(posts.size() == 2 and posts[0].body == posts[1].body
+		and posts[0].headers == posts[1].headers
+		and str(posts[0].headers).contains(id),
+		"transient retries reuse byte-identical JSON and the same Idempotency-Key UUID")
+	check(JSON.parse_string(posts[0].body).score == 5000 and client.messages[id].contains("accepted"),
+		"asynchronous submission uses the captured run, not mutable world or saved records")
+	client.read_fails = true
+	world.points = 6000
+	id = client.submit_run(context, world)
+	await _wait_idle(client, id)
+	check(client.messages[id].contains("accepted") and client.table_errors.has(0)
+		and not client.tables.has(0),
+		"lookup failure is surfaced, discards stale suppression data, and still submits")
+	client.post_codes = [422]
+	world.points = 7000
+	id = client.submit_run(context, world)
+	await _wait_idle(client, id)
+	check(client.messages[id].contains("rejected") and not client.pending.has(id),
+		"terminal API rejection is visible and does not retry blindly")
+	world.practice = true
+	check(client.submit_run(context, world).is_empty(), "practice never enters the HTTP submission path")
+	client.free()
+
+func _test_game_hooks() -> void:
+	ProjectSettings.set_setting("scores/environment", "offline")
+	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	var game := display.get_node("Source/Game")
+	game.progress.save_path = "user://score-hooks-%d.json" % Time.get_ticks_usec()
+	root.add_child(display)
+	game.set_process(false)
+	game.set_physics_process(false)
+	game.progress.data.all_levels_unlocked = true
+	game.progress.data.settings.practice = false
+	game.scores.environment = "staging"
+	game.scores.base_url = "https://scores.test"
+	game.pilot.login = "Pilot_7"
+	game._launch(22, false)
+	check(game.flight_seed == 0 and not game._score_context.is_empty(),
+		"normal ranked procedural launch forces seed zero")
+	game._on_action("retry", 0)
+	check(game.flight_seed == 0 and game.world.level.ranked_campaign,
+		"ranked manual retry preserves the published procedural maze")
+	game.world.state = FlightWorld.State.DEAD
+	game._restart_after_death()
+	check(game.flight_seed == 0 and game.world.ticks == 0,
+		"ranked crash retry preserves seed and resets exact run ticks")
+	game.pilot.login = ""
+	game._launch(22, false, 42)
+	check(game.flight_seed == 42 and game._score_context.is_empty(),
+		"guest procedural play remains unranked and may use other seeds")
+	game._on_action("retry", 0)
+	check(game.flight_seed != 42, "guest manual retry still charts a new maze")
+	game.pilot.login = "Pilot_7"
+	game.progress.data.settings.practice = true
+	game._launch(22, false, 42)
+	check(game.flight_seed == 42 and game._score_context.is_empty(),
+		"practice retains normal procedural behavior without ranked submission")
+	game.progress.data.settings.practice = false
+	game._launch(0, false)
+	check(not game._score_context.is_empty(), "authored campaign layouts also pass the launch-time hash check")
+	game.world.state = FlightWorld.State.COMPLETE
+	game.world.stars_taken.fill(true)
+	game.world.ticks = 120
+	game._result_record = {}
+	game.ui.results(game.world, {}, false, 0)
+	game._score_result_updated("")
+	await process_frame
+	var captions := ""
+	for label: Node in game.ui.root.find_children("*", "Label", true, false):
+		captions += (label as Label).text + "\n"
+	check(captions.contains(CampaignScoreProtocol.NOTICE), "campaign results display the exact unverified/name-only notice")
+	check(_buttons_fit(game.ui), "results buttons remain inside the 1440x900 UI with online status")
+	var rows: Array = []
+	for index in range(10):
+		rows.append({"position": index + 1, "username": "Pilot_%02d" % index,
+			"score": 5000 - index, "achieved_at": "2026-11-11T00:00:00.000Z"})
+	game.scores.tables[0] = rows
+	game.ui.scores_view(0)
+	await process_frame
+	check(game.ui.screen == "scores", "results have a separate top-10 table surface")
+	check(_buttons_fit(game.ui), "all ten scores and navigation fit on the leaderboard screen")
+	game._prompt_campaign(0)
+	var prompt := game.ui.root.get_child(0) as CampaignPilotPrompt
+	prompt.username.text = "Pilot_7"
+	prompt._use_name()
+	check(game.pilot.login == "Pilot_7" and not game._score_context.is_empty(),
+		"a name without any GitHub lookup can launch a ranked campaign")
+	var save_path: String = game.progress.save_path
+	display.free()
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(save_path)
+
+func _buttons_fit(ui: FlightInterface) -> bool:
+	var bounds := Rect2(0, 0, 1440, 900)
+	for button: Button in ui.buttons:
+		if button.is_visible_in_tree() and not bounds.encloses(button.get_global_rect()):
+			print("Out-of-bounds button: ", button.text, " ", button.get_global_rect())
+			return false
+	return true
+
+func _attract_key(game: Node, key: Key, echo := false) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = key
+	event.pressed = true
+	event.echo = echo
+	game._input(event)
+
+func _test_score_avatars() -> void:
+	var client := StubAvatarScores.new()
+	root.add_child(client)
+	client.ensure_avatar("octocat")
+	client.ensure_avatar("Octocat")
+	client.ensure_avatar("Pilot_7")
+	check(client.lookups.size() == 1, "avatar lookups deduplicate names and skip non-GitHub handles")
+	var lookup := client.lookups[0]
+	lookup._profile_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(),
+		JSON.stringify({"login": "octocat", "id": 583231}).to_utf8_buffer())
+	var portrait := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	portrait.fill(Color.WHITE)
+	lookup._avatar_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), portrait.save_png_to_buffer())
+	check(client.avatars.has("octocat") and client._avatar_lookups.is_empty(),
+		"successful avatars are amber-converted and cached independently of the current pilot")
+	client.ensure_avatar("octocat")
+	check(client.lookups.size() == 1, "cached avatars do not repeat HTTP lookups on another flight")
+	client.ensure_avatar("missing-pilot")
+	client.lookups[1]._profile_completed(HTTPRequest.RESULT_SUCCESS, 404, PackedStringArray(), PackedByteArray())
+	client.ensure_avatar("missing-pilot")
+	check(client.lookups.size() == 2 and not client.avatars.has("missing-pilot")
+		and client._avatar_lookups.is_empty(), "failed avatars retain initials and are not requested every ten seconds")
+	client.free()
+
+func _test_attract() -> void:
+	ProjectSettings.set_setting("scores/environment", "offline")
+	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	var game := display.get_node("Source/Game")
+	game.progress.save_path = "user://attract-test-%d.json" % Time.get_ticks_usec()
+	root.add_child(display)
+	game.set_process(false)
+	game.set_physics_process(false)
+	if not game.has_method("_advance_attract"):
+		check(false, "main menu has a timed per-level score attract mode")
+		display.free()
+		return
+	game.ui.focus_option(2)
+	game._advance_attract(9.9)
+	check(game.screens.back() == "title", "attract mode waits ten full idle seconds")
+	_attract_key(game, KEY_F)
+	game._advance_attract(9.9)
+	check(game.screens.back() == "title", "even an unmapped key resets menu inactivity")
+	game._advance_attract(0.1)
+	check(game.screens == ["title", "attract"] and game._attract_track == 0,
+		"ten idle seconds opens the first flight without launching gameplay")
+	game._advance_attract(9.9)
+	check(game._attract_track == 0, "each leaderboard remains for ten seconds")
+	game._advance_attract(0.1)
+	check(game._attract_track == 1, "idle carousel advances one flight at a time")
+	_attract_key(game, KEY_LEFT)
+	check(game._attract_track == 0 and game.screens.back() == "attract", "left arrow browses back")
+	_attract_key(game, KEY_LEFT, true)
+	check(game._attract_track == 0, "key repeat does not skip score screens")
+	_attract_key(game, KEY_LEFT)
+	check(game._attract_track == 22, "browsing wraps back to the last flight")
+	game._key_changed(1, true)
+	check(game._attract_track == 0, "right Shift wraps forward without confirming a menu")
+	game._key_changed(1, true)
+	check(game._attract_track == 0, "duplicate Shift presses are ignored")
+	game._key_changed(1, false)
+	game._key_changed(0, true)
+	check(game._attract_track == 22, "left Shift browses backward")
+	game._key_changed(0, false)
+	_attract_key(game, KEY_RIGHT)
+	check(game._attract_track == 0, "right arrow browses forward")
+	game._advance_attract(9.9)
+	check(game._attract_track == 0, "manual browsing restarts the ten-second page timer")
+	game._advance_attract(0.1)
+	check(game._attract_track == 1, "automatic cycling resumes after manual browsing")
+	var rows: Array = []
+	var portrait := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	portrait.fill(Color.WHITE)
+	for index in range(10):
+		var username := "Pilot_%02d" % index
+		rows.append({"position": index + 1, "username": username, "score": 5000 - index})
+		game.scores.avatars[username.to_lower()] = GitHubPilot.amber_avatar(portrait)
+	game.scores.tables[1] = rows
+	game._score_table_updated(1)
+	await process_frame
+	await process_frame
+	var captions := ""
+	var bounds := Rect2(0, 0, 1440, 900)
+	for label: Node in game.ui.root.find_children("*", "Label", true, false):
+		captions += (label as Label).text + "\n"
+		check(bounds.encloses((label as Label).get_global_rect()), "attract text fits the viewport")
+	check(captions.contains("Pilot_09") and captions.contains("004991")
+		and captions.contains(CampaignScoreProtocol.NOTICE),
+		"the full top ten shows usernames, scores and the name-only notice")
+	var avatars: Array[Node] = game.ui.root.find_children("ScoreAvatar*", "TextureRect", true, false)
+	check(avatars.size() == 10 and avatars[9].texture != null, "all ten ranks display cached avatars")
+	game._score_table_updated(0)
+	check(game._attract_track == 1, "late data from another track cannot switch the page")
+	_attract_key(game, KEY_ESCAPE)
+	check(game.screens == ["title"] and game.ui.selected == 2,
+		"any other key returns to the same menu selection without activating it")
+	game._advance_attract(9.9)
+	check(game.screens.back() == "title", "returning to the menu resets inactivity")
+	game._key_changed(0, true)
+	game._advance_attract(10.0)
+	check(game.screens.back() == "title", "a held Shift never triggers attract mode")
+	game._key_changed(0, false)
+	game._lose_focus()
+	game._advance_attract(10.0)
+	check(game.screens.back() == "title", "an unfocused menu does not start attract mode")
+	game._web_key([3, false])
+	game._advance_attract(10.0)
+	check(game.screens.back() == "attract", "browser focus restoration re-arms the idle timer")
+	game._web_key([2, false])
+	game._advance_attract(10.0)
+	check(game._attract_track == 0, "browser blur freezes automatic score rotation")
+	game._notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_attract_key(game, KEY_ENTER)
+	game._on_action("settings", 0)
+	game._advance_attract(20.0)
+	check(game.screens.back() == "settings", "settings are never interrupted by score screens")
+	var save_path: String = game.progress.save_path
+	display.free()
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(save_path)

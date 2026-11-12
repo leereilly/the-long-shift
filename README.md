@@ -11,6 +11,70 @@ Gameplay graphics, particles, and arcade sounds are generated at runtime; the
 title artwork and endless-mode soundtrack are bundled with the game.
 No account, network, or backend is required to play.
 
+## Online campaign scores
+
+Rebuilt clients load the top 10 for all 23 campaign tracks at startup. The
+production API is `https://shift-happens-scores.githubstatus.workers.dev`;
+staging uses `https://shift-happens-scores-staging.githubstatus.workers.dev`.
+These addresses are configured in `project.godot`. Configured does not mean
+deployed: the backend still needs migrations, CORS, secrets, rate-limit bindings,
+and release approval. Offline play always remains available.
+
+**Unverified community scores. Names are not authenticated.**
+
+After **10 seconds of inactivity on the main menu**, the cabinet cycles through
+one full-screen top-10 leaderboard per campaign flight, **10 seconds per screen**.
+Rankings show usernames, amber GitHub avatars when available, and scores; names
+without a matching profile use initials instead. Avatars are cosmetic, not proof
+of identity. Left/right arrows or Left/Right Shift browse backward/forward,
+wrapping across all 23 flights and restarting the screen timer. Any other key
+(or a mouse click) returns to the main menu without activating an option.
+Settings, pilot entry, and gameplay are never interrupted; unfocused windows
+pause the idle timer. Offline, loading, empty, and unavailable boards are labeled.
+
+At campaign pilot selection, enter a 3-24-character ASCII name (letters/digits,
+`_` or `-`, starting with a letter/digit; administrative names are reserved).
+Use **USE NAME WITHOUT GITHUB LOOKUP**, or optionally look up the avatar and
+start normally. Anyone may use any eligible name; GitHub lookup is not sign-in.
+Guest play sends no scores. The prompt explains that online names/scores are public.
+
+Only a completed, non-practice campaign run collecting every star qualifies.
+Endless is never submitted. A run must use the reviewed layout and 120 Hz
+simulation, with a 30-minute cap. The payload uses the current run's rounded score
+and exact ticks, never merged local records. The relevant top 10 is refreshed
+before submission: an empty slot qualifies, otherwise the score must strictly
+beat tenth place. If that lookup fails, the game reports the failure and attempts
+submission for server validation anyway. This filter is not anti-cheat protection.
+
+Identified online non-practice **Uncharted shift** runs use fixed seed **0**,
+including manual and crash retries. Guests, offline runs, and practice keep the
+original random-maze behavior. Results distinguish fixed ranked mazes from local
+records spanning different mazes.
+
+Results show online status and **TOP 10 / THIS TRACK**. Temporary submission
+failures retry up to three times with backoff, then offer manual retry when
+allowed. Every retry preserves the exact JSON body and UUIDv4 idempotency key.
+Pending requests are session-only, with at most eight retained; quitting does not
+save an upload queue. API rejection never prevents local play or record saving.
+
+Environment selection does not require changing source:
+
+```sh
+godot --path . -- --scores-environment=staging
+godot --path . -- --scores-environment=offline
+```
+
+Browser equivalents are `?scores=staging` and `?scores=offline` on the game URL.
+Production is the default. The API URL cannot be replaced through a query string.
+Older published exports must be rebuilt to include this integration.
+
+The backend's `tools/review-campaign.mjs` generates its enabled TypeScript
+definitions, `0002_campaign_manifests.sql`, and this game's
+`scripts/score_boards.gd` together. The generated GDScript is excluded from its own
+source fingerprint. Do not hand-edit these copies or rewrite applied migrations.
+Run `godot --headless --path . --script res://tests/scores.gd` for offline protocol,
+top-10 filtering, retry, and ranked-seed integration checks.
+
 The original amber CRT style and bloom are restored. **True desktop HDR** is
 reserved for thruster jets/exhaust and physical collision sparks/explosion rings.
 The ship hull, HUD, scenery, stars, reward effects and title art retain their

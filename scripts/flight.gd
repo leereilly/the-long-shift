@@ -20,6 +20,8 @@ var velocity := Vector2.ZERO
 var angle := 0.0
 var fuel := 100.0
 var elapsed := 0.0
+var ticks := 0
+var fixed_tick_run := true
 var distance := 0.0
 var furthest_x := 0.0
 var _near_furthest_x := 0.0
@@ -66,6 +68,8 @@ func reset(data: Dictionary, is_practice := false, is_endless := false, seed_val
 	angle = float(level.get("angle", 0.0))
 	fuel = 100.0
 	elapsed = 0.0
+	ticks = 0
+	fixed_tick_run = true
 	distance = 0.0
 	furthest_x = position.x
 	_near_furthest_x = position.x
@@ -102,6 +106,8 @@ func step(dt: float, left: bool, right: bool) -> void:
 	events.clear()
 	if state != State.FLYING:
 		return
+	ticks += 1
+	fixed_tick_run = fixed_tick_run and absf(dt - 1.0 / 120.0) < 0.0000001
 	previous_position = position
 	FlightHazards.step(hazards, dt, position)
 	elapsed += dt

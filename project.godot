@@ -32,6 +32,12 @@ window/hdr/request_hdr_output.web=false
 common/physics_ticks_per_second=120
 common/max_physics_steps_per_frame=16
 
+[scores]
+
+environment="production"
+staging_url="https://shift-happens-scores-staging.githubstatus.workers.dev"
+production_url="https://shift-happens-scores.githubstatus.workers.dev"
+
 [rendering]
 
 rendering_device/driver.windows="d3d12"

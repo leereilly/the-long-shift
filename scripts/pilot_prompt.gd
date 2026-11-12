@@ -77,7 +77,10 @@ func _ready() -> void:
 	continue_button.disabled = true
 	_button(buttons, "PLAY AS GUEST", _guest)
 	_button(buttons, "BACK", _cancel)
-	form.add_child(_label("ENTER confirms / TAB moves focus / Your handle stays in this session.", 14))
+	_button(form, "USE NAME WITHOUT GITHUB LOOKUP", _use_name)
+	form.add_child(_label(CampaignScoreProtocol.NOTICE, 16))
+	form.add_child(_label("3-24 ASCII letters/digits/_/- for online scores. Guest stays offline.\nEligible runs submit automatically if they can enter the top 10.\nIf lookup fails, the score is sent for server validation anyway.", 14))
+	form.add_child(_label("ENTER confirms / TAB moves focus / Online names and scores are public.", 14))
 	_update_fan(username.text)
 	username.grab_focus()
 	username.select_all()
@@ -166,6 +169,17 @@ func _finish() -> void:
 		return
 	stage = "complete"
 	finished.emit()
+
+func _use_name() -> void:
+	var value := username.text.strip_edges().trim_prefix("@")
+	if not CampaignScoreProtocol.valid_username(value):
+		status.text = "Online names need 3-24 ASCII letters/digits/_/-, starting with a letter/digit. Reserved names are unavailable."
+		return
+	pilot.guest()
+	pilot.login = value
+	pilot.display_name = value
+	stage = "verified"
+	_finish()
 
 func _cancel() -> void:
 	if stage == "complete":
