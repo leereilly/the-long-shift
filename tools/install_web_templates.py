@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install only the matching official Godot Web templates, using ZIP range reads."""
+"""Install selected official Godot templates, using ZIP range reads (Web by default)."""
 
 import argparse
 import io
@@ -75,6 +75,10 @@ class RemoteZip(io.RawIOBase):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", default="4.7.2")
+    parser.add_argument(
+        "--platform", nargs="+", choices=["web", "windows", "linux", "macos"],
+        default=["web"],
+    )
     args = parser.parse_args()
     version = args.version
     if not all(part.isdigit() for part in version.split(".")):
@@ -86,9 +90,15 @@ def main():
     else:
         base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "godot/export_templates"
     destination = base / f"{version}.stable"
-    names = ["web_nothreads_release.zip", "web_nothreads_debug.zip"]
+    platforms = {
+        "web": ["web_nothreads_release.zip", "web_nothreads_debug.zip"],
+        "windows": ["windows_release_x86_64.exe", "windows_debug_x86_64.exe"],
+        "linux": ["linux_release.x86_64", "linux_debug.x86_64"],
+        "macos": ["macos.zip"],
+    }
+    names = list(dict.fromkeys(name for platform in args.platform for name in platforms[platform]))
     if all((destination / name).is_file() for name in names):
-        print(f"Web templates already installed: {destination}")
+        print(f"Selected templates already installed: {destination}")
         return
     url = (
         "https://github.com/godotengine/godot-builds/releases/download/"
@@ -97,6 +107,8 @@ def main():
     with RemoteZip(url) as remote, zipfile.ZipFile(remote) as archive:
         destination.mkdir(parents=True, exist_ok=True)
         for name in names:
+            if (destination / name).is_file():
+                continue
             print(f"Installing official {version} / {name}", flush=True)
             # Reading the ZIP entry validates its CRC before replacing an installed template.
             data = archive.read(f"templates/{name}")
@@ -104,14 +116,20 @@ def main():
                 temporary = Path(output.name)
                 output.write(data)
             try:
-                with zipfile.ZipFile(temporary) as inner:
-                    bad = inner.testzip()
-                    if bad is not None:
-                        raise OSError(f"Corrupt template member: {bad}")
+                if name.endswith(".zip"):
+                    with zipfile.ZipFile(temporary) as inner:
+                        bad = inner.testzip()
+                        if bad is not None:
+                            raise OSError(f"Corrupt template member: {bad}")
+                else:
+                    signature = b"MZ" if name.endswith(".exe") else b"\x7fELF"
+                    if not data.startswith(signature):
+                        raise OSError(f"Invalid native template: {name}")
+                    temporary.chmod(0o755)
                 shutil.move(str(temporary), str(destination / name))
             finally:
                 temporary.unlink(missing_ok=True)
-    print(f"Installed Web templates in {destination}")
+    print(f"Installed selected templates in {destination}")
 
 
 if __name__ == "__main__":

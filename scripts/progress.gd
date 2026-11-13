@@ -50,10 +50,20 @@ func load_save() -> void:
 		if not data.settings.has(key):
 			data.settings[key] = defaults[key]
 	var removed_legacy_ghost := false
+	var migrated_scores := false
 	for record: Dictionary in data.records.values():
 		removed_legacy_ghost = record.erase("ghost") or removed_legacy_ghost
-	if removed_legacy_ghost:
+		migrated_scores = _migrate_score(record) or migrated_scores
+	if removed_legacy_ghost or migrated_scores:
 		save()
+
+func _migrate_score(record: Dictionary) -> bool:
+	if record.get("score_ruleset") == FlightWorld.CAMPAIGN_RULESET:
+		return false
+	record["legacy_score"] = record.score
+	record.score = 0
+	record["score_ruleset"] = FlightWorld.CAMPAIGN_RULESET
+	return true
 
 func _valid_save(value: Dictionary) -> bool:
 	if value.get("version") != 1 or not value.get("records") is Dictionary or not value.get("settings") is Dictionary:
@@ -143,6 +153,8 @@ func finish(index: int, world: FlightWorld) -> Dictionary:
 		return {"new_best": false, "previous_time": 0.0}
 	var key := str(index)
 	var previous: Dictionary = data.records.get(key, {})
+	if not previous.is_empty():
+		_migrate_score(previous)
 	var mastery := achievements(index)
 	var earned := world.goals()
 	for goal: String in earned:
@@ -158,13 +170,17 @@ func finish(index: int, world: FlightWorld) -> Dictionary:
 		medal = previous.medal
 	data.records[key] = {
 		"time": world.elapsed if new_best else previous_time,
-		"score": maxi(roundi(world.points), int(previous.get("score", 0))),
+		"score": maxi(FlightWorld.campaign_score(world.ticks) if world.collected_count() == world.level.stars.size() and world.fixed_tick_run else 0,
+			int(previous.get("score", 0))),
+		"score_ruleset": FlightWorld.CAMPAIGN_RULESET,
 		"thrusts": mini(world.thrust_activations, int(previous.get("thrusts", 2147483647))),
 		"stars": maxi(world.collected_count(), int(previous.get("stars", 0))),
 		"medal": medal,
 		"efficient": world.efficient_medal() or previous.get("efficient", false),
 		"mastery": mastery
 	}
+	if previous.has("legacy_score"):
+		data.records[key]["legacy_score"] = previous.legacy_score
 	if new_all_stars_best or previous.has("all_stars_time"):
 		data.records[key]["all_stars_time"] = world.elapsed if new_all_stars_best else all_stars_time
 		data.records[key]["all_stars_ghost"] = world.trajectory.duplicate(true) if new_all_stars_best else previous.get("all_stars_ghost", [])

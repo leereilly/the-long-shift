@@ -10,6 +10,7 @@ var TEXT := Color("#ffe1a3")
 var MUTED := Color("#c6945d")
 var ORANGE := Color("#ff8c24")
 const WORDMARK := preload("res://assets/title/wordmark.svg")
+const BUILD_VERSION := preload("res://scripts/build_version.gd")
 
 var root: Control
 var buttons: Array[Button] = []
@@ -293,6 +294,11 @@ func title(progress: FlightProgress) -> void:
 	box.add_child(stats)
 	box.add_child(_label("L / R SHIFT   rotate left / right\nBOTH   thrust   /   RELEASE   coast", 15, MUTED))
 	_footer("LEFT SHIFT   select     /     RIGHT SHIFT   confirm")
+	var version_margin := _margin(root, 64, 0, 64, 10)
+	var version := _label("VERSION " + BUILD_VERSION.revision(), 12, MUTED)
+	version.name = "BuildVersion"
+	version.size_flags_vertical = Control.SIZE_SHRINK_END
+	version_margin.add_child(version)
 	_focus_first()
 
 func exit_view() -> void:
@@ -662,7 +668,8 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 40)
 	column.add_child(row)
-	for item: Array in [["FLIGHT TIME", "%.2fs" % world.elapsed], ["SCORE", "%06d" % roundi(world.points)],
+	for item: Array in [["FLIGHT TIME", "%.3fs" % (float(world.ticks) / 120.0) if not is_endless else "%.2fs" % world.elapsed],
+		["SCORE" if is_endless else "TIME SCORE", "%06d" % roundi(world.points)],
 		["STARS", str(world.collected_count())]]:
 		var group := _vbox(row, 4)
 		group.add_child(_label(item[0], 14, MUTED))
@@ -683,6 +690,7 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 	column.add_child(_label("%d%% FUEL   /   %d THRUSTS   /   %d NEAR MISSES" % [
 		roundi(world.fuel), world.thrust_activations, world.near_misses], 17, MUTED))
 	if not is_endless:
+		column.add_child(_label("SPEED FIRST / 216001 MINUS FLIGHT TICKS / NO BONUS POINTS", 14, MUTED))
 		var targets := world.goal_summary().split("  /  ")
 		column.add_child(_label("%s / %s / %s\n%s / %s" % [targets[0], targets[1], targets[2], targets[3], targets[4]], 15, MUTED))
 		column.add_child(_label(FlightProgress.mastery_text(record.get("mastery", {})), 14, MUTED))
@@ -734,6 +742,7 @@ func scores_view(index: int) -> void:
 	var board := CampaignScoreProtocol.board_at(index)
 	column.add_child(_label("TOP 10 / " + str(board.get("display_name", "CAMPAIGN")), 30, AMBER))
 	column.add_child(_label(CampaignScoreProtocol.NOTICE, 18, MUTED))
+	column.add_child(_label("TIME-ONLY RANKING / FASTER FINISHES SCORE HIGHER", 16, AMBER))
 	var environment := scores.environment if scores != null else "offline"
 	column.add_child(_label("ENVIRONMENT / " + environment.to_upper(), 16, MUTED))
 	if scores == null or not scores.enabled():
@@ -749,8 +758,9 @@ func scores_view(index: int) -> void:
 		if entries.is_empty():
 			column.add_child(_label("No scores yet. An empty place qualifies.", 20))
 		for entry: Dictionary in entries:
-			column.add_child(_label("%02d   %-24s   %06d" % [
-				int(entry.position), str(entry.username), int(entry.score)], 22))
+			column.add_child(_label("%02d   %-24s   %06d   /   %.3fs" % [
+				int(entry.position), str(entry.username), int(entry.score),
+				float(FlightWorld.CAMPAIGN_MAX_TICKS + 1 - int(entry.score)) / 120.0], 22))
 	_button(column, "REFRESH TOP 10", "refresh_scores")
 	_button(column, "BACK TO RESULTS", "score_back")
 	_footer()
@@ -780,7 +790,7 @@ func attract_scores_view(index: int) -> void:
 	var pilot_heading := _label("PILOT", 18, AMBER)
 	pilot_heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(pilot_heading)
-	var score_heading := _label("SCORE", 18, AMBER)
+	var score_heading := _label("TIME SCORE", 18, AMBER)
 	score_heading.custom_minimum_size.x = 180
 	score_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	header.add_child(score_heading)

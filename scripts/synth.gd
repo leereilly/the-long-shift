@@ -106,7 +106,8 @@ func _bus(bus_name: String, send: String) -> void:
 	if AudioServer.get_bus_index(bus_name) >= 0:
 		push_error("Arcade audio bus is already in use: " + bus_name)
 		return
-	AudioServer.add_bus()
+	# Growing the tree avoids Web sample playback's broken add_bus(-1) ordering.
+	AudioServer.bus_count += 1
 	var index := AudioServer.bus_count - 1
 	AudioServer.set_bus_name(index, bus_name)
 	AudioServer.set_bus_send(index, send)

@@ -11,9 +11,21 @@ Gameplay graphics, particles, and arcade sounds are generated at runtime; the
 title artwork and endless-mode soundtrack are bundled with the game.
 No account, network, or backend is required to play.
 
+The start screen shows **VERSION &lt;short Git SHA&gt;** in the bottom-left
+corner. Editor runs read the current checkout; desktop and web exports embed
+the revision automatically at build time, with no Git or network needed to play.
+
+## Marketing
+
+The [marketing kit](marketing/README.md) includes transparent static and looping
+thruster logos, itch.io covers and banner, a seamless animated starfield, five
+real gameplay screenshots with 4K-width masters, a 1200x630 social card, and
+recommended itch.io theme colors and fonts. Reusable generators and asset
+validation commands are documented alongside the image gallery.
+
 ## Online campaign scores
 
-Rebuilt clients load the top 10 for all 23 campaign tracks at startup. The
+Rebuilt clients load the time-only top 10 for all 23 campaign tracks at startup. The
 production API is `https://shift-happens-scores.githubstatus.workers.dev`;
 staging uses `https://shift-happens-scores-staging.githubstatus.workers.dev`.
 These addresses are configured in `project.godot`. Configured does not mean
@@ -38,9 +50,17 @@ Use **USE NAME WITHOUT GITHUB LOOKUP**, or optionally look up the avatar and
 start normally. Anyone may use any eligible name; GitHub lookup is not sign-in.
 Guest play sends no scores. The prompt explains that online names/scores are public.
 
+Campaign uses the new **`campaign-time-v2`** ruleset: **score = 216,001 minus
+completion ticks**. At 120 Hz, finishing one second sooner earns 120 more points.
+All maps use the same formula; stars, close calls, fuel, thrust count, salvage,
+and delivery never add campaign points. Required stars and cargo still gate
+completion, and fuel/efficiency/mastery awards remain separate achievements.
+Equal-tick runs tie on score; online ties retain the existing first-achieved,
+then username ordering, not a fuel bonus.
+
 Only a completed, non-practice campaign run collecting every star qualifies.
 Endless is never submitted. A run must use the reviewed layout and 120 Hz
-simulation, with a 30-minute cap. The payload uses the current run's rounded score
+simulation, with a 30-minute cap. The payload derives its score from the current run's ticks
 and exact ticks, never merged local records. The relevant top 10 is refreshed
 before submission: an empty slot qualifies, otherwise the score must strictly
 beat tenth place. If that lookup fails, the game reports the failure and attempts
@@ -69,9 +89,13 @@ Production is the default. The API URL cannot be replaced through a query string
 Older published exports must be rebuilt to include this integration.
 
 The backend's `tools/review-campaign.mjs` generates its enabled TypeScript
-definitions, `0002_campaign_manifests.sql`, and this game's
+definitions, the new additive `0003_campaign_time_v2.sql`, and this game's
 `scripts/score_boards.gd` together. The generated GDScript is excluded from its own
 source fingerprint. Do not hand-edit these copies or rewrite applied migrations.
+The migration closes v1 submissions while preserving legacy rows and opens empty
+v2 boards. Deploy the reviewed backend and apply this migration before publishing
+the rebuilt client; this source change does not deploy either service. Old mixed
+scores are not converted into time scores or included in the new rankings.
 Run `godot --headless --path . --script res://tests/scores.gd` for offline protocol,
 top-10 filtering, retry, and ranked-seed integration checks.
 
@@ -302,7 +326,7 @@ A new encounter type arrives every third flight, then returns in later flights:
 | 3 | Drifting asteroids | Move along marked drift lanes |
 | 6 | Tumbling debris | Rotating wreckage drifts across a bounded lane |
 | 9 | Patrol drones | Repeat a predictable rectangular patrol |
-| 12 | Salvage rival | Races for a separate, optional 400-point salvage pickup |
+| 12 | Salvage rival | Races for optional salvage, without changing the campaign time score |
 | 15 | Interceptor | Shows a locked attack line for 1.2 seconds, then charges without homing |
 | 18 | Mixed traffic | Combines all five established encounter types |
 
@@ -455,6 +479,61 @@ HTTP(S), not `file://`. The WebGL 2 Compatibility export is single-threaded:
 It works from a GitHub Pages project subdirectory. Audio starts only after an
 interaction. The loading shell reports unsupported features and launch errors.
 
+With Python Playwright and Google Chrome installed, check that real audio samples
+reach the browser output after input (export first):
+
+```sh
+python3 -m unittest discover -s tests -p test_web_audio.py
+```
+
+The sound engine grows the bus count instead of calling `add_bus()` to avoid a
+Godot Web sample playback bug that otherwise misorders the bus tree and silently
+disconnects output.
+
+## itch.io download and browser builds
+
+Prepare all four release upload ZIPs without publishing anything:
+
+```sh
+python3 tools/install_web_templates.py --platform web windows linux macos
+python3 -m unittest discover -s tests -p test_itch_package.py
+python3 tools/package_itch.py
+```
+
+The packager uses a temporary copy of the game and adds native presets there;
+the normal Web export configuration and reviewed gameplay source stay untouched.
+The temporary project enables ETC2/ASTC texture imports for Apple Silicon export.
+`GODOT_BIN` or `--godot /path/to/godot` selects the engine executable.
+All outputs are in ignored **`build/itch/`**, with export logs in `build/itch-logs/`:
+
+| Upload file | itch.io setting |
+| --- | --- |
+| `shift-happens-windows-x86_64.zip` | Downloadable / Windows |
+| `shift-happens-macos-universal.zip` | Downloadable / macOS (Intel and Apple Silicon) |
+| `shift-happens-linux-x86_64.zip` | Downloadable / Linux |
+| `shift-happens-web.zip` | HTML / This file will be played in the browser |
+
+Set the project kind to **HTML** to offer the browser game and native downloads
+on the same page. The Web ZIP has `index.html` at its root, uses single-threaded
+WebGL 2, and needs no SharedArrayBuffer option or special isolation headers.
+Use a 960x600 embed with a fullscreen button; a desktop keyboard is required.
+`ITCH-UPLOAD.txt` includes setup/testing instructions and `SHA256SUMS.txt`
+checksums all four ZIPs. Every ZIP includes player installation instructions.
+
+Windows is not publisher-signed. macOS is ad-hoc signed, not Developer ID signed
+or notarized, so downloaded builds may trigger OS trust warnings. Windows/Linux
+builds still need testing on those operating systems before public release.
+Online v2 scores require the matching deployed backend/migration and an allowlist
+entry for the actual itch.io game iframe's HTTPS origin (not necessarily the
+project-page origin). The current itch.io embed uses
+**`https://html-classic.itch.zone`**. Preserve other approved origins when adding
+it to the backend allowlist. A `403` with `ORIGIN_NOT_ALLOWED` explains missing
+boards and the in-game `Network request failed (result 4)` submission message:
+the browser hides the rejected response behind a CORS failure. Check the Console
+and Network panels for the game iframe, not only the outer itch.io page.
+Offline guest play needs neither. Preparing these files
+does not upload to itch.io, deploy the backend, or apply remote migrations.
+
 ## Campaign and records
 
 1. **Learning to Shift** — thrust, turning, coasting, and counter-thrust landings.
@@ -557,7 +636,18 @@ hazard introductions, and expanded-course challenges. Repository commit
 instructions in [AGENTS.md](AGENTS.md) require a README update with every commit
 to note its changes and keep this guide current.
 
-### Scoring
+### Campaign scoring
+
+A successful campaign finish scores **`max(0, 216001 - completion_ticks)`**,
+using the fixed 120 Hz simulation. A one-tick run scores 216,000; a run finishing
+at the 30-minute limit scores 1. Finishes beyond that limit score zero and cannot
+submit online. No campaign points accumulate before completion. Every faster
+eligible run beats every slower run, regardless of optional pickups, fuel, or
+number of burns. Required stars, delivery and precision-landing rules are unchanged.
+Results show the time score and tick-derived flight time to three decimal places;
+the per-track top 10 also shows the corresponding completion time.
+
+### Endless scoring
 
 The streak starts at **1x** and caps at **5x**. Collecting a star adds 0.25x
 after awarding its points. Coasting above 100 m/s adds 0.025x per second;
@@ -569,18 +659,15 @@ flying with less than 23 units of obstacle clearance above 155 m/s adds
 | Ordinary star | `200 × current streak` |
 | Endless bonus-pocket star | `600 × current streak` |
 | Near miss | `75 × current streak`, at most once every 1.6 seconds |
-| Cargo delivered | 800, without a multiplier |
-| Campaign rival salvage | 400, without a multiplier |
-| Successful campaign finish | `max(0, 2 × par_seconds − flight_seconds) × 35`, plus `remaining_fuel_percent × 15`, plus `300 / max(1, thrust_activations)` |
 | New furthest-right progress in Endless | `forward_units × 0.1 × current streak` |
 
 Each star and salvage pickup pays once per attempt. Endless near misses also
 require advancing more than 160 units beyond the previous awarded near miss;
 backtracking cannot farm them. A thrust activation is one continuous burn,
-not each simulation tick. Finish bonuses are not multiplied by the streak.
+not each simulation tick.
 Scores accumulate with fractional precision. The live HUD shows whole points;
-saved scores are rounded to the nearest integer. Campaign scores are saved, but omitted from its HUD and results in
-favor of the five mastery targets; Endless displays score and streak live.
+saved Endless scores are rounded to the nearest integer. Campaign omits score
+and streak from its live HUD; Endless displays both live.
 Only completed, non-practice campaign runs update campaign records.
 Endless saves its forward-scoring best when a non-practice run ends in a crash.
 
@@ -603,7 +690,11 @@ equal times, and faster runs missing stars cannot replace the ghost.
 Existing all-stars replays are retained. The obsolete fastest-only replay is
 removed from older saves. Legacy independent best time and star count cannot
 prove an all-stars replay, so saves without one start recording with the next
-successful all-stars run. Other records remain independent and are retained.
+successful all-stars run. Legacy mixed campaign points are preserved as
+`legacy_score`; the new `score_ruleset` is `campaign-time-v2`, and its best score
+starts at zero until a new eligible all-stars run establishes an exact-tick score.
+Migration is saved once and never guesses ticks from legacy floating-point times.
+Other records remain independent and are retained.
 
 Records are independent: a slower high-scoring run never erases a faster ghost.
 Native saves live in Godot's `user://` application

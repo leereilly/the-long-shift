@@ -1,0 +1,263 @@
+{
+  "direction": "Existing amber CRT vector identity; original wordmark, real gameplay.",
+  "provenance": {
+    "logo": "Project-authored assets/title/wordmark.svg; scanline cuts converted to alpha.",
+    "screenshots": "Unretouched Godot Compatibility renderer, SDR, 120 Hz two-key simulation.",
+    "composites": "Original layouts using the project wordmark and captured gameplay.",
+    "background": "Seeded procedural starfield matching main.gd's ink, starlight and grid.",
+    "text": "Pillow bundled Aileron font; SIL Open Font License 1.1.",
+    "external_images": "None. No generated gameplay or third-party image assets."
+  },
+  "animation": {
+    "seconds": 6,
+    "fps": 20,
+    "frames": 120,
+    "tile_size": [
+      720,
+      720
+    ],
+    "seed": 438901,
+    "loop": "infinite"
+  },
+  "files": [
+    {
+      "path": "backgrounds/starfield-3840x2160.png",
+      "bytes": 134700,
+      "sha256": "26275b8511d54316dcdd41c5887c5315c13bf3e6ba6dcfdd34c7620cce8ca8f6",
+      "width": 3840,
+      "height": 2160,
+      "mode": "RGB",
+      "frames": 1
+    },
+    {
+      "path": "backgrounds/starfield-loop-720.gif",
+      "bytes": 497741,
+      "sha256": "03352db6121e595de959ea2478a888bb99b0bba58b6a2648a658a121d961e056",
+      "width": 720,
+      "height": 720,
+      "mode": "P",
+      "frames": 120
+    },
+    {
+      "path": "backgrounds/starfield-loop-720.webp",
+      "bytes": 691578,
+      "sha256": "7e0d024d8e511199b44c2c22f48e13f98c3df7b6ec3efb5bbb3a0030375bb8ce",
+      "width": 720,
+      "height": 720,
+      "mode": "RGBA",
+      "frames": 120
+    },
+    {
+      "path": "backgrounds/starfield-tile-720.png",
+      "bytes": 23454,
+      "sha256": "fbe4c1feafa947bd7e82e9949cb3366de4da49c8e1ae7a7d28d3706b1184d0c0",
+      "width": 720,
+      "height": 720,
+      "mode": "RGB",
+      "frames": 1
+    },
+    {
+      "path": "backgrounds/tiling-preview-3x3.png",
+      "bytes": 103605,
+      "sha256": "29a168eccc2249ae9bae20d39c71d5eb374f7e87ee2d146eeea8f8a89301944e",
+      "width": 2160,
+      "height": 2160,
+      "mode": "RGB",
+      "frames": 1
+    },
+    {
+      "path": "itch/banner-960x400.png",
+      "bytes": 34016,
+      "sha256": "19487a59cb0860bba08f308c252e6a7b9f84a9a9d0a85cb9dabe25063b7516e7",
+      "width": 960,
+      "height": 400,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "itch/cover-1260x1000.png",
+      "bytes": 312778,
+      "sha256": "21c2e06c540aa884ed918b7f90f6b65ce325751b98537c24a6225a907ed0cead",
+      "width": 1260,
+      "height": 1000,
+      "mode": "RGB",
+      "frames": 1
+    },
+    {
+      "path": "itch/cover-315x250.png",
+      "bytes": 38342,
+      "sha256": "084a3a07128f5f938bc00af7ac7c639be7d265d07f3c4798cddefd7871308979",
+      "width": 315,
+      "height": 250,
+      "mode": "RGB",
+      "frames": 1
+    },
+    {
+      "path": "itch/cover-630x500.png",
+      "bytes": 103613,
+      "sha256": "cff0bef2b3e08d42923f3e01a73df5ba4a3a44a3b59bbc1a463798542f10cb38",
+      "width": 630,
+      "height": 500,
+      "mode": "RGB",
+      "frames": 1
+    },
+    {
+      "path": "logo-1920.png",
+      "bytes": 63766,
+      "sha256": "8bb4d94214de24c4910ab8fc2c3b4967ee9060523d20abd8ad00f990b40dbf57",
+      "width": 1920,
+      "height": 718,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "logo-3840.png",
+      "bytes": 151011,
+      "sha256": "f4e8e5e03495dcf1de6b68c5afb71eee887c89b689369cb44c9ffb0df5b853f4",
+      "width": 3840,
+      "height": 1436,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "logo-thrusters-3840.png",
+      "bytes": 151853,
+      "sha256": "7c051e690cdca2970d59538d20458a14d6b8bdff6678818a193deda335b829c7",
+      "width": 3840,
+      "height": 1436,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "logo-thrusters-loop-1920.webp",
+      "bytes": 158626,
+      "sha256": "0fdc633780580e813fd9fbe67e17b106af1706f83ba9fb2f8d9421df761badee",
+      "width": 1920,
+      "height": 718,
+      "mode": "RGBA",
+      "frames": 60
+    },
+    {
+      "path": "logo-thrusters-loop-960.gif",
+      "bytes": 507237,
+      "sha256": "32b818ddbb21e1a0b4bc97d95e2e56a8e532f07b8a48e836a7ea885b582be7dd",
+      "width": 960,
+      "height": 359,
+      "mode": "P",
+      "frames": 60
+    },
+    {
+      "path": "logo-thrusters-preview.png",
+      "bytes": 63713,
+      "sha256": "aace8434ba3944e34fb954a4545648da726be79bb96ebfd334f49ce83d067736",
+      "width": 1920,
+      "height": 718,
+      "mode": "RGB",
+      "frames": 1
+    },
+    {
+      "path": "logo.svg",
+      "bytes": 1116,
+      "sha256": "bdcafbeacd3f137a97a102c752c9e1b913a1f3406ace9ca05e0daec1fc1b39f6"
+    },
+    {
+      "path": "screenshots/4k/01-thread-the-needle.png",
+      "bytes": 1209814,
+      "sha256": "635767fbc2ce90952bb4fcd53ad45fd9f353b391cf47334e084771f5f54e9465",
+      "width": 3840,
+      "height": 2400,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "screenshots/4k/02-orbital-etiquette.png",
+      "bytes": 5654652,
+      "sha256": "8f340fa6fd245d68f81c4041177bbaeb33e11aea23e6f64186fa23dc4fd2a8ba",
+      "width": 3840,
+      "height": 2400,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "screenshots/4k/03-wide-load.png",
+      "bytes": 6251389,
+      "sha256": "eb819f67d09058c3fc24ff4b412d93f90eb8fbf1f0275534f16fe192a123690e",
+      "width": 3840,
+      "height": 2400,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "screenshots/4k/04-rush-hour.png",
+      "bytes": 1134355,
+      "sha256": "03bf85da991a8f5be14810e9ee2eed6c4332687db840633f40942a157147f7a1",
+      "width": 3840,
+      "height": 2400,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "screenshots/4k/05-shift-happens.png",
+      "bytes": 6280903,
+      "sha256": "ce58b7755974accb0e80962ae7eefb033cc549d515af915c3cb76e1735a5f4a2",
+      "width": 3840,
+      "height": 2400,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "screenshots/itch/01-thread-the-needle.png",
+      "bytes": 466389,
+      "sha256": "c278d36dac77aa92d935dcedac8789713afbef0ca1e3d706b690a8acd75ee368",
+      "width": 1920,
+      "height": 1200,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "screenshots/itch/02-orbital-etiquette.png",
+      "bytes": 1284474,
+      "sha256": "9880b2c298b80851939a5ca7500ae27b781a3e1b6f8099d8e95fe2a0bdd2922f",
+      "width": 1920,
+      "height": 1200,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "screenshots/itch/03-wide-load.png",
+      "bytes": 1414851,
+      "sha256": "2b4e07786cd205d44228dca17f6ef325a1d99a549d4686241512114eb274df05",
+      "width": 1920,
+      "height": 1200,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "screenshots/itch/04-rush-hour.png",
+      "bytes": 443532,
+      "sha256": "d1b1da30afebe55460cf39d97659a97240ac5335cf2ea090660802a424aae13b",
+      "width": 1920,
+      "height": 1200,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "screenshots/itch/05-shift-happens.png",
+      "bytes": 1456130,
+      "sha256": "a2b12c1795bc133e8f151ccab47ec8edad2d86722edf2ed01db27fb33f4967d1",
+      "width": 1920,
+      "height": 1200,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "social-card-1200x630.png",
+      "bytes": 228719,
+      "sha256": "e87da320a4f8160126892bcf1b0212f91f49b96806b1195a79b638b4031b1b27",
+      "width": 1200,
+      "height": 630,
+      "mode": "RGB",
+      "frames": 1
+    }
+  ]
+}

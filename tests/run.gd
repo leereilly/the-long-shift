@@ -352,6 +352,7 @@ func _test_saves() -> void:
 	var w := FlightWorld.new()
 	w.reset(Campaign.all()[0])
 	w.elapsed = 12.0
+	w.ticks = 1440
 	w.points = 2345
 	w.thrust_activations = 4
 	w.stars_taken = [true, true, true]
@@ -361,17 +362,18 @@ func _test_saves() -> void:
 	var loaded := FlightProgress.new()
 	loaded.save_path = temporary_save
 	loaded.load_save()
-	check(int(loaded.data.unlocked) == 2 and int(loaded.data.records["0"].score) == 2345, "save survives a fresh instance")
+	check(int(loaded.data.unlocked) == 2 and int(loaded.data.records["0"].score) == 214561, "save survives a fresh instance")
 	check(loaded.data.records["0"].all_stars_ghost.size() == 1, "compact all-stars ghost persists")
 	w.elapsed = 20
+	w.ticks = 2400
 	w.points = 3000
 	w.thrust_activations = 7
 	w.stars_taken = [false, false, false]
 	w.trajectory = []
 	var result := loaded.finish(0, w)
 	check(not result.new_best and float(loaded.data.records["0"].time) == 12.0, "slower run preserves fastest time and ghost")
-	check(int(loaded.data.records["0"].score) == 3000 and int(loaded.data.records["0"].thrusts) == 4
-		and int(loaded.data.records["0"].stars) == 3, "score, fewest ignitions, and stars retain independent personal bests")
+	check(int(loaded.data.records["0"].score) == 214561 and int(loaded.data.records["0"].thrusts) == 4
+		and int(loaded.data.records["0"].stars) == 3, "slower or star-skipping runs cannot replace a time-only score; other achievements persist")
 	check(loaded.data.records["0"].medal == "GOLD" and loaded.data.records["0"].all_stars_ghost.size() == 1,
 		"later runs cannot downgrade medals or erase fastest ghost")
 	var malformed := loaded.data.duplicate(true)
@@ -1056,7 +1058,10 @@ func _test_endless() -> void:
 	var bonus_room := _room()
 	bonus_room.stars = [bonus_room.start]
 	bonus_room.star_values = [600.0]
-	a.reset(bonus_room)
+	a.reset(bonus_room, false, true, 42)
+	a.level.stars = [a.position]
+	a.level.star_values = [600.0]
+	a.stars_taken = [false]
 	a.step(DT, false, false)
 	var award := a.points
 	for i in range(240):
@@ -1238,8 +1243,8 @@ func _test_campaign_hazards() -> void:
 	w.position = w.hazards[0].bonus_position
 	w.step(DT, false, false)
 	var bonus_points := w.points
-	check(bonus_points >= 400 and w.hazards[0].bonus_owner == "player" and w.collected_count() == 0,
-		"winning salvage awards a separate bonus without changing campaign mastery stars")
+	check(bonus_points == 0 and w.hazards[0].bonus_owner == "player" and w.collected_count() == 0,
+		"winning salvage preserves the encounter without adding campaign points or mastery stars")
 	w.step(DT, false, false)
 	check(w.points == bonus_points, "salvage bonuses cannot be collected repeatedly")
 	w.reset(room)
@@ -1664,6 +1669,16 @@ func _test_interface_and_focus() -> void:
 		"CRT output fills the display even when moved accidentally in the editor")
 	check(display.effects_enabled and game.ui.crt.mouse_filter == Control.MOUSE_FILTER_IGNORE,
 		"CRT finish is enabled and the output does not consume GUI events")
+	var version := game.ui.root.find_child("BuildVersion", true, false) as Label
+	check(version != null and version.text.begins_with("VERSION ")
+		and version.text.trim_prefix("VERSION ").is_valid_hex_number(false),
+		"the start screen shows the build's Git SHA")
+	if version != null:
+		check(version.get_global_rect().position.x == 64.0
+			and version.get_global_rect().position.y > 850.0
+			and version.get_global_rect().end.y <= 890.0
+			and version.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+			"the version stays inset at bottom left without intercepting menu input")
 	game.progress.data.campaign_intro_seen = true
 	game._on_action("play", 0)
 	game._finish_startup()
@@ -1692,6 +1707,8 @@ func _test_interface_and_focus() -> void:
 	check(game.ui.root.find_child("PilotBadge", true, false) == null,
 		"the menu keeps its original header instead of showing the gameplay identity")
 	game.ui.game_hud(game.levels[18], 18, false, false)
+	check(game.ui.root.find_child("BuildVersion", true, false) == null,
+		"the start-screen version does not leak into gameplay")
 	await process_frame
 	await process_frame
 	var badge := game.ui.root.find_child("PilotBadge", true, false) as Control

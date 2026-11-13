@@ -12,6 +12,11 @@ const DRAG := 0.035
 const FUEL_BURN := 5.5
 const TETHER_LENGTH := 66.0
 const LANDING_SPEED := 95.0
+const CAMPAIGN_RULESET := "campaign-time-v2"
+const CAMPAIGN_MAX_TICKS := 216000
+
+static func campaign_score(completion_ticks: int) -> int:
+	return CAMPAIGN_MAX_TICKS + 1 - completion_ticks if completion_ticks >= 1 and completion_ticks <= CAMPAIGN_MAX_TICKS else 0
 
 var level: Dictionary
 var position := Vector2.ZERO
@@ -163,19 +168,21 @@ func step(dt: float, left: bool, right: bool) -> void:
 			_near_cooldown = 1.6
 			_near_furthest_x = furthest_x
 			near_misses += 1
-			points += 75.0 * streak
+			if endless:
+				points += 75.0 * streak
 			events.append({"type": "near", "position": position})
 	for i in range(level.stars.size()):
 		var pickup := star_position(i)
 		if not stars_taken[i] and position.distance_to(pickup) < 27.0:
 			stars_taken[i] = true
 			var value := float(level.get("star_values", [])[i]) if level.has("star_values") else 200.0
-			var award := value * streak
+			var award := value * streak if endless else 0.0
 			points += award
 			streak = minf(5.0, streak + 0.25)
 			events.append({"type": "star", "position": pickup, "points": award})
 	for event: Dictionary in FlightHazards.resolve_salvage(hazards, position):
-		points += float(event.get("points", 0.0))
+		if endless:
+			points += float(event.get("points", 0.0))
 		events.append(event)
 	_update_cargo(dt)
 	if state != State.FLYING:
@@ -187,8 +194,7 @@ func step(dt: float, left: bool, right: bool) -> void:
 		if exit_distance < float(level.get("exit_radius", 43.0)) and slow_enough and cargo_delivered and collected_count() >= 3:
 			state = State.COMPLETE
 			thrusting = false
-			points += maxf(0.0, float(level.par) * 2.0 - elapsed) * 35.0
-			points += fuel * 15.0 + 300.0 / maxi(1, thrust_activations)
+			points = float(campaign_score(ticks))
 			events.append({"type": "complete", "position": position})
 	if fuel <= 0.0 and not practice and not endless:
 		exhausted_time += dt
@@ -239,7 +245,8 @@ func _update_cargo(dt: float) -> void:
 	if cargo_position.distance_to(level.delivery) < 58.0 and cargo_velocity.length() < LANDING_SPEED:
 		cargo_delivered = true
 		cargo_attached = false
-		points += 800.0
+		if endless:
+			points += 800.0
 		events.append({"type": "delivery", "position": cargo_position})
 
 func _update_checkpoint() -> void:

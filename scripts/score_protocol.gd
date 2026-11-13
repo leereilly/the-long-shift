@@ -21,7 +21,7 @@ static func board_at(index: int) -> Dictionary:
 
 static func begin_run(world: FlightWorld, index: int, username: String) -> Dictionary:
 	var board := board_at(index)
-	if board.is_empty() or not valid_username(username) or world.practice or world.endless:
+	if board.is_empty() or board.ruleset_id != FlightWorld.CAMPAIGN_RULESET or not valid_username(username) or world.practice or world.endless:
 		return {}
 	if world.level.get("procedural", false) and world.course_seed != int(board.seed):
 		return {}
@@ -38,7 +38,9 @@ static func submission(context: Dictionary, world: FlightWorld) -> Dictionary:
 		return {}
 	if not world.fixed_tick_run or not is_finite(world.points) or world.points < 0:
 		return {}
-	var score := roundi(world.points)
+	if board.ruleset_id != FlightWorld.CAMPAIGN_RULESET:
+		return {}
+	var score := FlightWorld.campaign_score(world.ticks)
 	if score > int(board.max_score):
 		return {}
 	if board.seed != null and world.course_seed != int(board.seed):

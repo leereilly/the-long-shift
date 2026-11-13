@@ -30,7 +30,7 @@ class StubScores extends CampaignScores:
 		if read_fails:
 			return {"code": 503, "body": {"error": {"code": "READ_BUDGET_EXHAUSTED"}}}
 		return {"code": 200, "body": {"api_version": 1,
-			"level": path.get_slice("/", 3).get_slice("?", 0), "ruleset": "campaign-v1",
+			"level": path.get_slice("/", 3).get_slice("?", 0), "ruleset": FlightWorld.CAMPAIGN_RULESET,
 			"verification": "unverified", "identity": "username_only",
 			"notice": CampaignScoreProtocol.NOTICE, "entries": entries}}
 
@@ -64,6 +64,8 @@ func check(condition: bool, message: String) -> void:
 		push_error("FAIL: " + message)
 
 func _run() -> void:
+	_test_time_scoring()
+	_test_score_migration()
 	var board: Dictionary = CampaignScoreBoards.BOARDS[0]
 	var world := FlightWorld.new()
 	world.reset(Campaign.all()[0])
@@ -75,8 +77,8 @@ func _run() -> void:
 	world.elapsed = 60.0
 	world.points = 8420.5
 	var body := CampaignScoreProtocol.submission(context, world)
-	check(body.score == 8421 and body.run.ticks == 7200 and body.seed == null,
-		"single-run points use Godot roundi, exact simulation ticks, and static null seed")
+	check(body.score == 208801 and body.run.ticks == 7200 and body.seed == null,
+		"single-run score uses exact simulation ticks rather than supplied points, with static null seed")
 	check(body.level == board.track_id and body.layout_hash == board.layout_hash
 		and body.client_build == board.client_builds[0] and body.run.stars_collected == 3,
 		"payload agrees with the reviewed campaign board")
@@ -128,6 +130,82 @@ func _run() -> void:
 	print("Score tests: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
+func _time_finish(ticks: int, fuel: float, burns: int) -> FlightWorld:
+	var level := Campaign.endless_level()
+	level.bounds = Rect2(0, 0, 20000, 20000)
+	level.start = Vector2(5000, 5000)
+	level.exit = Vector2(6000, 5000)
+	level.stars = [Vector2(5100, 5000), Vector2(5200, 5000), Vector2(5300, 5000)]
+	var world := FlightWorld.new()
+	world.reset(level)
+	world.stars_taken.fill(true)
+	world.position = level.exit
+	world.ticks = ticks - 1
+	world.elapsed = float(ticks - 1) / 120.0
+	world.fuel = fuel
+	world.thrust_activations = burns
+	world.points = 999999
+	world.streak = 5.0
+	world.step(1.0 / 120.0, false, false)
+	return world
+
+func _test_time_scoring() -> void:
+	var fast := _time_finish(2400, 1.0, 99)
+	var slow := _time_finish(2401, 100.0, 1)
+	var same := _time_finish(2400, 100.0, 1)
+	check(fast.state == FlightWorld.State.COMPLETE and fast.points == 213601,
+		"campaign finish replaces accumulated bonuses with 216001 minus exact completion ticks")
+	check(fast.points == same.points and fast.points == slow.points + 1,
+		"one tick faster always wins, regardless of fuel, burns or accumulated bonuses")
+	check(_time_finish(1, 100, 1).points == 216000
+		and _time_finish(216000, 100, 1).points == 1
+		and _time_finish(216001, 100, 1).points == 0,
+		"campaign scores cover the ranked tick boundaries and give overlong runs zero")
+	var world := FlightWorld.new()
+	var level := Campaign.endless_level()
+	level.bounds = Rect2(0, 0, 20000, 20000)
+	level.start = Vector2(5000, 5000)
+	level.stars = [level.start]
+	world.reset(level)
+	world.step(1.0 / 120.0, false, false)
+	check(world.collected_count() == 1 and world.points == 0,
+		"campaign pickups remain collectible but cannot add ranked points")
+	world.reset(level, false, true)
+	world.level.stars = [world.position]
+	world.level.star_values = [200.0]
+	world.stars_taken = [false]
+	world.step(1.0 / 120.0, false, false)
+	check(world.points == 200 and world.streak == 1.25,
+		"endless retains star points and its streak")
+
+func _test_score_migration() -> void:
+	var store := FlightProgress.new()
+	store.save_path = "user://score-migration-%d.json" % Time.get_ticks_usec()
+	store.data.records["0"] = {"time": 12.0, "score": 439975, "thrusts": 4,
+		"stars": 3, "medal": "GOLD", "efficient": true,
+		"all_stars_time": 12.0, "all_stars_ghost": [[0.05, 220.0, 500.0, 0.0]]}
+	store.data.unlocked = 2
+	store.data.endless_forward_best = 777
+	store.save()
+	var loaded := FlightProgress.new()
+	loaded.save_path = store.save_path
+	loaded.load_save()
+	var record: Dictionary = loaded.data.records["0"]
+	check(record.score == 0 and record.get("legacy_score") == 439975
+		and record.get("score_ruleset") == "campaign-time-v2",
+		"legacy campaign points are archived, not compared or inferred from old elapsed times")
+	check(record.time == 12.0 and record.all_stars_ghost.size() == 1
+		and loaded.data.unlocked == 2 and loaded.data.endless_forward_best == 777,
+		"scoring migration preserves times, ghosts, unlocks and endless bests")
+	var world := _time_finish(2400, 60, 4)
+	loaded.finish(0, world)
+	loaded.finish(0, _time_finish(3600, 100, 1))
+	loaded.load_save()
+	record = loaded.data.records["0"]
+	check(record.score == 213601 and record.get("legacy_score") == 439975,
+		"new campaign bests persist independently of larger legacy scores and slower runs")
+	DirAccess.remove_absolute(store.save_path)
+
 func _completed_world() -> FlightWorld:
 	var world := FlightWorld.new()
 	world.reset(Campaign.all()[0])
@@ -157,16 +235,19 @@ func _test_client(ten: Array) -> void:
 	var context := CampaignScoreProtocol.begin_run(initial, 0, "Pilot_7")
 	client.entries = ten
 	world.points = 991
+	world.ticks = 215010
 	var id := client.submit_run(context, world)
 	await _wait_idle(client, id)
 	check(client.messages[id].contains("did not beat tenth") and client.requests[-1].method == HTTPClient.METHOD_GET,
 		"a freshly checked table suppresses a tied or lower tenth-place score")
 	client.entries = []
 	world.points = 5000
+	world.ticks = 211001
 	client.post_codes = [503, 200]
 	id = client.submit_run(context, world)
 	# Mutating the next flight cannot change an in-flight score or receipt.
 	world.points = 0
+	world.ticks = 1
 	await create_timer(1.2).timeout
 	await _wait_idle(client, id)
 	var posts: Array[Dictionary] = []
@@ -181,6 +262,7 @@ func _test_client(ten: Array) -> void:
 		"asynchronous submission uses the captured run, not mutable world or saved records")
 	client.read_fails = true
 	world.points = 6000
+	world.ticks = 210001
 	id = client.submit_run(context, world)
 	await _wait_idle(client, id)
 	check(client.messages[id].contains("accepted") and client.table_errors.has(0)
@@ -188,6 +270,7 @@ func _test_client(ten: Array) -> void:
 		"lookup failure is surfaced, discards stale suppression data, and still submits")
 	client.post_codes = [422]
 	world.points = 7000
+	world.ticks = 209001
 	id = client.submit_run(context, world)
 	await _wait_idle(client, id)
 	check(client.messages[id].contains("rejected") and not client.pending.has(id),

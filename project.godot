@@ -27,6 +27,10 @@ window/stretch/mode="canvas_items"
 display_server/driver.linuxbsd="wayland"
 window/hdr/request_hdr_output.web=false
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/build_version/plugin.cfg")
+
 [physics]
 
 common/physics_ticks_per_second=120

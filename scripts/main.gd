@@ -1166,7 +1166,7 @@ func _draw_campaign_hazards(color: Color) -> void:
 				draw_arc(p, radius * 0.45, -PI * 0.5, PI * 0.5, 12, color, 2, true)
 				if actor.bonus_owner.is_empty():
 					_draw_collectible(actor.bonus_position, 11, 0.0, REWARD)
-					_text(actor.bonus_position + Vector2(-35, -24), "SALVAGE +400", 11, REWARD)
+					_text(actor.bonus_position + Vector2(-35, -24), "SALVAGE +400" if world.endless else "SALVAGE", 11, REWARD)
 			"interceptor":
 				var direction: Vector2 = (actor.target - p).normalized()
 				if direction == Vector2.ZERO:

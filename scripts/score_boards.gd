@@ -5,531 +5,531 @@ extends RefCounted
 const BOARDS: Array = [
 	{
 		"track_id": "campaign-01",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "A little push",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:065dcf61e7b6e9676151db000d8fa7197be88486dec5891052d279210105cd9b",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 428425,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:714f24fb1c5119f57239a38ad1648f0e63a21f854c58bf323e41cb1adcc9bff1"
+		"manifest_digest": "sha256:9fb22343bd544b67c0b1a84d0add584f21980acd3f09ea46ffa3688f559f0855"
 	},
 	{
 		"track_id": "campaign-02",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "The long way round",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:6bda397c51b262a24086fe4eac22eefd62c02abd5cc3840d2ba76470861475a6",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 428775,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:8715daaa21e705542dd7b8e4970a16a2799693c79bce8757bc54d42b071efffc"
+		"manifest_digest": "sha256:a44f028a61dd20f6a00448acadb8d7119182b3106a5f0ab598c26d82a7ee8219"
 	},
 	{
 		"track_id": "campaign-03",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Room to brake",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:90c02e11422619195c5d13986f4a7603942b01be43e378f5d868c686471024c1",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 428425,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:a943d08523a4c271c787f9324285b6265fbb186cbc2a68b174ae22a8e227e1db"
+		"manifest_digest": "sha256:cd8efdf0968d6d7b31224415fb987bb1aa5246e7d3695e9e8208192ff68924c4"
 	},
 	{
 		"track_id": "campaign-04",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Actually, some brakes",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:eead7e76cb4e09713e0c1298099d4551c6257c12616d195d60a2be27828ca622",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 428425,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:ccc67d1f904379e1e753268d8a8df66a160d698ce0ab828484ec216dafa4f85a"
+		"manifest_digest": "sha256:cc11e19499d48c1a9436376017843acaac347120825aa4da8e5f9631f868f73e"
 	},
 	{
 		"track_id": "campaign-05",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Thread the needle",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:b03cd5afcc46b01d05ccf65d37100d9cd5940d56074d616b18cd212ef50a791f",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 430175,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:8de35d8abbea610457f561310fd38f7b5146c0b1e90db4f70a4e9a541bf70d15"
+		"manifest_digest": "sha256:b6865af9a114cc40b1b6e65b39d132724552cf6b73e1ba87241419f7af8763b7"
 	},
 	{
 		"track_id": "campaign-06",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Dogleg days",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:ee2b0df542040080bb4ce3b369edb1f4c735a887140e925beeb7fed2a15f3a39",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 432275,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:fcf6df8a657a283cbafde9f7ca6c76608fa5c940a6dbd5f527f7c2f7e936172d"
+		"manifest_digest": "sha256:cd30d3b53da2ae2fdead4c23e9a6ffc9a90c3592ae3043b88614862ff871ee63"
 	},
 	{
 		"track_id": "campaign-07",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Mind the gap",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:24364c62918ac51853bce23d125add839cafdb999e8684b248a5682f0d1903c2",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 431225,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:9ec6383f11a1b3f682b3f1900772b4c830e72aaaf6e15e5dab713c2c03f7a72a"
+		"manifest_digest": "sha256:4f9e6db12b2e15b36b1e43951944407214ae6d90dbbf962e7c09c16d51c8be15"
 	},
 	{
 		"track_id": "campaign-08",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Turnstile",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:596bb50418e963536ca189ded6aafe03551b4bd1e9b84fe6c7a197151b67a383",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 431575,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:2423b3652802f8a4adf5b5c717c35e104da62e765767b0d8a8d14c17afbe72cb"
+		"manifest_digest": "sha256:5ed4a058081d23801e305c21d047630dd65577929402540ee0900dc7a7e5a249"
 	},
 	{
 		"track_id": "campaign-09",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Attractive nuisance",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:0ffcefe103633274649cfb3773c9a9da7a59d9a9d9dbd21dc423e18213c612af",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 430525,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:b9df435076ec56d42b1d6b46997ea9a819167457c40c4c8d040b45562bc51a4c"
+		"manifest_digest": "sha256:e6fc39fb521e2f4185b9ad7d6a83f9d007d7385569e67e939546b7583dc4e224"
 	},
 	{
 		"track_id": "campaign-10",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Orbital etiquette",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:90cb12f64f8fabca3e4523bfd962fbddce614bcf20cb154094ef0b6618f9620b",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 432275,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:027348d9f6e92b22ca3efb9a429cc0e97fa98debb7e2bcfbbbfa636362c09e30"
+		"manifest_digest": "sha256:99abf82e030cd178d5b6b56120e609c998d8b3848e3a06667603da292032c60a"
 	},
 	{
 		"track_id": "campaign-11",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Between two worlds",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:57f67b96d1710706970c50fe848518d22496387e14ab2b32a89573308ac3b94d",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 431225,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:247e5cabf640951d5c0e7e9f7af2b8a6b72dfb37f386cb9ddb58a4693d696253"
+		"manifest_digest": "sha256:7cfc7981ba016ac2b9e663fb82d38357010b4a6306182f6649e4c582d3897527"
 	},
 	{
 		"track_id": "campaign-12",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Slingshot express",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:c710793651c163d7c94b7238636a225130e53b465c3f23357b7f31cc19f8aa11",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 433025,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:bea344288e9a4af720bf5b29f704300a96204d4e464b5d6995e9fe900490bec4"
+		"manifest_digest": "sha256:010776eec11ae21a058afe37bc6609103aa935b10eb6e285aeb6dacadfb24294"
 	},
 	{
 		"track_id": "campaign-13",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Precious cargo",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:f904ae5b18eb373a859d0ec0d8be11c5b53d621e37b5f5772273eaa0d15fc675",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 431725,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:879a06a1fcd91b9c82f72c3641633951cb53ddb98ae9c26a1219f804d55f6421"
+		"manifest_digest": "sha256:09f109bb31bd35555b7616d9cb3bb523db5c577c63c090526176c59d66ca7b49"
 	},
 	{
 		"track_id": "campaign-14",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Wide load",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:449b174f3ee0d7839791898ff88bc011ae02ff680bc45cd058dc26817c2aab5e",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 432425,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:c2b308d99e8ac97f6babfe99af2d9f3a4cdb8025f635fc920d956ce2462785a7"
+		"manifest_digest": "sha256:d065e829832a4a1b3bd5a63f0db93eeaa7f56bdcd55faf8896ffc9c246e8b628"
 	},
 	{
 		"track_id": "campaign-15",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Handle with flair",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:4622d7b9be0bd8ef90f67fae36e66c88abd736b4f71b3727fdf731ae6f8ff2cc",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 433475,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:6eede8a259a7f1eefac6f2c90e98f70733578e247886b080fe0a93be261d73c8"
+		"manifest_digest": "sha256:bad53b6d7691e4c3f4cc0ce3f10181358275750bc6843d9ab7fca9f94d41a5f1"
 	},
 	{
 		"track_id": "campaign-16",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Fragile, not timid",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:3e682f6a687bf35e4a1448c0660bd92d8a7038a61ed0dc43fdec44ab3a553f39",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 432775,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:fcddd523d6b958a6d01c34f2b7affb12132ce4f21f2584bb96ea73301fd2a9ac"
+		"manifest_digest": "sha256:39070ae555063141af376913d2aa85ff975b35da571dd88386b9a77aff10468c"
 	},
 	{
 		"track_id": "campaign-17",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Rush hour",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:10dba5ae19e3dba8d2bde40bc52e56680b4c7cd5ede7a9c7dd5d4106ff9e1186",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 431625,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:d77f2fa7ecc167b0be390868bd1eb676e876c79618988b6cc1de3a45f64a5096"
+		"manifest_digest": "sha256:83959e49a18d4cfe80d2efd137f5b5fe8ebef83b9086a556b93162a4b08752c2"
 	},
 	{
 		"track_id": "campaign-18",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Heavy traffic",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:9052b13f3895a6338422582852d4a2bef7c6db4c77bd6276ce58bfec10b30bd7",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 431625,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:c2d96e0c09f312e5dcf8d8e6820eecd78a1c9ac867a5a275eaadf131c1e9fd93"
+		"manifest_digest": "sha256:f4765c02c1b5e9259c31c837a1f976bb0886dbe3ddd10cd136c93d6a2648b1f3"
 	},
 	{
 		"track_id": "campaign-19",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Signed, sealed, shifted",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:1676a8d480ab2d0465662ab4ee2aefc04499e3a950026f02154fe49bcb282dc1",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 433125,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:8f140ba9d53e14acd039fde9744e63980302aac68bf967e3137965303e916f21"
+		"manifest_digest": "sha256:54e03cc41dc181f2f9f7a2684ebec69c4630cacba611b2fc3613d49a0281c545"
 	},
 	{
 		"track_id": "campaign-20",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Shift happens",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:80afa2e1837073c31069631c3b0ebf3c2baf0c333c8273e675ff95208ee80539",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 434875,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:3acb833522d457b02d07759c98f71ed4cbf2e62f586f0dcc830ae80f18de69c6"
+		"manifest_digest": "sha256:23f1ff8a756e75d2f8012a499a85b27be444d9dcc5e9c1a6d6b2a3f9cccb2d5c"
 	},
 	{
 		"track_id": "campaign-21",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Down is the long way up",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:7a571643c976565524159d3a7c999c91739894af032668ff0936f8f4bf50e752",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 437175,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:34082093043703136235023bd628319dc780750f4be6e9e7884a95cdaf6472e1"
+		"manifest_digest": "sha256:e368b76b829c5d89b5ce49923e2edd3e87a4b2604ea2cb503ab638a6250f7bcf"
 	},
 	{
 		"track_id": "campaign-22",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Coil me maybe",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:429712ae2c870396142d0086ee22527cff2627b5c43f7ba8d67d1d042f305fa1",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 439975,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": null,
 		"generator_revision": null,
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:92817da5df1da8763aeb821e124b8a52febef27a0b47b8480fb403f712a72391"
+		"manifest_digest": "sha256:f6268040a3ea4bdb4879a41a38087c709a06aa8e205bfd5101e31cfa53ea016a"
 	},
 	{
 		"track_id": "campaign-23",
-		"ruleset_id": "campaign-v1",
+		"ruleset_id": "campaign-time-v2",
 		"display_name": "Uncharted shift",
 		"mode": "campaign",
 		"required_stars": 3,
-		"layout_revision": "sha256:270b268bf08063cec95daf7acbc19fca46626332af9d2a05bca9d23f5d21f8e4",
+		"layout_revision": "sha256:c935c303ed1bc7bc16121b92b25de9b9a26bf5a2db11a106fb1a087afe9d43f0",
 		"layout_hash": "sha256:a5aa38c37fe52303a3ec5b1add1353e4f0279b8e61b29d80028a8d1ca71e539b",
-		"scoring_revision": "sha256:2e0396869338b55d1d5d4f6e3061919ca7621ab0d0ffb74429dfca5c20c37528",
+		"scoring_revision": "sha256:e9d8ff847fe949d07a0854b99f2343c4d4d4d2040442ec397e174f589e4acc5c",
 		"client_builds": [
-			"source-638f75213a9e9e7047ba282557d89cc8f08d633c"
+			"source-14e16d0d7f5d9bf22e0b7da43d7d718eef205667"
 		],
 		"tick_rate": 120,
 		"rounding": "godot_nonnegative_roundi",
-		"max_score": 442075,
+		"max_score": 216000,
 		"max_ticks": 216000,
 		"seed": 0,
 		"generator_revision": "sha256:b2f631064f88a575c3ceab8f7b35db9f03a2c1295847ca0bf25618ef32cca918",
 		"opens_at_ms": 0,
 		"closes_at_ms": null,
 		"submission_enabled": true,
-		"manifest_digest": "sha256:e733f813b5a16089c9555fce05f8067ac6d36108dfb0bcfe394a3916b027bf3f"
+		"manifest_digest": "sha256:91a1e562d96e3c815c0bc644ec9fc95005f442e2e6a218ff6504b5cb8d937be1"
 	}
 ]

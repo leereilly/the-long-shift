@@ -1,0 +1,82 @@
+[
+	{
+		"cargo_attached": false,
+		"file": "01-thread-the-needle.png",
+		"flight": 5,
+		"position": [
+			1094.69873046875,
+			776.533203125
+		],
+		"renderer": "gl_compatibility",
+		"seconds": 10.1916666666667,
+		"seed": 1982,
+		"speed": 125.696067810059,
+		"stars": 2,
+		"thrusting": true,
+		"title": "Thread the needle"
+	},
+	{
+		"cargo_attached": false,
+		"file": "02-orbital-etiquette.png",
+		"flight": 10,
+		"position": [
+			1778.75964355469,
+			1085.53198242188
+		],
+		"renderer": "gl_compatibility",
+		"seconds": 23.0499999999993,
+		"seed": 1982,
+		"speed": 125.745582580566,
+		"stars": 2,
+		"thrusting": true,
+		"title": "Orbital etiquette"
+	},
+	{
+		"cargo_attached": true,
+		"file": "03-wide-load.png",
+		"flight": 14,
+		"position": [
+			909.312622070312,
+			738.671325683594
+		],
+		"renderer": "gl_compatibility",
+		"seconds": 9.23333333333345,
+		"seed": 1982,
+		"speed": 127.415420532227,
+		"stars": 1,
+		"thrusting": true,
+		"title": "Wide load"
+	},
+	{
+		"cargo_attached": false,
+		"file": "04-rush-hour.png",
+		"flight": 17,
+		"position": [
+			1566.4755859375,
+			1006.46331787109
+		],
+		"renderer": "gl_compatibility",
+		"seconds": 15.8999999999997,
+		"seed": 1982,
+		"speed": 127.155258178711,
+		"stars": 2,
+		"thrusting": true,
+		"title": "Rush hour"
+	},
+	{
+		"cargo_attached": true,
+		"file": "05-shift-happens.png",
+		"flight": 20,
+		"position": [
+			1808.31408691406,
+			949.844299316406
+		],
+		"renderer": "gl_compatibility",
+		"seconds": 23.291666666666,
+		"seed": 1982,
+		"speed": 126.786293029785,
+		"stars": 2,
+		"thrusting": true,
+		"title": "Shift happens"
+	}
+]

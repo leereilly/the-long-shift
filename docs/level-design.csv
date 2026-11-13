@@ -22,3 +22,4 @@ level_number,level_name,difficulty_estimate,walls_included,static_rocks_included
 21,Down is the long way up,Hard,Yes,No,No,No,No,No,No,No,No,No,No,No,No,No,No,285,190,150,
 22,Coil me maybe,Hard,Yes,No,No,No,No,No,No,No,No,No,No,No,No,No,No,355,240,190,
 23,Uncharted shift,Hard,Yes,Yes,No,No,No,No,No,No,No,No,No,No,No,No,Yes,415,280,220,Seed 0 example; maze layout and medal times vary per attempt
+,,,,,,,,,,,,,,,,,Total,"3,360","2,290","1,790",

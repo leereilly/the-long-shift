@@ -513,6 +513,10 @@ func _run() -> void:
 		"capture installed thrusters and the native Godot mission message")
 	startup._process(14.0)
 	await _frames(display, 4)
+	var version := game.ui.root.find_child("BuildVersion", true, false) as Label
+	check(version != null and version.is_visible_in_tree()
+		and _has_color(display.source.get_texture(), version.get_global_rect(), game.ui.MUTED, 0.15),
+		"the start-screen Git revision renders in the bottom-left corner")
 	check(root.get_texture().get_image().save_png("res://build/qa/crt-title.png") == OK,
 		"capture the GL-rendered title")
 	await _test_attract_scores(display, game)
