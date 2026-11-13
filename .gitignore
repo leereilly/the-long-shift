@@ -1,5 +1,11 @@
+# Godot import cache and generated exports/packages.
 .godot/
 build/
+dist/
+exports/
+/shift-happens-starter-skills.zip
+
+# Local tooling and temporary files.
 .DS_Store
 *.tmp
 *.log
@@ -7,3 +13,4 @@ build/
 export_credentials.cfg
 .playwright-mcp/
 __pycache__/
+*.py[cod]

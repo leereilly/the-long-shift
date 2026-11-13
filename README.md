@@ -15,6 +15,19 @@ The start screen shows **VERSION &lt;short Git SHA&gt;** in the bottom-left
 corner. Editor runs read the current checkout; desktop and web exports embed
 the revision automatically at build time, with no Git or network needed to play.
 
+## Source repository
+
+Generated builds, release packages, QA captures, and recorded videos belong in
+ignored `build/`, `dist/`, or `exports/` directories. Godot's `.godot/` import
+cache, NES ROMs, and the generated `shift-happens-starter-skills.zip` are also
+ignored. Build the NES ROM with `make -C NES`; regenerate the skills archive with
+`python3 tools/package_studio_skills.py`. Publish downloadable builds as GitHub
+Release assets rather than committing them to the source repository.
+
+The soundtrack in `assets/audio/` and the images in `marketing/` remain tracked
+intentionally. The largest source file is the roughly 12 MB soundtrack; the
+marketing kit is roughly 28 MB in total.
+
 ## Marketing
 
 The [marketing kit](marketing/README.md) includes transparent static and looping

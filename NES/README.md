@@ -7,7 +7,9 @@ browser, BIOS, commercial ROM, or external game assets are required.
 
 ## Play
 
-Open **`shift-happens.nes`** from this folder in an NES emulator:
+First [build the ROM](#build) with `make -C NES` from the repository root.
+Generated ROMs are not committed. Open **`shift-happens.nes`** from this folder
+in an NES emulator:
 
 ```sh
 fceux NES/shift-happens.nes
