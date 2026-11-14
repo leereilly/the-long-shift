@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#120b08">
+  <meta name="description" content="Two keys. One rocket. Zero brakes. An amber CRT momentum arcade game, built in Godot. Play 20 campaign flights and endless survival.">
+  <title>SHIFT HAPPENS — Two keys. One rocket. Zero brakes.</title>
+  <style>
+    :root { color-scheme: dark; font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; background: #120b08; color: #ffe1a3; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+    #canvas { display: block; width: 100%; height: 100%; outline: none; }
+    #loading { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at center, #29180e, #120b08 75%); z-index: 2; }
+    #loading::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, transparent 0 2px, #00000014 2px 4px); }
+    #loading[hidden] { display: none; }
+    .panel { width: min(550px, 88vw); }
+    .eyebrow { color: #ffb32e; font-size: 12px; letter-spacing: .18em; }
+    h1 { font-size: clamp(50px, 10vw, 88px); line-height: .96; margin: 32px 0 20px; letter-spacing: -.06em; text-shadow: 0 0 6px #ffb32e66, 0 0 28px #ff8c2433; }
+    .tagline { font-size: 20px; color: #c6945d; }
+    progress { width: 100%; height: 4px; accent-color: #ffb32e; margin-top: 36px; }
+    #status, .hint { color: #c6945d; font-size: 14px; line-height: 1.6; }
+    kbd { color: #ffb32e; border: 1px solid #69431f; border-radius: 2px; padding: 3px 7px; font: inherit; }
+    a, button { color: #ffb32e; }
+    button { background: #39220e; border: 1px solid #ffb32e; padding: 12px 20px; border-radius: 2px; font: inherit; cursor: pointer; }
+    #error { color: #ff8c24; white-space: pre-wrap; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+  </style>
+  <link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+
+</head>
+<body>
+  <canvas id="canvas" tabindex="0" aria-label="SHIFT HAPPENS game. Hold both Shift keys to skip to the next story cutscene, then release both before skipping again. Campaign starts prompt for a GitHub username and avatar; use Tab and Enter or play as a guest. In flight, Left Shift rotates left, Right Shift rotates right, both Shift keys thrust. In menus, Left Shift selects and Right Shift confirms.">
+    Your browser needs HTML canvas and WebGL 2 to fly this rocket.
+  </canvas>
+  <section id="loading" aria-live="polite">
+    <div class="panel">
+      <p class="eyebrow">SH / FLIGHT SYSTEMS</p>
+      <h1>SHIFT<br>HAPPENS</h1>
+      <p class="tagline">Two keys. One rocket. Zero brakes.</p>
+      <progress id="progress" max="100"></progress>
+      <p id="status">Preparing your remarkably under-equipped rocket…</p>
+      <p class="hint"><kbd>Left Shift</kbd> turns left. <kbd>Right Shift</kbd> turns right.<br>Hold both to thrust. Release both to coast.</p>
+      <p class="hint">Desktop keyboard required. Disable OS Sticky Keys if prompted.<br>Progress stays in this browser. Audio starts with your first interaction.</p>
+      <p id="error" role="alert" hidden></p>
+      <button id="retry" hidden onclick="location.reload()">Retry launch</button>
+    </div>
+  </section>
+  <p class="sr-only">A desktop two-button arcade game. The game canvas contains mouse-accessible menus as well as two-Shift navigation. Losing focus safely pauses play.</p>
+  <script src="index.js"></script>
+  <script>
+    const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":15077556,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+    const engine = new Engine(config);
+    const loading = document.getElementById('loading');
+    const status = document.getElementById('status');
+    const progress = document.getElementById('progress');
+    const canvas = document.getElementById('canvas');
+    function failed(error) {
+      status.textContent = 'Launch interrupted.';
+      const message = document.getElementById('error');
+      message.hidden = false;
+      message.textContent = String(error) + '\nTry a current desktop browser with WebGL 2 enabled.';
+      document.getElementById('retry').hidden = false;
+      loading.hidden = false;
+      console.error(error);
+    }
+    const missing = Engine.getMissingFeatures({ threads: false });
+    if (missing.length) {
+      failed('Missing browser features: ' + missing.join(', '));
+    } else {
+      engine.startGame({
+        canvas,
+        onProgress(current, total) {
+          if (total > 0) {
+            progress.value = current / total * 100;
+            status.textContent = `Loading flight systems / ${Math.round(progress.value)}%`;
+          }
+        }
+      }).then(() => {
+        loading.hidden = true;
+        canvas.focus();
+      }).catch(failed);
+    }
+  </script>
+</body>
+</html>
+
