@@ -97,6 +97,7 @@ func _test_crash_messages(display: CRTDisplay, game: Node) -> void:
 
 func _test_all_stars_ghost(display: CRTDisplay, game: Node) -> void:
 	game.progress.data.records["0"] = {
+		"layout_revision": Campaign.LAYOUT_REVISION,
 		"ghost": [[0.0, 400.0, 450.0, 0.0], [1.0, 500.0, 450.0, 0.0], [2.0, 600.0, 450.0, 0.0]],
 		"all_stars_ghost": [[0.0, 800.0, 450.0, 0.0], [1.0, 900.0, 450.0, 0.0], [2.0, 1000.0, 450.0, 0.0]]
 	}
@@ -164,6 +165,10 @@ func _test_no_minimap(display: CRTDisplay, game: Node) -> void:
 			"markers", "star_values", "safe_route"]:
 			level[key] = []
 		game.world.reset(level, false, endless, 42)
+		for key: String in ["walls", "stars", "circles", "gravity", "movers", "hazards",
+			"markers", "star_values", "safe_route", "sections", "guides"]:
+			game.world.level[key] = []
+		game.world.hazards.clear()
 		game.camera_center = Vector2(720, 450)
 		game.zoom = 1.0
 		game.transition = 0.0
@@ -324,13 +329,13 @@ func _test_progression(display: CRTDisplay, game: Node) -> void:
 		and _has_color(display.source.get_texture(), Rect2(610, 210, 230, 30), game.PHOSPHOR),
 		"the real shortcut renders its open aperture and countdown above the staging lane")
 	check(root.get_texture().get_image().save_png("res://build/qa/progression-shutter-open.png") == OK,
-		"capture the required shutter star with its open lower staging lane")
-	game.world.elapsed = 6.0
+		"capture the optional fast shutter with its all-star lower bypass")
+	game.world.elapsed = float(shutter.open_time) - 0.5
 	game.queue_redraw()
 	await _frames(display, 2)
 	check(_has_color(display.source.get_texture(), Rect2(610, 210, 230, 30), game.ORANGE),
 		"the shutter warning countdown visibly switches to the lethal hazard color before closing")
-	game.world.elapsed = 9.0
+	game.world.elapsed = float(shutter.open_time) + 1.0
 	game.queue_redraw()
 	await _frames(display, 2)
 	check(game.world.clearance(shutter.position, FlightWorld.RADIUS, game.world.elapsed) <= 0
@@ -476,6 +481,39 @@ func _test_attract_scores(display: CRTDisplay, game: Node) -> void:
 		"forwarded Enter dismisses scores without starting the selected campaign")
 	game.scores.tables.erase(0)
 
+func _test_map_overviews(display: CRTDisplay, game: Node) -> void:
+	DirAccess.make_dir_recursive_absolute("res://build/maps")
+	var html := "<!doctype html><meta charset=\"utf-8\"><title>SHIFT HAPPENS / flow map review</title>"
+	html += "<style>body{background:#120b08;color:#ffe1a3;font:16px monospace;margin:2em}figure{margin:2em 0}img{width:100%;max-width:1440px}a{color:#ffb32e}figcaption{max-width:90em}</style>"
+	html += "<h1>SHIFT HAPPENS / FLOW-1 MAP REVIEW</h1><p>Seed 0. Normal game renderer, overview zoom. Play the flights to judge movement and timing.</p>"
+	game.ui.root.hide()
+	for index in range(game.levels.size()):
+		game._launch(index, false, 0)
+		var level: Dictionary = game.world.level
+		game.world.elapsed = 1.0
+		game.camera_center = level.bounds.get_center()
+		game.zoom = minf(1360.0 / level.bounds.size.x, 800.0 / level.bounds.size.y)
+		game.transition = 0.0
+		game.best_ghost.clear()
+		game.queue_redraw()
+		await _frames(display, 3)
+		var name := "%02d-%s.png" % [index + 1, str(level.name).to_lower().replace(" ", "-").replace(",", "")]
+		var image := display.source.get_texture().get_image()
+		check(not image.is_empty() and _has_color(display.source.get_texture(),
+			Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE), game.ORANGE, 0.15),
+			"flight %02d renders its map geometry at overview scale" % (index + 1))
+		check(image.save_png("res://build/maps/" + name) == OK,
+			"save flight %02d overview" % (index + 1))
+		html += "<figure><a href=\"%s\"><img loading=\"lazy\" src=\"%s\" alt=\"%s\"></a><figcaption>%02d / %s<br>%s</figcaption></figure>" % [
+			name, name, str(level.name).xml_escape(), index + 1, str(level.name).xml_escape(),
+			str(level.get("flow_goal", "ROLE-BASED ROOMS / THREE LOOPS / SAME-SEED RETRY")).xml_escape()]
+	var file := FileAccess.open("res://build/maps/index.html", FileAccess.WRITE)
+	check(file != null, "create the map-review gallery")
+	if file != null:
+		file.store_string(html)
+		file.close()
+	game.ui.root.show()
+
 func _run() -> void:
 	ProjectSettings.set_setting("scores/environment", "offline")
 	if DisplayServer.get_name() == "headless":
@@ -501,6 +539,14 @@ func _run() -> void:
 	display.set_process(false)
 	game.set_process(false)
 	game.set_physics_process(false)
+	if "--maps-only" in OS.get_cmdline_user_args():
+		await _test_map_overviews(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Map render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
 	game._on_action("replay_intro", 0)
 	var startup := game.ui.root.get_child(0) as FlightStartup
 	startup.set_process(false)
@@ -732,14 +778,20 @@ func _run() -> void:
 	await _frames(display, 3)
 	var seed_visible := false
 	for item: Node in game.ui.root.find_children("*", "Label", true, false):
-		seed_visible = seed_visible or (item as Label).text.contains("SEED 42 / NEW MAZE")
+		seed_visible = seed_visible or (item as Label).text.contains("SEED 42 / RETRY KEEPS THIS MAZE")
 	check(seed_visible and root.get_texture().get_image().save_png("res://build/qa/procedural-rooms.png") == OK,
 		"procedural rooms render with room exits, flight identity, and reproducible seed")
-	game.ui.results(game.world, {}, false, 22)
+	game.ui.results(game.world, {"new_all_stars_best": true, "previous_time": 20.0}, false, 22)
 	await _frames(display, 3)
-	check(game.ui.buttons.any(func(button: Button) -> bool: return button.text == "NEW MAZE / TRY AGAIN")
+	var result_labels := ""
+	for item: Node in game.ui.root.find_children("*", "Label", true, false):
+		result_labels += (item as Label).text + "\n"
+	check(result_labels.contains("NEW ALL-STARS BEST / THIS SEED") and not result_labels.contains("GHOST RECORDED"),
+		"maze records identify a seed-specific best without promising an unsupported ghost")
+	check(game.ui.buttons.any(func(button: Button) -> bool: return button.text == "RETRY THIS MAZE")
+		and game.ui.buttons.any(func(button: Button) -> bool: return button.text == "NEW MAZE / NEW SEED")
 		and game.ui.buttons.back().get_global_rect().end.y < CRTDisplay.CONTENT_SIZE.y - 55,
-		"procedural results explain rerolling and keep navigation above the footer")
+		"procedural results separate retry from rerolling and keep navigation above the footer")
 	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800)]:
 		root.size = viewport_size
 		await _frames(display, 3)

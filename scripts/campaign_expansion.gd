@@ -4,9 +4,9 @@ extends RefCounted
 # Coordinates are relative to the old map's right edge and the arrival lane.
 # Each entry can be removed independently without changing flight/save IDs.
 const COURSES := {
-	5: {"par": 36.0, "lesson": "DEVELOP / Brake before the staggered bulkheads.",
-		"path": [Vector2(250, 0), Vector2(750, -260), Vector2(1300, 260), Vector2(2000, 260)],
-		"gates": [Vector3(750, -260, 440), Vector3(1500, 260, 440)]},
+	5: {"par": 36.0, "lesson": "PRECISION / Align early. Coast through the opening, then correct.",
+		"path": [Vector2(250, 0), Vector2(750, -160), Vector2(1450, 160), Vector2(2000, 160)],
+		"gates": [Vector3(750, -160, 400), Vector3(1550, 160, 340)]},
 	6: {"par": 42.0, "lesson": "TWIST / Climb first, then turn back across the gantry.",
 		"path": [Vector2(250, 0), Vector2(850, 0), Vector2(1450, -420),
 			Vector2(2100, -420), Vector2(2100, 380), Vector2(1350, 380)],
@@ -21,7 +21,7 @@ const COURSES := {
 		"path": [Vector2(250, 0), Vector2(850, -320), Vector2(1500, -320),
 			Vector2(2000, 300), Vector2(2700, 300), Vector2(3300, 0)],
 		"gates": [Vector3(850, -320, 420), Vector3(2350, 300, 440)],
-		"bars": [Vector3(1250, -620, 340), Vector3(2700, -30, 360)]},
+		"bars": [Vector3(1250, -180, 340), Vector3(2700, 450, 340)]},
 	9: {"par": 40.0, "lesson": "DEVELOP / Take the outer orbit; the inner star asks for counter-thrust.",
 		"path": [Vector2(250, 0), Vector2(800, 200), Vector2(1400, 200), Vector2(2100, 0)],
 		"rocks": [Vector3(1100, -300, 120)], "wells": [Vector3(1100, -300, 1600000)]},
@@ -59,9 +59,9 @@ const COURSES := {
 		"shutter": Vector2(1000, 0)},
 	16: {"par": 68.0, "lesson": "FINALE / Thread, coast, then negotiate the machinery with your cargo.",
 		"path": [Vector2(250, 0), Vector2(850, -320), Vector2(1500, -320),
-			Vector2(2050, 320), Vector2(2750, 320), Vector2(3450, 0)],
+			Vector2(1900, -320), Vector2(2250, 320), Vector2(2750, 320), Vector2(3450, 0)],
 		"gates": [Vector3(850, -320, 580), Vector3(2250, 320, 580)],
-		"bars": [Vector3(1500, -650, 300), Vector3(2800, -40, 340)]},
+		"bars": [Vector3(1500, -120, 300), Vector3(2850, 70, 300)]},
 	17: {"par": 48.0, "lesson": "DEVELOP / Traffic crosses the high-speed line. The outer lane gives you time.",
 		"path": [Vector2(250, 0), Vector2(850, -300), Vector2(1500, -300),
 			Vector2(2100, 300), Vector2(2800, 300)],
@@ -94,6 +94,7 @@ static func apply(level: Dictionary, number: int) -> void:
 	var course: Dictionary = COURSES[number]
 	var height := maxf(level.bounds.size.y, 2400.0 if number == 20 else 2100.0)
 	var origin := Vector2(level.bounds.end.x, clampf(level.exit.y, 750.0, height - 1000.0))
+	level.course_origin = origin
 	var path: Array = []
 	for point: Vector2 in course.path:
 		path.append(origin + point)
@@ -139,17 +140,19 @@ static func apply(level: Dictionary, number: int) -> void:
 		mastery_path.append_array(shortcut)
 		mastery_path.append_array(path.slice(rejoin + 1))
 		level.shortcut_route = shortcut
-		level.stars[2] = shortcut[1]
+		level.stars[2] = shortcut.back()
+		level.fixed_stars = [2]
 		var center: Vector2 = origin + course.shutter
 		level.shutters = [{"position": center, "gap": 340.0 if not level.has("cargo") else 420.0,
-			"width": 32.0, "period": 12.0, "open_time": 7.0,
-			"travel_time": 0.8, "warning": 1.5, "phase": 0.0}]
+			"width": 32.0, "period": 9.0, "open_time": 6.0,
+			"travel_time": 0.6, "warning": 1.5, "phase": 0.0}]
 		var half_gap := float(level.shutters[0].gap) * 0.5
 		level.walls.append(Rect2(center.x - 16, 0, 32, center.y - half_gap))
 		level.walls.append(Rect2(center.x - 16, center.y + half_gap, 32, 90))
 	else:
 		level.stars[2] = path[2]
 	level.star_route.erase(old_star)
+	var collection_prefix: Array = level.star_route.duplicate()
 	level.route.append_array(path)
 	level.star_route.append_array(mastery_path)
 	var finish: Vector2 = path.back()
@@ -160,6 +163,14 @@ static func apply(level: Dictionary, number: int) -> void:
 		level.star_route[-1] = finish
 	level.route.append(level.exit)
 	level.star_route.append(level.exit)
+	if course.has("shortcut"):
+		level.fast_star_route = level.star_route.duplicate()
+		level.bypass_star_route = collection_prefix + path + [level.exit]
+		level.star_route = level.bypass_star_route.duplicate()
+		level.guides.append({"position": origin + course.shortcut[0],
+			"direction": Vector2.RIGHT, "label": "FAST / WATCH SHUTTER", "kind": "turn"})
+		level.guides.append({"position": path[2], "direction": Vector2.RIGHT,
+			"label": "SAFE / ALL STARS THIS WAY", "kind": "recovery"})
 	if course.has("crossing"):
 		level.encounter_crossing = origin + course.crossing
 
@@ -169,3 +180,12 @@ static func add_crossing(level: Dictionary) -> void:
 	var center: Vector2 = level.encounter_crossing
 	level.hazards.append({"kind": "asteroid", "lane": Rect2(center - Vector2(30, 210), Vector2(60, 420)),
 		"radius": 22.0, "speed": 55.0, "phase": 0.0})
+	if level.number == 17:
+		level.hazards.append({"kind": "debris",
+			"lane": Rect2(center + Vector2(450, -100), Vector2(220, 200)),
+			"radius": 18.0, "speed": 38.0, "phase": 40.0})
+	if level.number == 18:
+		level.hazards.append({"kind": "interceptor",
+			"lane": Rect2(center + Vector2(220, 200), Vector2(160, 80)),
+			"arena": Rect2(center + Vector2(-60, -100), Vector2(500, 450)),
+			"radius": 18.0, "speed": 190.0, "phase": 0.0})

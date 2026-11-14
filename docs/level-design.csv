@@ -1,25 +1,24 @@
 level_number,level_name,difficulty_estimate,walls_included,static_rocks_included,sliding_obstacles_included,rotating_bars_included,gravity_wells_included,drifting_asteroids_included,tumbling_debris_included,patrol_drones_included,salvage_rival_included,interceptors_included,timed_shutters_included,cargo_delivery_required,precision_landing_required,orbiting_stars_included,procedural_maze,bronze_time_seconds,silver_time_seconds,gold_time_seconds,notes
-1,A little push,Beginner,No,Yes,No,No,No,No,No,No,No,No,No,No,No,No,No,40,30,25,
-2,The long way round,Easy,Yes,No,No,No,No,No,No,No,No,No,No,No,No,No,No,60,40,30,
-3,Room to brake,Easy,Yes,No,No,No,No,Yes,No,No,No,No,No,No,No,No,No,50,35,25,
-4,"Actually, some brakes",Medium,Yes,Yes,No,No,No,Yes,No,No,No,No,No,No,Yes,No,No,45,30,25,
-5,Thread the needle,Medium,Yes,Yes,No,No,No,Yes,No,No,No,No,No,No,No,No,No,95,65,50,
-6,Dogleg days,Medium,Yes,Yes,No,No,No,Yes,Yes,No,No,No,No,No,No,No,No,150,105,80,
-7,Mind the gap,Hard,Yes,No,Yes,No,No,Yes,Yes,No,No,No,Yes,No,No,No,No,125,85,65,
-8,Turnstile,Hard,Yes,No,No,Yes,No,Yes,Yes,No,No,No,No,No,No,No,No,130,90,70,
-9,Attractive nuisance,Medium,No,Yes,No,No,Yes,Yes,Yes,Yes,No,No,No,No,No,Yes,No,100,70,55,
-10,Orbital etiquette,Hard,Yes,Yes,No,No,Yes,Yes,Yes,Yes,No,No,Yes,No,No,Yes,No,150,100,80,
-11,Between two worlds,Hard,Yes,Yes,No,No,Yes,Yes,Yes,Yes,No,No,No,No,No,Yes,No,125,85,65,
-12,Slingshot express,Hard,Yes,Yes,No,Yes,Yes,Yes,Yes,Yes,Yes,No,Yes,No,No,Yes,No,160,110,85,
-13,Precious cargo,Medium,Yes,Yes,No,No,No,Yes,Yes,Yes,Yes,No,No,Yes,No,No,No,105,70,55,
-14,Wide load,Hard,Yes,Yes,No,No,No,Yes,Yes,Yes,Yes,No,No,Yes,No,No,No,115,80,65,
-15,Handle with flair,Hard,Yes,Yes,No,No,No,Yes,Yes,Yes,Yes,Yes,Yes,Yes,No,No,No,150,100,80,
-16,"Fragile, not timid",Very hard,Yes,No,Yes,Yes,No,Yes,Yes,Yes,Yes,Yes,No,Yes,No,No,No,135,90,70,
-17,Rush hour,Hard,Yes,No,Yes,Yes,No,Yes,Yes,Yes,Yes,Yes,No,No,No,No,No,120,85,65,
-18,Heavy traffic,Very hard,Yes,Yes,No,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,No,No,No,No,120,85,65,
-19,"Signed, sealed, shifted",Very hard,Yes,No,Yes,Yes,No,Yes,Yes,Yes,Yes,Yes,No,Yes,No,No,No,140,95,75,
-20,Shift happens,Expert,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,No,190,130,100,
-21,Down is the long way up,Hard,Yes,No,No,No,No,No,No,No,No,No,No,No,No,No,No,285,190,150,
-22,Coil me maybe,Hard,Yes,No,No,No,No,No,No,No,No,No,No,No,No,No,No,355,240,190,
-23,Uncharted shift,Hard,Yes,Yes,No,No,No,No,No,No,No,No,No,No,No,No,Yes,415,280,220,Seed 0 example; maze layout and medal times vary per attempt
-,,,,,,,,,,,,,,,,,Total,"3,360","2,290","1,790",
+1,A little push,Beginner,No,Yes,No,No,No,No,No,No,No,No,No,No,No,No,No,40,30,25,"ONE BURN, TWO STARS / Coast first; curve toward home.. Provisional medal targets; human playtest calibration pending."
+2,The long way round,Easy,Yes,No,No,No,No,No,No,No,No,No,No,No,No,No,No,65,45,35,PLAN THE BEND / Turn your nose before changing your travel.. Provisional medal targets; human playtest calibration pending.
+3,Room to brake,Easy,Yes,No,No,No,No,Yes,No,No,No,No,No,No,No,No,No,50,35,25,"BRAKE EARLY / Clear the drift lane, then reverse and counter-thrust.. Provisional medal targets; human playtest calibration pending."
+4,"Actually, some brakes",Medium,Yes,Yes,No,No,No,Yes,No,No,No,No,No,No,Yes,No,No,45,30,25,SOFT DOCK / Line up the final star and arrive below 95 m/s.. Provisional medal targets; human playtest calibration pending.
+5,Thread the needle,Medium,Yes,Yes,No,No,No,Yes,No,No,No,No,No,No,No,No,No,95,65,50,"PRECISION / Broad, offset, then tighter. Correct between gates.. Provisional medal targets; human playtest calibration pending."
+6,Dogleg days,Medium,Yes,Yes,No,No,No,Yes,Yes,No,No,No,No,No,No,No,No,150,100,80,THE RETURN / Preview the gantry. Leave space before turning back.. Provisional medal targets; human playtest calibration pending.
+7,Mind the gap,Hard,Yes,No,Yes,No,No,Yes,Yes,No,No,No,Yes,No,No,No,No,135,95,75,YOUR CHOICE / Time the fast shutter or take the always-open lower lane.. Provisional medal targets; human playtest calibration pending.
+8,Turnstile,Hard,Yes,No,No,Yes,No,No,Yes,No,No,No,No,No,No,No,No,130,90,70,"FIND THE RHYTHM / Rotor, recovery, then the paired machinery.. Provisional medal targets; human playtest calibration pending."
+9,Attractive nuisance,Hard,No,Yes,No,No,Yes,No,No,Yes,No,No,No,No,No,Yes,No,100,70,55,BORROW THE CURVE / Learn the pull before meeting the patrol.. Provisional medal targets; human playtest calibration pending.
+10,Orbital etiquette,Hard,Yes,Yes,No,No,Yes,Yes,No,Yes,No,No,Yes,No,No,Yes,No,130,90,70,"INTERCEPT, DON'T CHASE / Meet the orbiting star ahead of its path.. Provisional medal targets; human playtest calibration pending."
+11,Between two worlds,Hard,Yes,Yes,No,No,Yes,Yes,No,Yes,No,No,No,No,No,Yes,No,125,85,65,THE HANDOFF / Recover between opposing gravity wells.. Provisional medal targets; human playtest calibration pending.
+12,Slingshot express,Hard,Yes,Yes,No,Yes,Yes,No,No,Yes,Yes,No,Yes,No,No,Yes,No,155,105,80,SLINGSHOT / Take the inner curve; optional salvage restores 8% fuel.. Provisional medal targets; human playtest calibration pending.
+13,Precious cargo,Hard,Yes,Yes,No,No,No,No,No,No,No,No,No,Yes,No,No,No,105,70,55,LEARN THE TOW / Broad bends first. Settle the crate before delivery.. Provisional medal targets; human playtest calibration pending.
+14,Wide load,Hard,Yes,Yes,No,No,No,Yes,Yes,No,No,No,No,Yes,No,No,No,115,80,60,OUTSIDE LINE / Offset gates need room for the trailing crate.. Provisional medal targets; human playtest calibration pending.
+15,Handle with flair,Hard,Yes,Yes,No,No,No,Yes,No,No,No,Yes,Yes,Yes,No,No,No,130,90,70,"LOCKED CHARGE / Dodge the aim line, then choose your towing route.. Provisional medal targets; human playtest calibration pending."
+16,"Fragile, not timid",Hard,Yes,No,Yes,Yes,No,No,Yes,Yes,No,No,No,Yes,No,No,No,135,95,75,"FULL TETHER / Machinery, a quiet straight, then one final tow.. Provisional medal targets; human playtest calibration pending."
+17,Rush hour,Hard,Yes,No,Yes,Yes,No,Yes,Yes,Yes,No,No,No,No,No,No,No,120,85,65,READ THE CROSSING / Watch both lanes before you commit.. Provisional medal targets; human playtest calibration pending.
+18,Heavy traffic,Hard,Yes,Yes,No,Yes,Yes,Yes,No,Yes,No,Yes,Yes,No,No,Yes,No,140,95,75,"STAGED TRAFFIC / Gravity, a crossing, then a locked charge.. Provisional medal targets; human playtest calibration pending."
+19,"Signed, sealed, shifted",Hard,Yes,No,Yes,Yes,No,No,Yes,No,No,Yes,No,Yes,No,No,No,140,95,75,EXPRESS RETURN / Preview the bay. Brake before the switchback.. Provisional medal targets; human playtest calibration pending.
+20,Shift happens,Expert,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,No,185,125,100,"THE FINAL DELIVERY / Orbit, machinery, recovery, route choice, soft dock.. Provisional medal targets; human playtest calibration pending."
+21,Down is the long way up,Hard,Yes,No,No,No,No,No,No,No,No,No,No,No,No,No,No,250,170,130,DESCEND / COAST CLIMB / EXPLORE THE CHAMBERS. Provisional medal targets; human playtest calibration pending.
+22,Coil me maybe,Hard,Yes,No,No,No,No,No,No,No,No,No,No,No,No,No,No,295,200,155,OUTER SPEED / MIDDLE CHICANE / INNER PRECISION. Provisional medal targets; human playtest calibration pending.
+23,Uncharted shift,Hard,Yes,Yes,No,No,No,No,No,No,No,No,No,No,No,No,Yes,380,255,200,30 rooms; three loops; role-based chicanes; seed-zero example. Provisional medal targets; human playtest calibration pending.

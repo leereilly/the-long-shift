@@ -563,7 +563,7 @@ func game_hud(level: Dictionary, index: int, is_endless: bool, is_practice: bool
 	if level.get("procedural", false):
 		names.add_child(_label("SEED %d / %s" % [
 			int(level.get("course_seed", 0)),
-			"FIXED RANKED MAZE" if level.get("ranked_campaign", false) else "NEW MAZE EACH ATTEMPT"], 12, MUTED))
+			"FIXED RANKED MAZE" if level.get("ranked_campaign", false) else "RETRY KEEPS THIS MAZE"], 12, MUTED))
 	if not is_endless:
 		var times: Dictionary = level.medal_times
 		names.add_child(_label("GOLD %.0fs / SILVER %.0fs / BRONZE %.0fs" % [
@@ -622,6 +622,8 @@ func game_hud(level: Dictionary, index: int, is_endless: bool, is_practice: bool
 	notice_margin.add_child(toast)
 	if is_endless:
 		names.add_child(_label("SEED %d" % int(level.get("course_seed", 0)), 12, MUTED))
+		hud.storm = _label("STORM / APPROACHING", 12, MUTED)
+		names.add_child(hud.storm)
 
 func update_hud(snapshot: Dictionary) -> void:
 	if screen != "game":
@@ -639,6 +641,10 @@ func update_hud(snapshot: Dictionary) -> void:
 	hud.speed.text = "%03d m/s" % int(snapshot.speed)
 	if hud.has("score"):
 		hud.speed.text += "  /  %d m" % int(snapshot.distance)
+	if hud.has("storm"):
+		var gap := float(snapshot.get("storm_distance", 0.0))
+		hud.storm.text = "STORM / %d m BEHIND" % maxi(0, roundi(gap))
+		hud.storm.add_theme_color_override("font_color", ORANGE if gap < 650.0 else MUTED)
 	tutorial.text = snapshot.prompt
 
 func update_keys(left: bool, right: bool) -> void:
@@ -646,14 +652,16 @@ func update_keys(left: bool, right: bool) -> void:
 		thrust_left.add_theme_color_override("font_color", AMBER if left else MUTED)
 		thrust_right.add_theme_color_override("font_color", AMBER if right else MUTED)
 
-func pause_view() -> void:
+func pause_view(level: Dictionary = {}) -> void:
 	clear("pause")
 	_overlay()
 	var column := _center_column(560)
 	column.add_child(_label("TAKE A BREATHER.", 48))
 	column.add_child(_label("Your rocket is exactly where you left it.", 21, MUTED))
 	_button(column, "RESUME FLIGHT", "resume")
-	_button(column, "RETRY FROM START", "retry")
+	_button(column, "RETRY THIS MAZE" if level.get("procedural", false) else "RETRY FROM START", "retry")
+	if level.get("procedural", false) and not level.get("ranked_campaign", false):
+		_button(column, "NEW MAZE / NEW SEED", "new_maze")
 	_button(column, "SETTINGS", "settings")
 	_button(column, "BACK TO FLIGHT DECK", "title")
 	_footer()
@@ -681,7 +689,8 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 	if world.practice:
 		column.add_child(_label("PRACTICE FLIGHT / NO RECORDS SAVED", 18, MUTED))
 	elif not is_endless and record.get("new_all_stars_best", false):
-		column.add_child(_label("NEW ALL-STARS BEST / GHOST RECORDED", 19, AMBER))
+		column.add_child(_label("NEW ALL-STARS BEST / THIS SEED" if world.level.get("procedural", false)
+			else "NEW ALL-STARS BEST / GHOST RECORDED", 19, AMBER))
 	elif record.get("new_best", false):
 		column.add_child(_label("NEW ENDLESS PERSONAL BEST" if is_endless else "NEW PERSONAL BEST", 19, AMBER))
 	if is_endless:
@@ -704,7 +713,7 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 		next.tooltip_text = "Earn bronze in %.0fs or less to unlock the next flight. Practice cannot unlock flights." % float(world.level.medal_times.bronze)
 	if world.level.get("procedural", false):
 		column.add_child(_label("MAZE SEED %d / %s" % [world.course_seed,
-			"FIXED RANKED MAZE" if world.level.get("ranked_campaign", false) else "LOCAL RECORDS SPAN DIFFERENT MAZES"], 14, MUTED))
+			"FIXED RANKED MAZE" if world.level.get("ranked_campaign", false) else "PERSONAL BEST FOR THIS SEED"], 14, MUTED))
 	if not is_endless:
 		column.add_child(_label(CampaignScoreProtocol.NOTICE, 14, MUTED))
 		score_status = _label("Online score status...", 15, AMBER)
@@ -713,7 +722,9 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 		score_retry = _button(column, "RETRY ONLINE SUBMISSION / SAME RECEIPT", "retry_score")
 		score_retry.hide()
 		_button(column, "TOP 10 / THIS TRACK", "scores", index)
-	_button(column, "RETRY SAME COURSE" if is_endless or world.level.get("ranked_campaign", false) else "NEW MAZE / TRY AGAIN" if world.level.get("procedural", false) else "ONE MORE TRY", "retry")
+	_button(column, "RETRY SAME COURSE" if is_endless else "RETRY THIS MAZE" if world.level.get("procedural", false) else "ONE MORE TRY", "retry")
+	if world.level.get("procedural", false) and not world.level.get("ranked_campaign", false):
+		_button(column, "NEW MAZE / NEW SEED", "new_maze")
 	if is_endless:
 		_button(column, "NEW COURSE / NORMAL", "new_course")
 	_button(column, "BACK TO FLIGHT DECK", "title")

@@ -5,13 +5,20 @@ const INTRODUCTIONS := {"asteroid": 3, "debris": 6, "patrol": 9, "rival": 12, "i
 const LABELS := {"asteroid": "DRIFTING ASTEROIDS", "debris": "TUMBLING DEBRIS",
 	"patrol": "PATROL DRONES", "rival": "SALVAGE RIVAL", "interceptor": "INTERCEPTOR"}
 const SPEEDS := {"asteroid": 55.0, "debris": 38.0, "patrol": 65.0, "rival": 45.0, "interceptor": 190.0}
+const ENCOUNTERS := {
+	3: ["asteroid"], 4: ["asteroid"], 5: ["asteroid"], 6: ["asteroid", "debris"],
+	7: ["asteroid", "debris"], 8: ["debris"], 9: ["patrol"], 10: ["asteroid", "patrol"],
+	11: ["asteroid", "patrol"], 12: ["patrol", "rival"], 13: [], 14: ["asteroid", "debris"],
+	15: ["asteroid", "interceptor"], 16: ["debris", "patrol"], 17: ["asteroid", "debris", "patrol"],
+	18: ["asteroid", "patrol", "interceptor"], 19: ["debris", "interceptor"],
+	20: ["asteroid", "debris", "patrol", "rival", "interceptor"]}
 static var _campaign_layouts: Dictionary = {}
 
 static func populate(level: Dictionary, number: int) -> void:
 	if not _campaign_layouts.has(number):
 		var layout: Array[Dictionary] = []
 		for kind: String in INTRODUCTIONS:
-			if number < int(INTRODUCTIONS[kind]):
+			if kind not in ENCOUNTERS.get(number, []):
 				continue
 			# Introductions cross open space; recurring encounters leave authored routes clear.
 			var crossing := number == int(INTRODUCTIONS[kind]) and kind != "rival"
@@ -30,7 +37,7 @@ static func populate(level: Dictionary, number: int) -> void:
 			level.hazard_lesson = "%s / %s" % [LABELS[kind], _lesson(kind)]
 			level.hint = level.hazard_lesson + "\n" + level.hint
 	if number == 18:
-		level.hazard_lesson = "MIXED TRAFFIC / Five hazard types. Pick your openings."
+		level.hazard_lesson = "STAGED TRAFFIC / Gravity, crossing, then a locked charge."
 		level.hint = level.hazard_lesson + "\n" + level.hint
 
 static func _lesson(kind: String) -> String:
@@ -38,7 +45,7 @@ static func _lesson(kind: String) -> String:
 		"asteroid": return "Watch the drift lanes. Coast past moving rocks."
 		"debris": return "Give tumbling wreckage and your tether room."
 		"patrol": return "Drones repeat a fixed patrol. Watch, then commit."
-		"rival": return "Race for +400 salvage. Your stars stay safe."
+		"rival": return "Optional salvage restores 8% fuel. Your stars stay safe."
 		_: return "Dashed aim line: dodge before the locked charge."
 
 static func _find_lane(level: Dictionary, placed: Array[Dictionary], kind: String, crossing: bool) -> Rect2:
@@ -168,7 +175,7 @@ static func _step_interceptor(actor: Dictionary, dt: float, player: Vector2) -> 
 	match actor.state:
 		"idle":
 			if player.distance_to(actor.position) < 420:
-				var lane: Rect2 = actor.lane
+				var lane: Rect2 = actor.get("arena", actor.lane)
 				actor.target = Vector2(clampf(player.x, lane.position.x, lane.end.x),
 					clampf(player.y, lane.position.y, lane.end.y))
 				actor.state = "warning"

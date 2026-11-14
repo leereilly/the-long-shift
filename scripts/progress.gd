@@ -54,8 +54,26 @@ func load_save() -> void:
 	for record: Dictionary in data.records.values():
 		removed_legacy_ghost = record.erase("ghost") or removed_legacy_ghost
 		migrated_scores = _migrate_score(record) or migrated_scores
-	if removed_legacy_ghost or migrated_scores:
+	var archived := false
+	for key: String in data.records.keys():
+		var record: Dictionary = data.records[key]
+		if record.get("layout_revision", "") != Campaign.LAYOUT_REVISION:
+			_archive_record(key, record)
+			data.records.erase(key)
+			archived = true
+	if removed_legacy_ghost or migrated_scores or archived:
 		save()
+
+func _archive_record(key: String, record: Dictionary) -> void:
+	if not data.has("record_archive"):
+		data.record_archive = {}
+	var revision := str(record.get("layout_revision", "original"))
+	data.record_archive[revision + "/" + key] = record.duplicate(true)
+
+func record_for(index: int, seed_value := -1) -> Dictionary:
+	var key := "%d@%d" % [index, seed_value] if seed_value >= 0 else str(index)
+	var record: Dictionary = data.records.get(key, {})
+	return record if record.get("layout_revision", "") == Campaign.LAYOUT_REVISION else {}
 
 func _migrate_score(record: Dictionary) -> bool:
 	if record.get("score_ruleset") == FlightWorld.CAMPAIGN_RULESET:
@@ -79,6 +97,8 @@ func _valid_save(value: Dictionary) -> bool:
 		return false
 	if value.has("endless_forward_best") and not _nonnegative_number(value.endless_forward_best):
 		return false
+	if value.has("record_archive") and not value.record_archive is Dictionary:
+		return false
 	for key: String in value.settings:
 		if key == "color_scheme":
 			if not FlightPalette.valid(value.settings[key]):
@@ -100,6 +120,8 @@ func _valid_save(value: Dictionary) -> bool:
 		if not value.records[key] is Dictionary:
 			return false
 		var record: Dictionary = value.records[key]
+		if record.has("layout_revision") and not record.layout_revision is String:
+			return false
 		if record.has("mastery"):
 			if not record.mastery is Dictionary:
 				return false
@@ -151,11 +173,16 @@ func save() -> bool:
 func finish(index: int, world: FlightWorld) -> Dictionary:
 	if world.practice or world.endless or world.state != FlightWorld.State.COMPLETE:
 		return {"new_best": false, "previous_time": 0.0}
-	var key := str(index)
+	var procedural: bool = world.level.get("procedural", false)
+	var key := "%d@%d" % [index, world.course_seed] if procedural else str(index)
 	var previous: Dictionary = data.records.get(key, {})
+	if not previous.is_empty() and previous.get("layout_revision", "") != Campaign.LAYOUT_REVISION:
+		_archive_record(key, previous)
+		data.records.erase(key)
+		previous = {}
 	if not previous.is_empty():
 		_migrate_score(previous)
-	var mastery := achievements(index)
+	var mastery: Dictionary = previous.get("mastery", {}).duplicate()
 	var earned := world.goals()
 	for goal: String in earned:
 		mastery[goal] = mastery.get(goal, false) or earned[goal]
@@ -173,6 +200,8 @@ func finish(index: int, world: FlightWorld) -> Dictionary:
 		"score": maxi(FlightWorld.campaign_score(world.ticks) if world.collected_count() == world.level.stars.size() and world.fixed_tick_run else 0,
 			int(previous.get("score", 0))),
 		"score_ruleset": FlightWorld.CAMPAIGN_RULESET,
+		"layout_revision": Campaign.LAYOUT_REVISION,
+		"seed": world.course_seed if procedural else null,
 		"thrusts": mini(world.thrust_activations, int(previous.get("thrusts", 2147483647))),
 		"stars": maxi(world.collected_count(), int(previous.get("stars", 0))),
 		"medal": medal,
@@ -183,7 +212,12 @@ func finish(index: int, world: FlightWorld) -> Dictionary:
 		data.records[key]["legacy_score"] = previous.legacy_score
 	if new_all_stars_best or previous.has("all_stars_time"):
 		data.records[key]["all_stars_time"] = world.elapsed if new_all_stars_best else all_stars_time
-		data.records[key]["all_stars_ghost"] = world.trajectory.duplicate(true) if new_all_stars_best else previous.get("all_stars_ghost", [])
+		data.records[key]["all_stars_ghost"] = [] if procedural else world.trajectory.duplicate(true) if new_all_stars_best else previous.get("all_stars_ghost", [])
+	if procedural:
+		data.records[str(index)] = data.records[key].duplicate(true)
+		var seeds: Array = data.records.keys().filter(func(item: String) -> bool: return item.begins_with(str(index) + "@"))
+		if seeds.size() > 32:
+			data.records.erase(seeds.front())
 	if world.medal() != "NO MEDAL":
 		data.unlocked = mini(Campaign.LEVEL_COUNT, maxi(int(data.unlocked), index + 2))
 	save()
@@ -202,6 +236,9 @@ static func mastery_text(earned: Dictionary) -> String:
 	var text := "SAVED"
 	for goal: String in ["finish", "stars", "time", "fuel", "burns"]:
 		text += " / %s %s" % [goal.to_upper(), "+" if earned.get(goal, false) else "-"]
+	for goal: String in ["coast", "brake", "salvage", "smooth"]:
+		if earned.get(goal, false):
+			text += " / " + goal.to_upper()
 	return text
 
 func achievements(index: int) -> Dictionary:

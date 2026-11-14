@@ -79,8 +79,9 @@ These are release exports, not source archives. No upload has been performed.
 4. Keep the page in Draft until tested on itch.io in its actual iframe.
    Test keyboard focus, both Shift keys, pause/resume, sound and saved progress.
    macOS is ad-hoc signed, not notarized. Windows is not publisher-signed.
-5. To enable online v2 leaderboards, first deploy the matching scores backend
-   and its 0003_campaign_time_v2.sql migration. Add the EXACT HTTPS origin of
+5. To enable campaign-flow-v3 leaderboards, first publish matching backend
+   manifests from docs/campaign-flow-manifests.json. The time-score backend
+   still needs its 0003_campaign_time_v2.sql migration. Add the EXACT HTTPS origin of
    itch.io's game iframe to the backend browser-origin allowlist, preserving
    other approved origins. The project-page origin may differ from the iframe.
    Offline guest play works without this. No backend changes are deployed here.

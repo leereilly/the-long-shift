@@ -312,7 +312,7 @@ func _lose_focus() -> void:
 		audio.set_paused(true)
 		audio.play_event("pause")
 		screens.append("pause")
-		ui.pause_view()
+		ui.pause_view(world.level)
 		_bank_distance()
 		progress.save()
 
@@ -405,7 +405,7 @@ func _on_action(action: String, value: int) -> void:
 				audio.set_paused(true)
 				audio.play_event("pause")
 				screens.append("pause")
-				ui.pause_view()
+				ui.pause_view(world.level)
 		"resume":
 			audio.set_paused(false)
 			audio.play_event("resume")
@@ -415,7 +415,11 @@ func _on_action(action: String, value: int) -> void:
 			_emit_hud()
 		"retry":
 			_bank_distance()
-			_launch(level_index, world.endless, flight_seed if world.endless else -1)
+			_launch(level_index, world.endless, flight_seed if world.endless or world.level.get("procedural", false) else -1)
+		"new_maze":
+			if world.level.get("procedural", false) and not world.level.get("ranked_campaign", false):
+				_bank_distance()
+				_launch(level_index, false)
 		"next":
 			if progress.is_unlocked(level_index + 1):
 				_launch(level_index + 1, false)
@@ -447,7 +451,7 @@ func _on_action(action: String, value: int) -> void:
 				screens.pop_back()
 			match screens.back():
 				"game": _on_action("resume", 0)
-				"pause": ui.pause_view()
+				"pause": ui.pause_view(world.level)
 				"levels": ui.level_select(levels, progress)
 				"settings": ui.settings_view(progress.data.settings)
 				"results":
@@ -571,7 +575,7 @@ func _launch(index: int, endless: bool, seed_value := -1) -> void:
 	best_ghost = []
 	ghost_cursor = 0
 	if not endless and not world.level.get("procedural", false):
-		var record: Dictionary = progress.data.records.get(str(index), {})
+		var record := progress.record_for(index)
 		best_ghost = record.get("all_stars_ghost", [])
 	camera_focus = world.position
 	zoom = 1.0
@@ -589,9 +593,6 @@ func _restart_after_death() -> void:
 		world.respawn_checkpoint()
 		banked_distance = world.distance
 	else:
-		if world.level.get("procedural", false):
-			var ranked_seed := scores.ranked_seed(level_index, pilot.login, world.practice)
-			flight_seed = ranked_seed if ranked_seed >= 0 else _fresh_seed()
 		world.reset(Campaign.endless_level() if world.endless else levels[level_index],
 			world.practice, world.endless, flight_seed)
 		_prepare_score_run()
@@ -641,11 +642,14 @@ func _feedback(event: Dictionary) -> void:
 		else:
 			audio.play_event("failed")
 	else:
-		audio.play_event("star" if kind == "salvage" else ("ui_nav" if kind == "salvage_lost" else kind))
+		audio.play_event("star" if kind in ["salvage", "flow"] else ("ui_nav" if kind == "salvage_lost" else kind))
 	match kind:
+		"flow":
+			_ring(event.position, REWARD, 75.0, 0.5)
+			_notice(event.text)
 		"salvage":
 			_burst(event.position, REWARD, 20, 130.0)
-			_notice("+400 / SALVAGE WON" if world.endless else "SALVAGE WON")
+			_notice("+400 / SALVAGE WON" if world.endless else "SALVAGE WON / +8% FUEL / MASTERY SAVED ON FINISH")
 		"salvage_lost":
 			_notice("RIVAL CLAIMED SALVAGE / CAMPAIGN STARS ARE STILL YOURS")
 		"star":
@@ -661,7 +665,7 @@ func _feedback(event: Dictionary) -> void:
 			_notice("CARGO TETHERED  /  WIDE TURNS, SOFT LANDINGS")
 		"delivery":
 			_burst(event.position, REWARD, 25, 160.0)
-			_notice("DELIVERY COMPLETE  /  EXIT UNLOCKED")
+			_notice("SMOOTH DELIVERY / CRATE SETTLED" if world.flow_awards.get("smooth", false) else "DELIVERY COMPLETE / COLLECT STARS, THEN EXIT")
 		"checkpoint":
 			_ring(event.position, REWARD, 90.0, 0.6)
 			_notice("PRACTICE CHECKPOINT SAVED")
@@ -813,6 +817,7 @@ func _emit_hud() -> void:
 	telemetry_changed.emit({"time": world.elapsed, "score": world.points, "streak": world.streak,
 		"stars": world.collected_count(), "total_stars": world.level.stars.size(),
 		"fuel": world.fuel, "speed": world.velocity.length(), "distance": world.distance,
+		"storm_distance": world.position.x - world.storm_front(),
 		"unlimited": world.practice or world.endless, "prompt": _prompt()})
 
 func _process(dt: float) -> void:
@@ -1060,8 +1065,14 @@ func _draw_world() -> void:
 			if section.get("recovery", false):
 				draw_arc(p, 95, -PI * 0.75, PI * 0.75, 40, Color(color, 0.3), 1, true)
 	_draw_campaign_hazards(hazard_color)
+	_draw_flow_guides(l)
 	for i in range(l.stars.size()):
 		if not world.stars_taken[i]:
+			var orbit: Dictionary = l.get("star_orbits", {}).get(i, {})
+			if not orbit.is_empty():
+				draw_arc(orbit.center, (orbit.offset as Vector2).length(), 0, TAU, 96, Color(REWARD, 0.1), 1, true)
+				var intercept := world.star_position(i, world.elapsed + 2.0)
+				draw_circle(intercept, 5, Color(REWARD, 0.4), false, 1, true)
 			_draw_collectible(world.star_position(i), 10, visual_time * 1.3 + i, REWARD)
 	if world.practice:
 		for i in range(l.checkpoints.size()):
@@ -1077,6 +1088,9 @@ func _draw_world() -> void:
 			draw_polyline(tether, Color(ORANGE, 0.2), 5, true)
 			draw_polyline(tether, ORANGE, 1.3, true)
 		if not world.cargo_delivered:
+			if world.cargo_attached and world.position.distance_to(l.delivery) < 650:
+				_text(l.delivery + Vector2(-85, 100), "CRATE %03d / LIMIT 95" % roundi(world.cargo_velocity.length()),
+					13, REWARD if world.cargo_velocity.length() < FlightWorld.LANDING_SPEED else ORANGE)
 			var p: Vector2 = world.cargo_position
 			draw_rect(Rect2(p - Vector2(12, 12), Vector2(24, 24)), palette.color("#38200e"))
 			draw_rect(Rect2(p - Vector2(12, 12), Vector2(24, 24)), ORANGE, false, 2)
@@ -1130,7 +1144,7 @@ func _draw_campaign_hazards(color: Color) -> void:
 		var p: Vector2 = actor.position
 		var radius := float(actor.radius)
 		var lane: Rect2 = actor.lane
-		if not _visible(lane.grow(60)):
+		if not _visible((actor.get("arena", lane) as Rect2).merge(Rect2(p - Vector2.ONE * 30, Vector2.ONE * 60)).grow(60)):
 			continue
 		if actor.kind == "patrol":
 			draw_rect(lane, Color(color, 0.18), false, 1)
@@ -1168,7 +1182,7 @@ func _draw_campaign_hazards(color: Color) -> void:
 				draw_arc(p, radius * 0.45, -PI * 0.5, PI * 0.5, 12, color, 2, true)
 				if actor.bonus_owner.is_empty():
 					_draw_collectible(actor.bonus_position, 11, 0.0, REWARD)
-					_text(actor.bonus_position + Vector2(-35, -24), "SALVAGE +400" if world.endless else "SALVAGE", 11, REWARD)
+					_text(actor.bonus_position + Vector2(-65, -24), "SALVAGE +400" if world.endless else "SALVAGE / +8% FUEL", 11, REWARD)
 			"interceptor":
 				var direction: Vector2 = (actor.target - p).normalized()
 				if direction == Vector2.ZERO:
@@ -1183,6 +1197,23 @@ func _draw_campaign_hazards(color: Color) -> void:
 					draw_arc(p, radius + 8 + 12 * clampf(actor.timer / 1.2, 0, 1),
 						0, TAU, 32, color, 2, true)
 					draw_circle(actor.target, 5, color, false, 2, true)
+
+func _draw_flow_guides(level: Dictionary) -> void:
+	for guide: Dictionary in level.get("guides", []):
+		var p: Vector2 = guide.position
+		if not _visible(Rect2(p - Vector2(220, 100), Vector2(440, 200))):
+			continue
+		var direction: Vector2 = guide.direction
+		var side := direction.orthogonal()
+		var color := AMBER if guide.kind == "brake" else MUTED
+		if guide.kind == "brake":
+			for index in range(3):
+				var center := p - direction * float(index * 24)
+				draw_line(center - side * 65, center + side * 65, Color(color, 0.35), 2, true)
+		else:
+			draw_polyline(PackedVector2Array([p - direction * 14 - side * 14,
+				p + direction * 14, p - direction * 14 + side * 14]), Color(color, 0.5), 2, true)
+		_text(p + Vector2(-130, -70), guide.label, 12, color)
 
 func _visible(rect: Rect2) -> bool:
 	return Rect2(camera_center - Vector2(800, 540) / zoom, Vector2(1600, 1080) / zoom).intersects(rect)
@@ -1298,6 +1329,12 @@ func _draw_exit() -> void:
 			Vector2(x - 4, p.y + 7)]), color, 1.5, true)
 	var label := "EXIT / STARS %d/3" % world.collected_count() if world.collected_count() < 3 else "EXIT / LOCKED" if not world.cargo_delivered else "LAND / <95 m/s" if world.level.precision else "EXIT / GO GO GO"
 	_text(p + Vector2(-54, 84), label, 12, color)
+	if world.level.precision:
+		draw_polyline(PackedVector2Array([p + Vector2(-430, -130), p + Vector2(-90, -70),
+			p + Vector2(-90, 70), p + Vector2(-430, 130)]), Color(color, 0.18), 1.5, true)
+		if world.position.distance_to(p) < 650:
+			_text(p + Vector2(-65, 110), "APPROACH %03d / LIMIT 95" % roundi(world.velocity.length()), 13,
+				REWARD if world.velocity.length() < FlightWorld.LANDING_SPEED else ORANGE)
 
 func _draw_ghost() -> void:
 	if world.endless or not progress.data.settings.ghost:

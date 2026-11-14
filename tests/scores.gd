@@ -190,20 +190,20 @@ func _test_score_migration() -> void:
 	var loaded := FlightProgress.new()
 	loaded.save_path = store.save_path
 	loaded.load_save()
-	var record: Dictionary = loaded.data.records["0"]
+	var record: Dictionary = loaded.data.record_archive["original/0"]
 	check(record.score == 0 and record.get("legacy_score") == 439975
-		and record.get("score_ruleset") == "campaign-time-v2",
+		and record.get("score_ruleset") == FlightWorld.CAMPAIGN_RULESET,
 		"legacy campaign points are archived, not compared or inferred from old elapsed times")
 	check(record.time == 12.0 and record.all_stars_ghost.size() == 1
 		and loaded.data.unlocked == 2 and loaded.data.endless_forward_best == 777,
-		"scoring migration preserves times, ghosts, unlocks and endless bests")
+		"layout migration archives times and ghosts while preserving unlocks and endless bests")
 	var world := _time_finish(2400, 60, 4)
 	loaded.finish(0, world)
 	loaded.finish(0, _time_finish(3600, 100, 1))
 	loaded.load_save()
 	record = loaded.data.records["0"]
-	check(record.score == 213601 and record.get("legacy_score") == 439975,
-		"new campaign bests persist independently of larger legacy scores and slower runs")
+	check(record.score == 213601 and loaded.data.record_archive["original/0"].legacy_score == 439975,
+		"new campaign bests persist separately from original-layout records and slower runs")
 	DirAccess.remove_absolute(store.save_path)
 
 func _completed_world() -> FlightWorld:
@@ -295,6 +295,9 @@ func _test_game_hooks() -> void:
 	game._launch(22, false)
 	check(game.flight_seed == 0 and not game._score_context.is_empty(),
 		"normal ranked procedural launch forces seed zero")
+	game._on_action("new_maze", 0)
+	check(game.flight_seed == 0 and not game._score_context.is_empty(),
+		"ranked play cannot bypass the fixed seed with the new-maze action")
 	game._on_action("retry", 0)
 	check(game.flight_seed == 0 and game.world.level.ranked_campaign,
 		"ranked manual retry preserves the published procedural maze")
@@ -307,7 +310,9 @@ func _test_game_hooks() -> void:
 	check(game.flight_seed == 42 and game._score_context.is_empty(),
 		"guest procedural play remains unranked and may use other seeds")
 	game._on_action("retry", 0)
-	check(game.flight_seed != 42, "guest manual retry still charts a new maze")
+	check(game.flight_seed == 42, "guest manual retry keeps the maze for practice")
+	game._on_action("new_maze", 0)
+	check(game.flight_seed != 42, "guest play can explicitly chart a new maze")
 	game.pilot.login = "Pilot_7"
 	game.progress.data.settings.practice = true
 	game._launch(22, false, 42)

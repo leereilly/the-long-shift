@@ -2,6 +2,10 @@
     <img src="marketing/logo-thrusters-loop-1920.webp" width="50%" alt="Shift Happens logo" />
 </p>
 
+<!-- Logo: tools/animate_marketing_logo.py regenerates the seamless thruster loop
+     with an irregular, feathered dark backdrop and transparent star pinholes
+     for readability in both light and dark themes. -->
+
 **Two keys. One rocket. Zero brakes.**
 
 [**Play in your browser**](https://leereilly.net/shift-happens/) · Desktop keyboard required.
@@ -59,19 +63,104 @@ applies only to the generated loop, not this recording.
 | Neither | Coast | — |
 | Esc | Open pause menu | Go back one menu level (resume from pause; prompt to exit on main menu) |
 
+## Flight-by-flight: flow-1 map pass
+
+The two-key movement, thrust, turn speed, cargo tether, and campaign speed cap
+are unchanged. This pass emphasizes readable approaches, recovery space, and
+different decisions in each flight. Brake stripes and directional chevrons are
+guidance, not extra collision geometry. Orbiting stars show their orbital track
+and a faint two-second intercept marker. Precision docks show live approach
+speed; delivery bays show the crate's speed.
+
+| Flight | Mechanics and challenge |
+| --- | --- |
+| 01. A little push | Coast through two stars on one burn, then curve up to the third. A one-burn coast and a three-burn finish earn clean-flight feedback. |
+| 02. The long way round | Stars after the bends and heading-preparation markers reward anticipating the next arc instead of turning at the wall. |
+| 03. Room to brake | An early asteroid crossing is separated from the quiet braking bay. Counter-thrust stripes and a successful-braking cue reinforce the lesson. |
+| 04. Actually, some brakes | A gentler off-axis star returns to the docking line. The final funnel and live speed readout support a precise arrival; settling below 45 m/s earns a soft-dock mark. |
+| 05. Thread the needle | Broad initial apertures progress into offset 400- and 340-unit gates. The middle star asks for a small correction rather than a deep side trip. |
+| 06. Dogleg days | A climb develops into a previewed return gantry. Early braking and the marked return leg matter more than holding maximum thrust. |
+| 07. Mind the gap | Sliding obstacles lead to a timed fast route or an always-open lower bypass. Both collect the same third star after rejoining. |
+| 08. Turnstile | The initial rotors lead into closer, synchronized extension machinery with recovery space between commitments. |
+| 09. Attractive nuisance | Learn gravitational steering before the patrol in the extended orbit. Visible star tracks encourage interception instead of chasing. |
+| 10. Orbital etiquette | A shallower orbital star arc leads into a real shutter/bypass choice. The shared star is outside the shutter. |
+| 11. Between two worlds | A reduced star excursion supports the opposing-well S-curve. The handoff has a marked recovery/coasting zone. |
+| 12. Slingshot express | The inner orbital line leads to a quiet coast and optional timed cut. Racing the salvage rival restores 8% fuel once and earns mastery, never campaign bonus points. |
+| 13. Precious cargo | A quiet first tow, a shallow star excursion, broad bends, and a roomy final bay teach attaching, trailing, and settling the crate without traffic pressure. |
+| 14. Wide load | Offset initial apertures develop into a cargo chicane. The middle star favors a broad outside line with room for the crate to follow. |
+| 15. Handle with flair | An interceptor in an open, bounded arena locks a real approach line before the cargo shutter choice. Its warning remains 1.2 seconds with no homing. |
+| 16. Fragile, not timid | Tow past machinery, straighten along a quiet leg, then negotiate the final rotor. Extra staging distance keeps the whole tether clear during the turn. |
+| 17. Rush hour | A marked asteroid/debris intersection tests reading two predictable crossing lanes, with open outer space for a wider approach. |
+| 18. Heavy traffic | Three staged encounter types replace indiscriminate stacking: gravity and route choice, crossing traffic, then a locked interceptor charge. |
+| 19. Signed, sealed, shifted | The delivery switchback is previewed before the turn, with braking guidance on the return and a clear settling approach to the bay. |
+| 20. Shift happens | Orbital tow, machinery, recovery, a genuine route choice, delivery, and precision landing form the finale. A flight-specific fuel allowance supports the longer safe route. |
+| 21. Down is the long way up | The station is 22% shorter vertically. The descent, sump, coast climb, crow's nest, and alternating star chambers retain distinct landmarks and safe braking space. |
+| 22. Coil me maybe | A 20% smaller spiral progresses from long outer legs into staggered middle baffles and tighter inner preparation. A marked cross-coil opening after star one reaches star two without the long outer return. |
+| 23. Uncharted shift | A more compact 30-room expedition adds three connecting loops and runway, chicane, turn-bay, recovery, and star-room roles. Required routes include real staggered baffles rather than only empty rooms. |
+
+Flights **7, 10, 12, 15, 18, and 20** have complete all-star routes on both
+branches. Their shutters open for six seconds in a nine-second cycle, with
+a closing warning. A required star never forces the timed aperture.
+
+**Endless** draws its four encounter families from seeded shuffled bags, with
+mirrored asteroid/gravity layouts, varied rotor spacing and direction, and bonus
+pockets above or below the main line. Quiet recovery chunks remain between
+encounters; the HUD reports how far the storm is behind.
+
+### Retries, mastery, and records
+
+Maze crashes and **RETRY THIS MAZE** preserve the seed. **NEW MAZE / NEW SEED**
+is a separate pause/results action for unranked play; ranked play retains its
+published seed. Maze personal bests compare the same seed only, retaining up to
+32 seed records. The flight-log summary shows the most recently completed
+seed, not a best across unrelated mazes.
+
+Coasting, braking, optional salvage, and settled deliveries can earn persistent
+mastery marks on a completed run. They never add campaign score. Original-layout
+times, medals, and ghosts are archived in the save rather than compared with
+these courses; settings and unlocked flights are retained.
+
+Medal targets in [the level sheet](docs/level-design.csv) are provisional,
+checked against deterministic two-button completion runs. Human playtesting is
+still needed to calibrate their difficulty.
+
+The revised layouts use the separate **`campaign-flow-v3`** ranked ruleset, with
+the same time-only formula. Matching backend manifests must be published before
+online tables/submissions for these layouts become available. Nothing here
+deploys or changes the live backend; original-board scores are not mixed in.
+Regenerate the client metadata, backend-import manifest, and level sheet with:
+
+```sh
+godot --headless --path . --script res://tools/update_campaign_manifests.gd
+```
+
+### Reviewing the maps
+
+Open **`build/maps/index.html`** for the generated 23-map overview gallery.
+Regenerate it using the actual game renderer:
+
+```sh
+godot --path . --rendering-method gl_compatibility --script res://tests/render.gd -- --maps-only
+```
+
+Run `bash tools/check.sh` for campaign, branch, procedural-seed, record, and
+score checks. Run `bash tools/export_web.sh` to rebuild `build/web/index.html`
+for browser play over HTTP.
+
 
 ### Campaign hazards
 
-A new encounter type arrives every third flight, then returns in later flights:
+A new encounter type arrives every third flight, then returns in selected
+encounters rather than being added to every later map:
 
 | First flight | Hazard | Behavior |
 | --- | --- | --- |
 | 3 | Drifting asteroids | Move along marked drift lanes |
 | 6 | Tumbling debris | Rotating wreckage drifts across a bounded lane |
 | 9 | Patrol drones | Repeat a predictable rectangular patrol |
-| 12 | Salvage rival | Races for optional salvage, without changing the campaign time score |
+| 12 | Salvage rival | Races for optional salvage that restores 8% fuel once, without changing the campaign time score |
 | 15 | Interceptor | Shows a locked attack line for 1.2 seconds, then charges without homing |
-| 18 | Mixed traffic | Combines all five established encounter types |
+| 18 | Staged traffic | Combines gravity, crossing lanes, and a later interceptor; the final flight reprises all five encounter types |
 web
 
 

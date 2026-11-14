@@ -12,7 +12,7 @@ const DRAG := 0.035
 const FUEL_BURN := 5.5
 const TETHER_LENGTH := 66.0
 const LANDING_SPEED := 95.0
-const CAMPAIGN_RULESET := "campaign-time-v2"
+const CAMPAIGN_RULESET := "campaign-flow-v3"
 const CAMPAIGN_MAX_TICKS := 216000
 
 static func campaign_score(completion_ticks: int) -> int:
@@ -57,6 +57,9 @@ var _record_clock := 0.0
 var _record_interval := 0.05
 var _chunk := 0
 var _rng := RandomNumberGenerator.new()
+var flow_awards: Dictionary = {}
+var _braking_loss := 0.0
+var _endless_bag: Array[int] = []
 
 func reset(data: Dictionary, is_practice := false, is_endless := false, seed_value := 0) -> void:
 	_rng.seed = seed_value
@@ -103,6 +106,9 @@ func reset(data: Dictionary, is_practice := false, is_endless := false, seed_val
 	_record_clock = 0.0
 	_record_interval = 0.05
 	_chunk = 0
+	flow_awards.clear()
+	_braking_loss = 0.0
+	_endless_bag.clear()
 	if endless:
 		for i in range(7):
 			_add_endless_chunk()
@@ -118,6 +124,7 @@ func step(dt: float, left: bool, right: bool) -> void:
 	elapsed += dt
 	_near_cooldown = maxf(0.0, _near_cooldown - dt)
 	var powered := left and right and (fuel > 0.0 or practice or endless)
+	var previous_speed := velocity.length()
 	if powered and not thrusting:
 		thrust_activations += 1
 		events.append({"type": "ignition", "position": position})
@@ -140,6 +147,12 @@ func step(dt: float, left: bool, right: bool) -> void:
 			velocity += to_well.normalized() * float(well.strength) / r2 * dt
 	var speed_limit := MAX_SPEED + minf(maxf(0.0, furthest_x - level.start.x) / 180.0, 180.0) if endless else MAX_SPEED
 	velocity = (velocity * exp(-DRAG * dt)).limit_length(speed_limit)
+	if powered and previous_speed > 30.0 and Vector2.from_angle(angle).dot(velocity.normalized()) < -0.75:
+		_braking_loss += maxf(0.0, previous_speed - velocity.length())
+		if level.get("number", 0) == 3 and _braking_loss >= 60.0:
+			_award_flow("brake", "COUNTER-THRUST / BRAKING MASTERED")
+	else:
+		_braking_loss = 0.0
 	var motion := velocity * dt
 	var subdivisions := maxi(1, ceili(motion.length() / 3.0))
 	for i in range(subdivisions):
@@ -183,9 +196,15 @@ func step(dt: float, left: bool, right: bool) -> void:
 			points += award
 			streak = minf(5.0, streak + 0.25)
 			events.append({"type": "star", "position": pickup, "points": award})
+			if level.get("number", 0) == 1 and i == 1 and stars_taken[0] and thrust_activations == 1 and coast_time > 0.3:
+				_award_flow("coast", "ONE BURN / TWO STARS / NICE COAST")
 	for event: Dictionary in FlightHazards.resolve_salvage(hazards, position):
 		if endless:
 			points += float(event.get("points", 0.0))
+		elif event.type == "salvage":
+			fuel = minf(100.0, fuel + 8.0)
+			exhausted_time = 0.0
+			flow_awards.salvage = true
 		events.append(event)
 	_update_cargo(dt)
 	if state != State.FLYING:
@@ -198,6 +217,10 @@ func step(dt: float, left: bool, right: bool) -> void:
 			state = State.COMPLETE
 			thrusting = false
 			points = float(campaign_score(ticks))
+			if level.get("precision", false) and velocity.length() <= 45.0:
+				_award_flow("smooth", "SOFT DOCK / CLEAN ARRIVAL")
+			if level.get("number", 0) == 1 and thrust_activations <= 3:
+				_award_flow("burns", "CLEAN FLIGHT / THREE BURNS OR FEWER")
 			events.append({"type": "complete", "position": position})
 	if fuel <= 0.0 and not practice and not endless:
 		exhausted_time += dt
@@ -221,6 +244,12 @@ func star_position(index: int, at_time := -1.0) -> Vector2:
 		return level.stars[index]
 	var time := elapsed if at_time < 0.0 else at_time
 	return orbit.center + (orbit.offset as Vector2).rotated(time * float(orbit.speed))
+
+func _award_flow(key: String, text: String) -> void:
+	if flow_awards.has(key):
+		return
+	flow_awards[key] = true
+	events.append({"type": "flow", "position": position, "text": text})
 
 func _update_cargo(dt: float) -> void:
 	if not level.has("cargo") or cargo_delivered:
@@ -246,6 +275,8 @@ func _update_cargo(dt: float) -> void:
 			_die("CARGO LOST")
 			return
 	if cargo_position.distance_to(level.delivery) < 58.0 and cargo_velocity.length() < LANDING_SPEED:
+		if cargo_velocity.length() <= 45.0:
+			_award_flow("smooth", "SMOOTH DELIVERY / CRATE SETTLED")
 		cargo_delivered = true
 		cargo_attached = false
 		if endless:
@@ -263,7 +294,8 @@ func _update_checkpoint() -> void:
 				"position": position, "angle": angle,
 				"stars": stars_taken.duplicate(), "cargo_position": cargo_position,
 				"cargo_attached": cargo_attached, "cargo_delivered": cargo_delivered,
-				"points": points, "hazards": hazards.duplicate(true), "elapsed": elapsed
+				"points": points, "hazards": hazards.duplicate(true), "elapsed": elapsed,
+				"flow_awards": flow_awards.duplicate()
 			}
 			events.append({"type": "checkpoint", "position": position})
 
@@ -284,6 +316,8 @@ func respawn_checkpoint() -> void:
 	hazards.assign(checkpoint_snapshot.get("hazards", []))
 	hazards = hazards.duplicate(true)
 	elapsed = float(checkpoint_snapshot.get("elapsed", elapsed))
+	flow_awards = checkpoint_snapshot.get("flow_awards", {}).duplicate()
+	_braking_loss = 0.0
 	exhausted_time = 0.0
 	streak = 1.0
 	thrusting = false
@@ -439,7 +473,9 @@ func goals() -> Dictionary:
 		"stars": collected_count() == level.stars.size(),
 		"time": elapsed <= float(level.par),
 		"fuel": fuel >= 90.0 and cargo_delivered,
-		"burns": thrust_activations <= int(level.get("burn_target", 3))}
+		"burns": thrust_activations <= int(level.get("burn_target", 3)),
+		"coast": flow_awards.get("coast", false), "salvage": flow_awards.get("salvage", false),
+		"smooth": flow_awards.get("smooth", false), "brake": flow_awards.get("brake", false)}
 
 func goal_summary() -> String:
 	var targets := goals()
@@ -471,9 +507,18 @@ func _add_endless_chunk() -> void:
 		var opening := lerpf(340.0, 260.0, difficulty)
 		var center := _rng.randf_range(340.0, 360.0) if _rng.randi() % 2 == 0 else _rng.randf_range(640.0, 660.0)
 		var gate_x := x + 340.0
-		var pattern := ((_chunk / 2) - 1) % 4
+		if _endless_bag.is_empty():
+			_endless_bag.assign([0, 1, 2, 3])
+			for index in range(_endless_bag.size() - 1, 0, -1):
+				var other := _rng.randi_range(0, index)
+				var swap := _endless_bag[index]
+				_endless_bag[index] = _endless_bag[other]
+				_endless_bag[other] = swap
+		var pattern: int = _endless_bag.pop_back()
+		var mirrored := _rng.randf() < 0.5
 		var names := ["SLALOM", "ROTATING BARS", "ASTEROID FIELD", "GRAVITY"]
-		level.markers.append({"position": Vector2(x + 30, 500), "label": names[pattern]})
+		level.markers.append({"position": Vector2(x + 30, 500), "label": names[pattern],
+			"variant": "LOW LINE" if mirrored else "HIGH LINE"})
 		match pattern:
 			0:
 				level.walls.append(Rect2(gate_x, 0.0, 34.0, center - opening * 0.5))
@@ -481,21 +526,26 @@ func _add_endless_chunk() -> void:
 				level.safe_route.append(Vector2(x + 160, center))
 				level.safe_route.append(Vector2(x + 410, center))
 			1:
-				for y: float in [240.0, 760.0]:
+				var spacing := _rng.randf_range(230.0, 260.0)
+				for y: float in [spacing, 1000.0 - spacing]:
 					level.movers.append({"kind": "rotate", "position": Vector2(gate_x, y),
-						"length": 280.0, "width": 9.0, "speed": 0.7 + difficulty,
+						"length": _rng.randf_range(240.0, 280.0), "width": 9.0,
+						"speed": (0.7 + difficulty) * (-1.0 if mirrored else 1.0),
 						"phase": _rng.randf_range(-PI, PI)})
 			2:
 				for offset: float in [0.0, 150.0, 300.0]:
-					level.circles.append({"position": Vector2(x + 180 + offset, 280 if offset == 150 else 720),
+					var y := 280.0 if offset == 150 else 720.0
+					level.circles.append({"position": Vector2(x + 180 + offset, 1000.0 - y if mirrored else y),
 						"radius": _rng.randf_range(55, 85)})
 			3:
-				level.circles.append({"position": Vector2(gate_x, 180), "radius": 65.0})
-				level.gravity.append({"position": Vector2(gate_x, 180), "range": 290.0, "strength": 900000.0})
-		level.stars.append(Vector2(x + 100, 230))
+				var y := 820.0 if mirrored else 180.0
+				level.circles.append({"position": Vector2(gate_x, y), "radius": 65.0})
+				level.gravity.append({"position": Vector2(gate_x, y), "range": 290.0, "strength": 900000.0})
+		var bonus_y := 770.0 if mirrored else 230.0
+		level.stars.append(Vector2(x + 100, bonus_y))
 		level.star_values.append(600.0)
 		stars_taken.append(false)
-		level.markers.append({"position": Vector2(x + 100, 230), "label": "RISK / 600  -  REJOIN CENTER"})
+		level.markers.append({"position": Vector2(x + 100, bonus_y), "label": "RISK / 600  -  REJOIN CENTER"})
 		level.stars.append(Vector2(x + 500, 500))
 		level.star_values.append(200.0)
 		stars_taken.append(false)

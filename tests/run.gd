@@ -59,6 +59,8 @@ func _run() -> void:
 	_test_endless()
 	_test_campaign_hazards()
 	_test_progression_encounters()
+	_test_flow_routes()
+	_test_flow_records()
 	await _test_open_flight_log()
 	await _test_campaign_access()
 	_test_spiral_route()
@@ -1114,8 +1116,12 @@ func _test_endless() -> void:
 		check(patterns.has(pattern), "endless contains functional %s sections" % pattern)
 	check(not patterns.has("RECOVERY TEXT"), "endless recovery stretches omit the removed text")
 	a.reset(Campaign.endless_level(), false, true, 42)
-	var gate_center: float = a.level.walls[0].end.y + (a.level.walls[1].position.y - a.level.walls[0].end.y) * 0.5
-	var route := [Vector2(1000, 500), Vector2(1380, 230), Vector2(1480, gate_center),
+	var gate_center := 500.0
+	for index in range(0, a.level.walls.size(), 2):
+		var wall: Rect2 = a.level.walls[index]
+		if wall.position.x > 1280 and wall.position.x < 1920:
+			gate_center = (wall.end.y + a.level.walls[index + 1].position.y) * 0.5
+	var route := [Vector2(1000, 500), a.level.stars[0], Vector2(1480, gate_center),
 		Vector2(1700, gate_center), Vector2(1920, 500)]
 	var waypoint := 0
 	for frame in range(9000):
@@ -1200,8 +1206,10 @@ func _test_campaign_hazards() -> void:
 		for hazard: Dictionary in levels[index].get("hazards", []):
 			kinds.append(hazard.kind)
 		for kind: String in introductions:
-			check(kinds.has(kind) == (index + 1 >= int(introductions[kind])),
-				"flight %02d introduces/reuses %s at the correct milestone" % [index + 1, kind])
+			if index + 1 <= int(introductions[kind]):
+				check(kinds.has(kind) == (index + 1 == int(introductions[kind])),
+					"flight %02d introduces %s at the correct milestone" % [index + 1, kind])
+	check(levels[12].hazards.is_empty(), "the first cargo lesson leaves room to learn towing")
 	if not levels[2].has("hazards"):
 		return
 	var room := _room()
@@ -1397,6 +1405,124 @@ func _test_campaign() -> void:
 	if file != null:
 		file.store_string(JSON.stringify(artifacts))
 
+func _test_flow_routes() -> void:
+	var levels := Campaign.all()
+	for index: int in [6, 9, 11, 14, 17, 19, 21]:
+		var level: Dictionary = levels[index]
+		var bypass: Array = level.get("bypass_star_route", [])
+		var fast: Array = level.get("fast_star_route", [])
+		check(not bypass.is_empty() and not fast.is_empty() and bypass != fast,
+			"flight %02d has distinct all-star bypass and fast routes" % (index + 1))
+		if bypass.is_empty():
+			continue
+		var world := FlightWorld.new()
+		world.reset(level)
+		var shutters: Array = level.get("shutters", [])
+		var shutter: Dictionary = shutters[0] if not shutters.is_empty() else {}
+		var previous := world.position
+		var clear := true
+		for target: Vector2 in bypass:
+			for sample in range(41):
+				var point := previous.lerp(target, float(sample) / 40.0)
+				for gate: Dictionary in shutters:
+					for panel: Rect2 in FlightWorld.shutter_panels(gate, float(gate.open_time) + 1.0):
+						clear = clear and FlightWorld.rect_distance(point, panel) > FlightWorld.CARGO_RADIUS
+			previous = target
+		check(clear and bypass.has(level.stars[2]) and fast.has(level.stars[2]),
+			"both branches collect the shared third star, without forcing a closed shutter")
+		for branch: Array in [bypass, fast]:
+			var completed := false
+			var last_state := ""
+			for cruise: float in [180.0, 145.0, 110.0]:
+				world.reset(level)
+				var waypoint := 0
+				var committed := false
+				for frame in range(36000):
+					var target := _route_target(world, branch[waypoint])
+					var holding := false
+					if branch == fast and not shutter.is_empty() and target.x > shutter.position.x and world.position.x < shutter.position.x and not committed:
+						var staging: Vector2 = shutter.position - Vector2(260, 0)
+						var status := FlightWorld.shutter_status(shutter, world.elapsed)
+						committed = world.position.distance_to(staging) < 30 and world.velocity.length() < 95 and status.label == "OPEN" and status.remaining > 4.0
+						if not committed:
+							target = staging
+							holding = true
+					if world.level.has("cargo") and waypoint == branch.size() - 2 and not world.cargo_delivered:
+						target = world.level.delivery + Vector2(28, 0)
+					var input := _pilot(world, target, cruise, true)
+					world.step(DT, bool(input.x), bool(input.y))
+					if world.state != FlightWorld.State.FLYING:
+						break
+					var star: int = world.level.stars.find(branch[waypoint])
+					var reached: bool = star >= 0 and world.stars_taken[star] and world.level.get("star_orbits", {}).has(star)
+					if not holding and (reached or (world.position.distance_to(target) < 20 and world.velocity.length() < 95)):
+						if waypoint < branch.size() - 1 and (not world.level.has("cargo")
+							or waypoint != branch.size() - 2 or world.cargo_delivered):
+							waypoint += 1
+				completed = world.state == FlightWorld.State.COMPLETE and world.collected_count() == 3
+				last_state = "%s at %s / waypoint %d" % [FlightWorld.State.keys()[world.state], world.position, waypoint]
+				if completed:
+					break
+			check(completed, "flight %02d %s route completes with real inputs: %s" % [
+				index + 1, "bypass" if branch == bypass else "fast", last_state])
+	var maze := FlightWorld.new()
+	maze.reset(levels[22], false, false, 42)
+	check(maze.level.room_links.size() > maze.level.rooms.size() - 1
+		and maze.level.get("room_roles", []).has("CHICANE"),
+		"procedural mazes contain loops and playable room roles")
+	var salvage := _room()
+	salvage.hazards = [{"kind": "rival", "lane": Rect2(5100, 4900, 160, 80),
+		"radius": 18.0, "speed": 45.0, "phase": 0.0}]
+	maze.reset(salvage)
+	maze.fuel = 30.0
+	maze.position = maze.hazards[0].bonus_position
+	maze.step(DT, false, false)
+	var after := maze.fuel
+	maze.step(DT, false, false)
+	check(after == 38.0 and maze.fuel == after and maze.points == 0.0,
+		"optional campaign salvage restores fuel once without adding time-score points")
+	var towing := _room()
+	towing.cargo = towing.start + Vector2(50, 0)
+	towing.delivery = towing.cargo
+	maze.reset(towing)
+	maze.step(DT, false, false)
+	maze.step(DT, false, false)
+	check(maze.cargo_delivered and maze.flow_awards.get("smooth", false) and maze.points == 0.0,
+		"a settled delivery earns smooth-flight feedback without changing the campaign score")
+	var arena := FlightHazards.reset([{"kind": "interceptor", "lane": Rect2(100, 100, 100, 80),
+		"arena": Rect2(100, 100, 500, 500), "radius": 18.0, "speed": 190.0, "phase": 0.0}])
+	FlightHazards.step(arena, DT, Vector2(350, 300))
+	check(arena[0].target == Vector2(350, 300) and arena[0].state == "warning",
+		"an arena interceptor can lock a telegraphed flight line beyond its parking lane")
+
+func _test_flow_records() -> void:
+	var store := FlightProgress.new()
+	store.save_path = temporary_save + "-flow"
+	var world := FlightWorld.new()
+	for seed_value: int in [1, 2]:
+		world.reset(Campaign.all()[22], false, false, seed_value)
+		world.state = FlightWorld.State.COMPLETE
+		world.stars_taken.fill(true)
+		world.elapsed = float(seed_value) * 10.0
+		world.ticks = seed_value * 1200
+		store.finish(22, world)
+	check(store.record_for(22, 1).time == 10.0 and store.record_for(22, 2).time == 20.0,
+		"procedural personal bests compare only runs of the same seed")
+	world.elapsed = 25.0
+	world.ticks = 3000
+	var result := store.finish(22, world)
+	check(not result.new_best and result.previous_time == 20.0 and store.record_for(22).seed == 2,
+		"the current maze summary retains its seed-specific best")
+	store.data.records["0"] = {"time": 1.0, "score": 999999, "thrusts": 1,
+		"stars": 3, "medal": "GOLD", "efficient": true}
+	store.data.unlocked = 23
+	store.save()
+	store.load_save()
+	check(store.record_for(0).is_empty() and store.data.record_archive.has("original/0")
+		and store.data.unlocked == 23 and store.record_for(22, 1).time == 10.0,
+		"old-layout records are archived without losing unlocks or current seed records")
+	DirAccess.remove_absolute(store.save_path)
+
 func _test_open_flight_log() -> void:
 	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate() as CRTDisplay
 	var game := display.get_node("Source/Game")
@@ -1447,10 +1573,12 @@ func _test_open_flight_log() -> void:
 		game.world.reset(level)
 		check(level.bounds.size.y > level.bounds.size.x and level.sections.size() >= 6,
 			"new flight explores a tall room network instead of another horizontal extension")
-		for x: float in [450.0, 3350.0]:
-			for y in range(400, 5501, 50):
-				check(game.world.clearance(Vector2(x, y), FlightWorld.RADIUS, 0.0) > 100,
-					"long descent and ascent shafts provide uninterrupted braking clearance")
+		for shaft: Dictionary in level.shafts:
+			var clear := true
+			for sample in range(101):
+				var y := lerpf(shaft.top, shaft.bottom, sample / 100.0)
+				clear = clear and game.world.clearance(Vector2(shaft.x, y), FlightWorld.RADIUS, 0.0) > 100
+			check(clear, "the shortened station shafts preserve uninterrupted braking clearance")
 		var store := FlightProgress.new()
 		store.save_path = game.progress.save_path
 		game.world.reset(game.levels.back())
@@ -1475,13 +1603,16 @@ func _test_open_flight_log() -> void:
 		game._launch(22, false, 42)
 		check(game.world.level == layout, "an explicit procedural seed reproduces the complete layout")
 		game._on_action("retry", 0)
+		check(game.flight_seed == 42 and game.world.level.walls == layout.walls,
+			"manual retries preserve the procedural seed for learning the route")
+		game._on_action("new_maze", 0)
 		check(game.flight_seed != 42 and game.world.level.walls != layout.walls,
-			"manual procedural retries generate a new maze")
+			"the explicit new-maze action generates a different course")
 		layout = game.world.level.duplicate(true)
 		game.world.state = FlightWorld.State.DEAD
 		game._restart_after_death()
-		check(game.world.level.walls != layout.walls and game.world.level.course_seed == game.flight_seed,
-			"automatic crash retries regenerate geometry and update the displayed seed")
+		check(game.world.level.walls == layout.walls and game.world.level.course_seed == game.flight_seed,
+			"automatic crash retries preserve the maze and displayed seed")
 		game.progress.data.settings.practice = true
 		game._launch(22, false, 42)
 		game.world.position = game.world.level.checkpoints[0]
@@ -1530,8 +1661,9 @@ func _test_procedural_course() -> void:
 	for seed_value in range(16):
 		var w := FlightWorld.new()
 		w.reset(levels[22], false, false, seed_value)
-		check(is_equal_approx(w.level.bounds.get_area(), largest_area * 2),
-			"procedural maze has twice the area of the largest authored flight")
+		check(w.level.bounds.get_area() > largest_area
+			and w.level.bounds.has_point(w.level.start) and w.level.bounds.has_point(w.level.exit),
+			"the compact expedition remains larger than authored flights with safe start and exit")
 		var reached: Array[int] = [0]
 		var cursor := 0
 		while cursor < reached.size():
@@ -1590,7 +1722,8 @@ func _test_opening_routes() -> void:
 		runway.step(DT, frame < 132, frame < 132)
 		if runway.state != FlightWorld.State.FLYING:
 			break
-	check(runway.state == FlightWorld.State.FLYING and runway.collected_count() == 2 and runway.coast_time > 2.0,
+	check(runway.state == FlightWorld.State.FLYING and runway.collected_count() == 2 and runway.coast_time > 2.0
+		and runway.flow_awards.get("coast", false),
 		"first lesson teaches a moving coast, but the offset third star now requires a turn")
 	for direction: Vector2 in [Vector2.RIGHT, (levels[1].exit - levels[1].start).normalized()]:
 		var shortcut := FlightWorld.new()
