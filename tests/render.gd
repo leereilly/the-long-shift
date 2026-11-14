@@ -219,6 +219,12 @@ func _test_palettes(display: CRTDisplay, game: Node, final_texture: Texture2D) -
 		game.ui.game_hud(level, 0, false, false)
 		game.queue_redraw()
 		await _frames(display, 4)
+		if id != "defaultamber":
+			var consistent := true
+			for color: Color in [game.ORANGE, game.REWARD, game.STARLIGHT, game.EMBER,
+				game.HONEY, game.MUTED, game.ui.ORANGE, game.ui.MUTED]:
+				consistent = consistent and absf(wrapf(color.h - palette.primary.h, -0.5, 0.5)) < 0.04
+			check(consistent, "%s keeps hazards, rewards, effects, guides and UI in its theme color family" % id)
 		var background := _sample(display.source.get_texture(), Vector2(23, 300))
 		check(absf(background.r - palette.background.r) < 0.004
 			and absf(background.g - palette.background.g) < 0.004
@@ -609,15 +615,15 @@ func _run() -> void:
 	check(root.get_texture().get_image().save_png("res://build/qa/story-installed.png") == OK,
 		"capture installed thrusters and the native Godot mission message")
 	startup._process(14.0)
+	game.queue_redraw()
 	await _frames(display, 4)
-	var version := game.ui.root.find_child("BuildVersion", true, false) as Label
-	var story_hook := game.ui.root.find_child("TitleStoryHook", true, false) as Label
-	check(story_hook.is_visible_in_tree()
-		and story_hook.get_global_rect().end.y < game.ui.online_status.get_global_rect().position.y,
-		"the title's story hook fits above the online score status")
-	check(version != null and version.is_visible_in_tree()
-		and _has_color(display.source.get_texture(), version.get_global_rect(), game.ui.MUTED, 0.15),
-		"the start-screen Git revision renders in the bottom-left corner")
+	check(game.ui.root.find_children("*", "Label", true, false).is_empty()
+		and game.ui.root.find_child("TitleWordmark", true, false).is_visible_in_tree(),
+		"the rendered title retains its logo without header, slogans, status, or footer labels")
+	check(not _has_color(display.source.get_texture(), Rect2(365, 416, 180, 24), game.MUTED)
+		and not _has_color(display.source.get_texture(), Rect2(1205, 430, 135, 23), game.HONEY)
+		and float(display.material_crt.get_shader_parameter("burn_in")) == 0.0,
+		"Earth/Pilot captions and CRT ghost text are absent from the clean main menu")
 	check(root.get_texture().get_image().save_png("res://build/qa/crt-title.png") == OK,
 		"capture the GL-rendered title")
 	await _test_attract_scores(display, game)

@@ -63,6 +63,16 @@ applies only to the generated loop, not this recording.
 | Neither | Coast | — |
 | Esc | Open pause menu | Go back one menu level (resume from pause; prompt to exit on main menu) |
 
+**Color themes:** Settings applies the selected theme to ships, hazards,
+collectibles, particles, guides, and HUD/menu colors. Hazards and rewards use
+brightness variations of the theme's foreground, not unrelated red, blue, or
+green accents. Default Amber retains its original warm shades.
+
+**Main menu:** The logo, space artwork, and five actions remain. Headers,
+slogans, story captions, online-loading status, and everything below Exit
+(statistics, control hints, footer, and version label) are removed. CRT burn-in
+does not reintroduce ghost text on this screen.
+
 ## Flight-by-flight: flow-1 map pass
 
 The two-key movement, thrust, turn speed, cargo tether, and campaign speed cap

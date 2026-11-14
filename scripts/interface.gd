@@ -10,7 +10,6 @@ var TEXT := Color("#ffe1a3")
 var MUTED := Color("#c6945d")
 var ORANGE := Color("#ff8c24")
 const WORDMARK := preload("res://assets/title/wordmark.svg")
-const BUILD_VERSION := preload("res://scripts/build_version.gd")
 
 var root: Control
 var buttons: Array[Button] = []
@@ -129,6 +128,7 @@ func clear(next_screen: String) -> void:
 	thrust_left = null
 	thrust_right = null
 	pilot_avatar = null
+	online_status = null
 	_score_avatars.clear()
 	for child: Node in root.get_children():
 		root.remove_child(child)
@@ -247,11 +247,9 @@ func pilot_view() -> CampaignPilotPrompt:
 
 func title(progress: FlightProgress) -> void:
 	clear("title")
-	_topline("INDEPENDENT ARCADE DIVISION  /  001")
 	var brand_margin := _margin(root, 0, 105, 80, 500)
 	brand_margin.anchor_left = 0.53
 	var brand := _vbox(brand_margin, 12)
-	brand.add_child(_label("A TWO-BUTTON FLIGHT EXPERIMENT", 15, AMBER))
 	var wordmark := TextureRect.new()
 	wordmark.name = "TitleWordmark"
 	wordmark.texture = WORDMARK
@@ -261,16 +259,6 @@ func title(progress: FlightProgress) -> void:
 	wordmark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wordmark.accessibility_name = "SHIFT HAPPENS"
 	brand.add_child(wordmark)
-	brand.add_child(_label("Two keys. One rocket. Zero brakes.", 23, TEXT))
-	var story_hook := _label("A one-way launch. An unsolicited upgrade.\nHelp Starman get home.", 19, TEXT)
-	story_hook.name = "TitleStoryHook"
-	story_hook.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	brand.add_child(story_hook)
-	online_status = _label("", 15, MUTED)
-	online_status.name = "OnlineScoreStatus"
-	online_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	brand.add_child(online_status)
-	update_online_status()
 	var menu_margin := _margin(root, 80, 460, 0, 35)
 	menu_margin.anchor_right = 0.37
 	var box := _vbox(menu_margin, 8)
@@ -290,19 +278,6 @@ func title(progress: FlightProgress) -> void:
 			style.border_width_left = 3 if state_name in ["hover", "focus", "pressed"] else 1
 			style.content_margin_left = 18
 			button.add_theme_stylebox_override(state_name, style)
-	var access := "ALL FLIGHTS UNLOCKED" if progress.data.get("all_levels_unlocked", false) else "%02d/%02d FLIGHTS OPEN" % [
-		int(progress.data.unlocked), Campaign.LEVEL_COUNT]
-	var stats := _label("%s     %s m TRAVELED\nFORWARD BEST %06d  /  LEGACY %06d  /  CRASHES %d" % [
-		access, _number(float(progress.data.distance)),
-		int(progress.data.get("endless_forward_best", 0)), int(progress.data.endless_best), int(progress.data.deaths)], 14, MUTED)
-	box.add_child(stats)
-	box.add_child(_label("L / R SHIFT   rotate left / right\nBOTH   thrust   /   RELEASE   coast", 15, MUTED))
-	_footer("LEFT SHIFT   select     /     RIGHT SHIFT   confirm")
-	var version_margin := _margin(root, 64, 0, 64, 10)
-	var version := _label("VERSION " + BUILD_VERSION.revision(), 12, MUTED)
-	version.name = "BuildVersion"
-	version.size_flags_vertical = Control.SIZE_SHRINK_END
-	version_margin.add_child(version)
 	_focus_first()
 
 func exit_view() -> void:

@@ -1,19 +1,19 @@
 class_name FlightPalette
 extends RefCounted
 
-# Stable save identifiers; the four columns are background, UI/ship, hazard, reward.
+# Stable save identifiers; each theme defines its background and foreground.
 const SCHEMES := {
-	"defaultamber": ["Default Amber", "#120b08", "#ffb32e", "#ff8c24", "#ffb32e"],
-	"greenterminal": ["Green Terminal", "#050D08", "#75FF85", "#FF866B", "#FFF0A3"],
-	"arcticradar": ["Arctic Radar", "#06121C", "#91E8FF", "#FF716B", "#FFE39A"],
-	"synthwavesunset": ["Synthwave Sunset", "#160B25", "#57F5E3", "#FF689C", "#FFE078"],
-	"lunarmonochrome": ["Lunar Monochrome", "#090C12", "#EDF2FA", "#FF856B", "#A5DDFF"],
-	"martiandust": ["Martian Dust", "#180D0B", "#FFD5AC", "#FF695E", "#8FF3DC"],
-	"deepseasonar": ["Deep-Sea Sonar", "#031414", "#66F2C2", "#FF8C86", "#FFE596"],
-	"ultraviolet": ["Ultraviolet", "#10091D", "#D5B4FF", "#FF805E", "#BCFF76"],
-	"solarflare": ["Solar Flare", "#160B08", "#FFF1BB", "#FF705C", "#72EEFF"],
-	"bubblegumarcade": ["Bubblegum Arcade", "#190D1C", "#FFBCE6", "#FFA15F", "#86FFE0"],
-	"electricblueprint": ["Electric Blueprint", "#06112B", "#A7DFFF", "#FF8980", "#FFE56B"],
+	"defaultamber": ["Default Amber", "#120b08", "#ffb32e"],
+	"greenterminal": ["Green Terminal", "#050D08", "#75FF85"],
+	"arcticradar": ["Arctic Radar", "#06121C", "#91E8FF"],
+	"synthwavesunset": ["Synthwave Sunset", "#160B25", "#57F5E3"],
+	"lunarmonochrome": ["Lunar Monochrome", "#090C12", "#EDF2FA"],
+	"martiandust": ["Martian Dust", "#180D0B", "#FFD5AC"],
+	"deepseasonar": ["Deep-Sea Sonar", "#031414", "#66F2C2"],
+	"ultraviolet": ["Ultraviolet", "#10091D", "#D5B4FF"],
+	"solarflare": ["Solar Flare", "#160B08", "#FFF1BB"],
+	"bubblegumarcade": ["Bubblegum Arcade", "#190D1C", "#FFBCE6"],
+	"electricblueprint": ["Electric Blueprint", "#06112B", "#A7DFFF"],
 }
 
 var id := "defaultamber"
@@ -34,8 +34,8 @@ func _init(value := "defaultamber") -> void:
 	var scheme: Array = SCHEMES[id]
 	background = Color(scheme[1])
 	primary = Color(scheme[2])
-	hazard = Color(scheme[3])
-	reward = Color(scheme[4])
+	hazard = Color("#ff8c24") if id == "defaultamber" else primary.darkened(0.15)
+	reward = primary if id == "defaultamber" else primary.lightened(0.12)
 
 # Preserve every original amber shade, deriving secondary tones only for new schemes.
 func color(original: String) -> Color:

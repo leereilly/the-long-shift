@@ -150,8 +150,8 @@ func _update_mode() -> void:
 	material_crt.set_shader_parameter("hdr_effects_enabled", hdr_effects)
 	effects_source.render_target_update_mode = SubViewport.UPDATE_ALWAYS if hdr_effects else SubViewport.UPDATE_DISABLED
 	effects_canvas.queue_redraw()
-	# Keep simulated title artwork off the flight instruments, without editing preferences.
-	material_crt.set_shader_parameter("burn_in", 0.0 if active_screen == "game" else settings.burn_in)
+	# Keep ghost text off the clean title and flight instruments without editing preferences.
+	material_crt.set_shader_parameter("burn_in", 0.0 if active_screen in ["game", "title"] else settings.burn_in)
 	if not animated:
 		material_crt.set_shader_parameter("motion_vector", Vector2.ZERO)
 

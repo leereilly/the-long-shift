@@ -995,8 +995,6 @@ func _draw_title_art() -> void:
 		draw_arc(center, 340, 0, TAU, 100, Color(AMBER, 0.035), 1, true)
 		return
 	draw_texture(TITLE_ART, Vector2.ZERO)
-	_text(Vector2(368, 434), "EARTH / DEPARTED", 12, MUTED)
-	_text(Vector2(1210, 445), "PILOT / ONLINE", 12, HONEY)
 
 func _draw_world() -> void:
 	var l := world.level

@@ -1820,16 +1820,9 @@ func _test_interface_and_focus() -> void:
 		"CRT output fills the display even when moved accidentally in the editor")
 	check(display.effects_enabled and game.ui.crt.mouse_filter == Control.MOUSE_FILTER_IGNORE,
 		"CRT finish is enabled and the output does not consume GUI events")
-	var version := game.ui.root.find_child("BuildVersion", true, false) as Label
-	check(version != null and version.text.begins_with("VERSION ")
-		and version.text.trim_prefix("VERSION ").is_valid_hex_number(false),
-		"the start screen shows the build's Git SHA")
-	if version != null:
-		check(version.get_global_rect().position.x == 64.0
-			and version.get_global_rect().position.y > 850.0
-			and version.get_global_rect().end.y <= 890.0
-			and version.mouse_filter == Control.MOUSE_FILTER_IGNORE,
-			"the version stays inset at bottom left without intercepting menu input")
+	check(game.ui.root.find_children("*", "Label", true, false).is_empty()
+		and game.ui.buttons.size() == 5 and game.ui.buttons.back().text == "05    EXIT GAME",
+		"the main menu keeps its five actions without slogans, status, or text below Exit")
 	game.progress.data.campaign_intro_seen = true
 	game._on_action("play", 0)
 	game._finish_startup()
@@ -1856,10 +1849,10 @@ func _test_interface_and_focus() -> void:
 	game.pilot.avatar = GitHubPilot.amber_avatar(portrait)
 	game.ui.title(game.progress)
 	check(game.ui.root.find_child("PilotBadge", true, false) == null,
-		"the menu keeps its original header instead of showing the gameplay identity")
+		"the clean main menu omits the gameplay identity")
 	game.ui.game_hud(game.levels[18], 18, false, false)
 	check(game.ui.root.find_child("BuildVersion", true, false) == null,
-		"the start-screen version does not leak into gameplay")
+		"the removed main-menu version does not appear in gameplay")
 	await process_frame
 	await process_frame
 	var badge := game.ui.root.find_child("PilotBadge", true, false) as Control
@@ -1929,10 +1922,11 @@ func _test_interface_and_focus() -> void:
 		and game.ui.buttons[12].text.contains("GREEN TERMINAL")
 		and game.ui.buttons[12].has_focus(), "Shift navigation cycles and retains focus on the saved scheme")
 	check(game.INK == Color("#050d08") and game.PHOSPHOR == Color("#75ff85")
-		and game.ORANGE == Color("#ff866b") and game.REWARD == Color("#fff0a3")
+		and absf(wrapf(game.ORANGE.h - game.PHOSPHOR.h, -0.5, 0.5)) < 0.01
+		and absf(wrapf(game.REWARD.h - game.PHOSPHOR.h, -0.5, 0.5)) < 0.01
 		and game.ui.TEXT == game.PHOSPHOR
 		and game.ui.buttons[12].get_theme_color("font_color") == game.ui.TEXT,
-		"selection immediately changes independent gameplay roles and actual menu styling")
+		"selection immediately applies one theme hue to gameplay roles and menu styling")
 	var theme_save := FlightProgress.new()
 	theme_save.save_path = temporary_save
 	theme_save.load_save()
@@ -2410,9 +2404,13 @@ func _test_crt_lifecycle(display: CRTDisplay) -> void:
 		"pausing disables feedback and invalidates lingering frames")
 	check(is_equal_approx(float(display.material_crt.get_shader_parameter("burn_in")), float(values.burn_in)),
 		"leaving gameplay restores the individual simulated burn-in preference")
+	display.set_screen("title")
+	check(float(display.material_crt.get_shader_parameter("burn_in")) == 0.0
+		and display.settings.burn_in == values.burn_in,
+		"the clean title suppresses ghost text without changing the saved burn-in setting")
 	display.set_screen("game")
 	check(float(display.material_crt.get_shader_parameter("burn_in")) == 0.0 and display.settings.burn_in == values.burn_in,
-		"game-only burn-in suppression preserves settings and the rest of the CRT profile")
+		"gameplay burn-in suppression preserves settings and the rest of the CRT profile")
 	values.reduced_motion = true
 	display.apply_settings(values)
 	check(not display.history_enabled and not display.material_crt.get_shader_parameter("animated"),
