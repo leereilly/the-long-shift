@@ -71,7 +71,8 @@
   ],
   "loop": 0,
   "motion": "Fixed pivot, 2.6-degree periodic rock; left aft jet turns nose left, right aft jet turns nose right.",
-  "alpha": "Lossless WebP has full alpha. GIF has binary alpha, disposal 2, no matte.",
+  "alpha": "Lossless WebP has full alpha. GIF uses ordered binary-alpha dithering, disposal 2, no matte.",
+  "backdrop": "Seeded ink cloud with irregular feathered edges and transparent star pinholes; no baked page color.",
   "lettering": "Unmodified, stationary, no ship/letter alpha overlap in any frame.",
   "exports": [
     "logo-thrusters-3840.png",
