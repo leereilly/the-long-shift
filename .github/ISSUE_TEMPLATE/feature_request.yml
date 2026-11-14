@@ -1,0 +1,66 @@
+name: "✨ Feature request"
+description: Suggest a new feature or improvement.
+title: "[Feature]: "
+labels:
+  - enhancement
+  - needs-triage
+body:
+  - type: textarea
+    id: feature-summary
+    attributes:
+      label: What's your idea?
+      description: Creative ideas are welcome! Briefly describe your feature or improvement. Suggestions are reviewed, but implementation isn't guaranteed.
+    validations:
+      required: true
+  - type: textarea
+    id: player-benefit
+    attributes:
+      label: What would it improve for players?
+      description: Explain the problem it solves or how it would make playing better.
+    validations:
+      required: true
+  - type: textarea
+    id: proposed-behavior
+    attributes:
+      label: How should it work?
+      description: Describe what players would see or do. Mention the game mode, flight, or platform if relevant.
+    validations:
+      required: true
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      description: Pick the closest match.
+      options:
+        - Gameplay
+        - Controls
+        - UI/UX
+        - Graphics/Visuals
+        - Audio/Music
+        - Accessibility
+        - Performance
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: examples-references
+    attributes:
+      label: Examples, mockups, or references
+      description: Share links or click this box and drag in images that help explain your idea.
+    validations:
+      required: false
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Have you thought of other ways to solve this, or tried a workaround?
+    validations:
+      required: false
+  - type: checkboxes
+    id: existing-feature-search
+    attributes:
+      label: Check existing issues
+      description: Please search open and closed issues before suggesting.
+      options:
+        - label: I searched existing issues to check whether this idea has already been suggested.
+          required: true

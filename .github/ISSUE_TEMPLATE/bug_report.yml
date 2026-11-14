@@ -1,0 +1,88 @@
+name: "🐛 Bug report"
+description: Report something that isn't working correctly.
+title: "[Bug]: "
+labels:
+  - bug
+  - needs-triage
+body:
+  - type: input
+    id: game-version
+    attributes:
+      label: Game version
+      description: Copy VERSION from the bottom-left of the main menu. For NES builds, use the source revision; if unavailable, say unknown.
+      placeholder: "abc1234"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      description: Where are you playing?
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Web (browser)
+        - NES (emulator or hardware)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: actual-behavior
+    attributes:
+      label: What happened?
+      description: Tell us what went wrong, including the flight or game mode if relevant.
+      placeholder: After retrying the flight, the rocket...
+    validations:
+      required: true
+  - type: textarea
+    id: expected-behavior
+    attributes:
+      label: What did you expect?
+      description: Tell us what you thought should happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction-steps
+    attributes:
+      label: Steps to reproduce
+      description: List the steps so we can try the same thing.
+      placeholder: |
+        1. Choose a game mode and flight.
+        2. ...
+        3. Notice the problem.
+    validations:
+      required: true
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often does it happen?
+      options:
+        - Always
+        - Often
+        - Sometimes
+        - Once
+    validations:
+      required: false
+  - type: textarea
+    id: screenshots-video
+    attributes:
+      label: Screenshots or video
+      description: Click this box, then drag and drop screenshots or a video here. Links work too.
+    validations:
+      required: false
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Anything else?
+      description: Browser or OS version, emulator, keyboard/controller details, settings, error messages, logs, or save files can help. Leave out private information.
+    validations:
+      required: false
+  - type: checkboxes
+    id: existing-bug-search
+    attributes:
+      label: Check existing issues
+      description: Please search open and closed issues before reporting.
+      options:
+        - label: I searched existing issues to check whether this bug has already been reported.
+          required: true
