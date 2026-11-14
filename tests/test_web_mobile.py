@@ -120,6 +120,90 @@ class WebMobileTests(unittest.TestCase):
             self.assertFalse(page.locator("#touch-bar").is_visible())
             self.assertFalse(page.locator("#rotate").is_visible())
 
+    def test_native_username_editor_and_screen_cleanup(self):
+        self.page.evaluate("""() => {
+            window.names = [];
+            window.shiftHappensUsernameChanged = value => names.push(value);
+            window.shiftHappensSetScreen('pilot');
+            window.shiftHappensSetUsername('PreviousPilot', true);
+        }""")
+        self.page.locator("#touch-name").tap()
+        field = self.page.get_by_role("textbox", name="Pilot username")
+        field.tap()
+        field.fill("MobilePilot")
+        self.assertEqual(self.page.evaluate("names"), ["MobilePilot"])
+        self.page.get_by_role("button", name="Done", exact=True).tap()
+        self.assertFalse(field.is_visible())
+        self.page.locator("#touch-name").tap()
+        self.assertEqual(field.input_value(), "MobilePilot")
+        self.page.evaluate("shiftHappensSetScreen('game')")
+        self.assertFalse(field.is_visible())
+        self.assertFalse(self.page.locator("#touch-name").is_visible())
+        self.assertEqual(self.page.evaluate("events"), [])
+
+    def test_username_editor_disabled_during_lookup(self):
+        self.page.evaluate("""() => {
+            window.shiftHappensSetScreen('pilot');
+            window.shiftHappensSetUsername('MobilePilot', false);
+        }""")
+        self.assertTrue(self.page.locator("#touch-name").is_disabled())
+        self.page.evaluate("shiftHappensEditUsername()")
+        self.assertFalse(self.page.get_by_role("textbox", name="Pilot username").is_visible())
+
+    def test_small_phone_toolbar_does_not_cover_game(self):
+        self.page.set_viewport_size({"width": 568, "height": 320})
+        for screen in ("game", "pilot"):
+            self.page.evaluate("shiftHappensSetScreen", screen)
+            self.page.wait_for_function("""() => {
+                const canvas = document.querySelector('#canvas').getBoundingClientRect();
+                const toolbar = document.querySelector('#touch-bar').getBoundingClientRect();
+                return canvas.bottom <= toolbar.top + 1;
+            }""")
+            self.assertTrue(self.page.locator("#touch-fullscreen").is_visible())
+            self.assertTrue(self.page.locator("#touch-back").is_visible())
+
+    def test_fullscreen_is_opt_in_and_failure_keeps_game_playable(self):
+        self.page.evaluate("""() => {
+            window.fullscreenRequests = 0;
+            document.documentElement.requestFullscreen = () => {
+                fullscreenRequests++;
+                return Promise.reject(new Error('Blocked by host'));
+            };
+        }""")
+        self.assertEqual(self.page.evaluate("fullscreenRequests"), 0)
+        self.page.locator("#touch-fullscreen").tap()
+        self.page.wait_for_function("fullscreenRequests === 1")
+        self.assertIn("Fullscreen unavailable", self.page.locator("#touch-help").inner_text())
+        self.assertTrue(self.page.locator("#canvas").is_visible())
+        self.touches("touchStart", [(1, 100, 150), (2, 700, 150)])
+        self.touches("touchEnd", [])
+        self.assertEqual(self.page.evaluate("events"),
+                         [[0, True], [1, True], [0, False], [1, False]])
+
+    def test_fullscreen_contains_toolbar_and_can_be_exited(self):
+        # Headless Chrome can reject fullscreen even with a trusted user gesture.
+        self.page.evaluate("""() => {
+            let active = null;
+            Object.defineProperty(document, 'fullscreenElement', {get: () => active});
+            document.documentElement.requestFullscreen = function() {
+                active = this;
+                document.dispatchEvent(new Event('fullscreenchange'));
+                return Promise.resolve();
+            };
+            document.exitFullscreen = () => {
+                active = null;
+                document.dispatchEvent(new Event('fullscreenchange'));
+                return Promise.resolve();
+            };
+        }""")
+        self.page.locator("#touch-fullscreen").tap()
+        self.page.wait_for_function("document.fullscreenElement === document.documentElement")
+        self.assertEqual(self.page.locator("#touch-fullscreen").inner_text(), "Exit full")
+        self.assertTrue(self.page.locator("#touch-back").is_visible())
+        self.page.locator("#touch-fullscreen").tap()
+        self.page.wait_for_function("!document.fullscreenElement")
+        self.assertEqual(self.page.locator("#touch-fullscreen").inner_text(), "Fullscreen")
+
     def test_export_campaign_touch_audio_and_rotation(self):
         web = ROOT / "build/web"
         self.assertTrue((web / "index.html").is_file(), "Run bash tools/export_web.sh first")
@@ -142,8 +226,31 @@ class WebMobileTests(unittest.TestCase):
             self.page.wait_for_function("document.querySelector('#touch-back').textContent === 'Skip'")
             self.page.locator("#touch-back").tap()
             self.page.wait_for_function("document.querySelector('#touch-back').textContent === 'Back'")
-            self.page.touchscreen.tap(left + width * 0.575, box["height"] * 0.55)
+            self.page.evaluate("""() => {
+                window.syncedNames = [];
+                const original = window.shiftHappensSetUsername;
+                window.shiftHappensSetUsername = (value, editable) => {
+                    syncedNames.push([value, editable]);
+                    original(value, editable);
+                };
+            }""")
+            self.page.touchscreen.tap(left + width * 0.5, box["height"] * 0.365)
+            field = self.page.get_by_role("textbox", name="Pilot username")
+            field.wait_for(state="visible")
+            field.tap()
+            self.page.keyboard.type("MobilePilot")
+            self.assertEqual(field.input_value(), "MobilePilot")
+            self.assertEqual(self.page.evaluate("syncedNames.at(-1)"), ["MobilePilot", True])
+            self.page.get_by_role("button", name="Done", exact=True).tap()
+            self.page.locator("#touch-name").tap()
+            self.assertEqual(field.input_value(), "MobilePilot")
+            self.page.keyboard.press("Enter")
+            field.wait_for(state="hidden")
+            self.page.touchscreen.tap(left + width * 0.5, box["height"] * 0.625)
             self.page.wait_for_function("document.querySelector('#touch-back').textContent === 'Pause'")
+            self.assertFalse(self.page.locator("#touch-name").is_visible())
+            self.assertFalse(field.is_visible())
+            self.page.wait_for_function("window.shiftHappensUsernameChanged === null")
             self.page.evaluate("""() => {
                 window.events = [];
                 const original = window.shiftHappensInput;

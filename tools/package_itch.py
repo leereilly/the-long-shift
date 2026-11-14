@@ -61,6 +61,8 @@ Open http://localhost:8765 in a current browser with WebGL 2.
 Optimized for desktop; mobile is playable in landscape.
 Hold the left 50% to turn left, right 50% to turn right, both halves to thrust.
 Release both to coast. Tap menu buttons; use the Pause/Back toolbar.
+Tap the username field or Enter name for the phone keyboard; Done returns to
+the optional avatar/name/guest choices. Fullscreen is optional and browser-dependent.
 This build is single-threaded; SharedArrayBuffer and COOP/COEP are not required.
 Click or tap the game to focus it; audio starts after your first interaction.
 Browser progress is stored separately from desktop progress.
@@ -73,7 +75,11 @@ These are release exports, not source archives. No upload has been performed.
 1. On the itch.io Edit game page, select Kind of project: HTML.
 2. Upload shift-happens-web.zip. Mark "This file will be played in the browser".
    index.html is at the ZIP root. Use an embedded size of 960 x 600 (16:10),
-   enable the fullscreen button. Mobile play uses landscape touch controls.
+   enable Mobile Friendly. Choose Embed in page with Click to Play for optional
+   fullscreen on desktop; the bottom-right host fullscreen button is optional.
+   itch.io always uses its fullscreen launch layout on mobile. This is separate
+   from browser-native fullscreen, which the game's mobile toolbar can request.
+   Browsers that block the native API can still play in landscape.
    SharedArrayBuffer support is not required: this build uses no web threads.
 3. Upload the other ZIPs as downloadable files and select their platform tags:
    shift-happens-windows-x86_64.zip: Windows
@@ -81,7 +87,8 @@ These are release exports, not source archives. No upload has been performed.
    shift-happens-linux-x86_64.zip: Linux
 4. Keep the page in Draft until tested on itch.io in its actual iframe.
    Test keyboard focus, both Shift keys, two-finger touch, portrait rotation,
-   pause/resume, sound and saved progress on desktop and mobile.
+   pause/resume, native username entry, optional fullscreen, sound and saved
+   progress on desktop and mobile.
    macOS is ad-hoc signed, not notarized. Windows is not publisher-signed.
 5. To enable campaign-flow-v3 leaderboards, first publish matching backend
    manifests from docs/campaign-flow-manifests.json. The time-score backend

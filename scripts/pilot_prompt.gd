@@ -17,6 +17,7 @@ var continue_button: Button
 var lookup_button: Button
 var stage := "identify"
 var _fan_tween: Tween
+var _web_username_callback: JavaScriptObject
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -86,6 +87,39 @@ func _ready() -> void:
 	_update_fan(username.text)
 	username.grab_focus()
 	username.select_all()
+	if OS.has_feature("web") and bool(JavaScriptBridge.eval("window.shiftHappensTouch === true")):
+		username.virtual_keyboard_enabled = false
+		_web_username_callback = JavaScriptBridge.create_callback(_web_username_changed)
+		JavaScriptBridge.get_interface("window").shiftHappensUsernameChanged = _web_username_callback
+		username.gui_input.connect(_username_input)
+		_sync_web_username()
+
+func _exit_tree() -> void:
+	if _web_username_callback != null:
+		var window := JavaScriptBridge.get_interface("window")
+		window.shiftHappensUsernameChanged = null
+		if window.shiftHappensSetUsername != null:
+			window.shiftHappensSetUsername("", false)
+
+func _username_input(event: InputEvent) -> void:
+	if (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed
+		or event is InputEventScreenTouch and event.pressed):
+		var window := JavaScriptBridge.get_interface("window")
+		if window.shiftHappensEditUsername != null:
+			window.shiftHappensEditUsername()
+
+func _web_username_changed(arguments: Array) -> void:
+	if arguments.is_empty() or not username.editable or stage == "complete":
+		return
+	username.text = str(arguments[0]).left(username.max_length)
+	_edited(username.text)
+
+func _sync_web_username() -> void:
+	if _web_username_callback == null:
+		return
+	var window := JavaScriptBridge.get_interface("window")
+	if window.shiftHappensSetUsername != null:
+		window.shiftHappensSetUsername(username.text, username.editable and stage != "complete")
 
 func _label(value: String, font_size: int) -> Label:
 	var label := Label.new()
@@ -109,6 +143,7 @@ func _edited(value: String) -> void:
 		avatar.texture = null
 		status.text = "Look up this handle to use its avatar."
 	_update_fan(value)
+	_sync_web_username()
 
 func _update_fan(value: String) -> void:
 	var is_elon := value.strip_edges().trim_prefix("@").to_lower() == "elonmusk"
@@ -135,6 +170,7 @@ func submit() -> void:
 	_update_fan(username.text)
 	stage = "checking"
 	username.editable = false
+	_sync_web_username()
 	lookup_button.disabled = true
 	status.text = "Looking up GitHub profile and avatar..."
 	pilot.lookup(username.text)
@@ -143,6 +179,7 @@ func _resolved(outcome: String, message: String) -> void:
 	if stage != "checking":
 		return
 	username.editable = true
+	_sync_web_username()
 	lookup_button.disabled = false
 	if outcome == "valid":
 		stage = "verified"

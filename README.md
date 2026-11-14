@@ -59,10 +59,27 @@ applies only to the generated loop, not this recording.
 screen** to rotate left and the **right 50%** to rotate right. Hold both halves
 with two fingers to thrust; release both to coast. Tap menu buttons directly.
 The touch toolbar provides Pause/Back and persistent control instructions.
+On the pilot screen, tap the username field or **Enter name** to open a native
+text field with the phone keyboard, then tap **Done** to return to the avatar,
+name-only, or guest choices. No account or username is required.
+**Fullscreen** is opt-in; **Exit full** returns to the embedded view. The whole
+page enters fullscreen so touch controls remain available. Browsers or embeds
+that do not allow fullscreen can still play in landscape, including iPhones
+without page-fullscreen support. Fullscreen cannot be forced by the game:
+the browser requires a user gesture and the host iframe must permit it.
 Hold both halves to skip a story scene, then release before skipping again.
 Portrait mode asks you to rotate and safely pauses an active flight; rotating
 back does not automatically resume. Touch hints replace keyboard control names,
 and the layout leaves room for phone safe areas. Desktop controls are unchanged.
+
+For itch.io uploads, enable **Mobile Friendly** and choose **Embed in page**
+with **Click to Play** for optional fullscreen on desktop. The bottom-right
+host fullscreen button is optional. [itch.io always uses its fullscreen launch
+layout on mobile](https://itch.io/docs/creators/html5#support-for-mobile-html5-games),
+regardless of the desktop setting; this is separate from browser-native
+fullscreen. For mobile play without that host layout, use the standalone
+[browser version](https://leereilly.net/shift-happens/). Test the actual itch.io
+embed: its permissions can differ from the standalone web page.
 
 | Physical keys | In flight | In menus |
 | --- | --- | --- |
