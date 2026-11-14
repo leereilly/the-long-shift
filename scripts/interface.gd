@@ -262,6 +262,10 @@ func title(progress: FlightProgress) -> void:
 	wordmark.accessibility_name = "SHIFT HAPPENS"
 	brand.add_child(wordmark)
 	brand.add_child(_label("Two keys. One rocket. Zero brakes.", 23, TEXT))
+	var story_hook := _label("A one-way launch. An unsolicited upgrade.\nHelp Starman get home.", 19, TEXT)
+	story_hook.name = "TitleStoryHook"
+	story_hook.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	brand.add_child(story_hook)
 	online_status = _label("", 15, MUTED)
 	online_status.name = "OnlineScoreStatus"
 	online_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

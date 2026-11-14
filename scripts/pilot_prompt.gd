@@ -40,9 +40,11 @@ func _ready() -> void:
 	var form := VBoxContainer.new()
 	form.add_theme_constant_override("separation", 18)
 	panel.add_child(form)
-	form.add_child(_label("CAMPAIGN / PILOT REGISTRY", 16))
-	form.add_child(_label("Who's flying this thing?", 38))
-	form.add_child(_label("Enter your GitHub username for your in-flight avatar.", 21))
+	form.add_child(_label("TESLOP / PILOT IDENTITY RECOVERY", 16))
+	var heading := _label("Starman is awake. Who's at the wheel?", 32)
+	heading.name = "PilotHeading"
+	form.add_child(heading)
+	form.add_child(_label("Restore your pilot identity with a GitHub handle, or stay Starman.", 20))
 	username = LineEdit.new()
 	username.placeholder_text = "@github-username"
 	username.accessibility_name = "GitHub username"
@@ -75,7 +77,7 @@ func _ready() -> void:
 	lookup_button = _button(buttons, "LOOK UP AVATAR", submit)
 	continue_button = _button(buttons, "START CAMPAIGN", _finish)
 	continue_button.disabled = true
-	_button(buttons, "PLAY AS GUEST", _guest)
+	_button(buttons, "STAY STARMAN / GUEST", _guest)
 	_button(buttons, "BACK", _cancel)
 	_button(form, "USE NAME WITHOUT GITHUB LOOKUP", _use_name)
 	form.add_child(_label(CampaignScoreProtocol.NOTICE, 16))

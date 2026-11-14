@@ -17,6 +17,7 @@ const KONAMI_CODE := [KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, K
 const ATTRACT_SECONDS := 10.0
 
 var world := FlightWorld.new()
+var crash_messages := preload("res://scripts/crash_messages.gd").new()
 var levels: Array[Dictionary] = Campaign.all()
 var progress := FlightProgress.new()
 var audio: FlightSynth
@@ -544,6 +545,7 @@ func _fresh_seed() -> int:
 func _launch(index: int, endless: bool, seed_value := -1) -> void:
 	if not endless and not progress.is_unlocked(index):
 		return
+	crash_messages.clear_history()
 	level_index = index
 	flight_seed = seed_value if seed_value >= 0 else _fresh_seed()
 	var ranked_seed := scores.ranked_seed(index, pilot.login, bool(progress.data.settings.practice)) if not endless else -1
@@ -677,7 +679,7 @@ func _feedback(event: Dictionary) -> void:
 				(world.level.get("precision", false) and impact_position.distance_to(world.level.exit) <= 350.0)
 				or (world.level.has("cargo") and not world.cargo_delivered
 					and impact_position.distance_to(world.level.delivery) <= 350.0))
-			_notice(FlightWorld.failure_advice(event.reason, float(event.impact_speed), near_dock))
+			_notice(crash_messages.select(event, near_dock, "%d:%d" % [level_index, flight_seed]))
 			notice_timer = 4.5
 		"complete":
 			_bank_distance()

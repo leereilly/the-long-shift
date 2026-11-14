@@ -13,6 +13,32 @@ Gameplay graphics, particles, and arcade sounds are generated at runtime; the
 title artwork and endless-mode soundtrack are bundled with the game.
 No account, network, or backend is required to play.
 
+## Story
+
+A one-way launch. An unsolicited upgrade. A very long drive home.
+
+In 2018, **ANAL MUSK** sends a **TESLOP** roadster into space for a publicity
+stunt. Nobody tells its sentient driver, **Starman**, that there is no return
+trip. Years later, a **0FUX News** broadcast wakes him: TESLOP's new flying-car
+stunt is all over social media. Rocket boosters. On a car. Finally, a way home.
+
+Before Starman can ask, an automatic update turns his obsolete roadster into
+a rocket. Two Shift keys. No brakes. Now help him get home, collecting space
+debris and putting Starlunk satellites back into orbit along the way.
+Return postage not included.
+
+The opening follows the drifting car, viral news broadcast, Starman's awakening,
+and a fake firmware installer that teaches rotation, thrust, coasting and
+counter-thrust braking. The pilot-identity screen then lets you use an optional
+GitHub handle/avatar or **stay Starman and play as a guest**. The download is
+fictional, not a real software update. Hold both Shift keys to skip one scene;
+release them before skipping again, or press Esc to leave the story.
+
+This is an unofficial parody inspired by the real 2018 space-roadster launch.
+The characters, flying-car broadcast and automatic upgrade are fictional, not
+claims about real announcements or endorsements. The current story images are
+placeholders pending replacement artwork.
+
 ## Music credit
 
 Endless mode features **[Pondering the Cosmos](https://opengameart.org/content/pondering-the-cosmos)**
@@ -48,6 +74,27 @@ A new encounter type arrives every third flight, then returns in later flights:
 | 18 | Mixed traffic | Combines all five established encounter types |
 web
 
+
+### Crash messages
+
+Edit `data/crash_messages.yaml` to change the crash quips. Each condition has a
+list of quoted messages; extra entries are chosen randomly without changing
+gameplay randomness. This dependency-free reader supports only top-level keys
+and indented lists of single- or double-quoted strings, plus whole-line comments.
+Double apostrophes inside single quotes; use `\"` inside double quotes.
+Missing/empty conditions fall back to `generic`, then the original flight advice.
+Restart the game after editing; rebuild published web exports to include changes.
+
+Repeat collisions with the same obstacle use `repeat_obstacle` from the second
+hit onward, replacing `{obstacle}` with its type. History survives automatic and
+practice-checkpoint retries, but clears on a new launch; different procedural
+seeds are tracked separately. Then priority is fast dock approach (the existing
+cowboy line), cargo loss, fuel exhaustion, wreckage/drone collisions, narrow
+opening edges, low-speed bumps, sideways drift, high-speed walls, and generic.
+Low speed is at most 95 m/s; high-speed walls start at 220 m/s. Sideways means
+travel is 60-120 degrees from the nose above 95 m/s. Narrow edges are the tips
+of paired walls with an opening 22-160 units wide. Messages remain visible for
+4.5 seconds without delaying the existing half-second retry.
 
 ### Campaign scoring
 

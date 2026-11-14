@@ -39,6 +39,20 @@ func _frames(display: CRTDisplay, count: int, dt := 1.0 / 60.0) -> void:
 		await process_frame
 		RenderingServer.force_draw(false, dt)
 
+func _check_story_layout(display: CRTDisplay, screen: Control, stage: String) -> void:
+	var original_size := root.size
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		await _frames(display, 2)
+		var fits := true
+		for label: Node in screen.find_children("*", "Label", true, false):
+			if (label as Label).is_visible_in_tree():
+				fits = fits and Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(
+					(label as Label).get_global_rect())
+		check(fits, "%s story text stays inside the viewport at %s" % [stage, viewport_size])
+	root.size = original_size
+	await _frames(display, 2)
+
 func _sample(texture: Texture2D, content_position: Vector2) -> Color:
 	var image := texture.get_image()
 	var p := Vector2i(content_position / CRTDisplay.CONTENT_SIZE * Vector2(image.get_size()))
@@ -58,6 +72,28 @@ func _has_color(texture: Texture2D, area: Rect2, expected: Color, tolerance := 0
 				absf(pixel.b - expected.b))) < tolerance:
 				return true
 	return false
+
+func _test_crash_messages(display: CRTDisplay, game: Node) -> void:
+	game._launch(0, false)
+	var original_size := root.size
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		for reason: String in ["CARGO LOST", "OUT OF FUEL"]:
+			game.world.state = FlightWorld.State.DEAD
+			game._feedback({"type": "death", "reason": reason, "impact_speed": 0.0,
+				"position": game.world.position})
+			game._process(0.01)
+			await _frames(display, 2)
+			var toast: Label = game.ui.toast
+			check(toast.text == game.notice_text and not toast.text.is_empty()
+				and Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(toast.get_global_rect())
+				and toast.get_minimum_size().x <= CRTDisplay.CONTENT_SIZE.x - 320,
+				"long crash quip fits and reaches HUD at %s: %s" % [viewport_size, reason])
+			check(_has_color(display.source.get_texture(),
+				Rect2(toast.global_position, Vector2(toast.size.x, 35)), game.AMBER),
+				"crash quip renders visible text at %s" % viewport_size)
+	root.size = original_size
+	game._launch(0, false)
 
 func _test_all_stars_ghost(display: CRTDisplay, game: Node) -> void:
 	game.progress.data.records["0"] = {
@@ -477,6 +513,10 @@ func _run() -> void:
 	check(startup.adrift_label.is_visible_in_tree()
 		and startup.adrift_label.get_global_rect().end.y < startup.skip_hint.get_global_rect().position.y,
 		"the native live adrift counter fits above the opening screen's skip instructions")
+	var launch_story := startup.find_child("LaunchStory", true, false) as Label
+	check(launch_story.get_global_rect().end.y <= space.get_global_rect().position.y,
+		"the launch setup fits above the floating car without overlapping it")
+	await _check_story_layout(display, startup, "launch")
 	var before_counter := startup.adrift_label.text
 	OS.delay_msec(1100)
 	startup._process(0.0)
@@ -489,6 +529,11 @@ func _run() -> void:
 	check(before_stars != after_stars, "the starfield visibly drifts and twinkles behind the car")
 	startup._process(8.0)
 	await _frames(display, 2)
+	var reaction := startup.find_child("NewsReaction", true, false) as Label
+	check(reaction.is_visible_in_tree()
+		and reaction.get_global_rect().end.y < startup.skip_hint.get_global_rect().position.y,
+		"Starman's news reaction remains readable above the skip hint")
+	await _check_story_layout(display, startup, "news")
 	check(root.get_texture().get_image().save_png("res://build/qa/story-bubble.png") == OK,
 		"capture the flying-bubble broadcast as the first screen")
 	startup._process(8.0)
@@ -497,6 +542,7 @@ func _run() -> void:
 	check(startup.skip_hint.get_global_rect().end.y <= CRTDisplay.CONTENT_SIZE.y
 		and startup.skip_hint.is_visible_in_tree(),
 		"terminal skip instructions remain visible within the game viewport")
+	await _check_story_layout(display, startup, "awakening")
 	check(root.get_texture().get_image().save_png("res://build/qa/startup-terminal.png") == OK,
 		"capture Starman's update as the second screen with native Godot text")
 	startup._process(4.0)
@@ -507,13 +553,22 @@ func _run() -> void:
 	startup._process(9.0)
 	await _frames(display, 2)
 	var mission := startup.find_child("HomeMessage", true, false) as Label
+	var instructions := startup.find_child("FlightInstructions", true, false) as Label
+	check(instructions.is_visible_in_tree()
+		and instructions.get_global_rect().end.y <= startup.output.get_global_rect().position.y,
+		"the installer instructions do not overlap the staged installation log")
 	check(mission.is_visible_in_tree() and mission.get_global_rect().end.y < CRTDisplay.CONTENT_SIZE.y - 32,
 		"the complete mission message fits within the installation screen")
+	await _check_story_layout(display, startup, "installed")
 	check(root.get_texture().get_image().save_png("res://build/qa/story-installed.png") == OK,
 		"capture installed thrusters and the native Godot mission message")
 	startup._process(14.0)
 	await _frames(display, 4)
 	var version := game.ui.root.find_child("BuildVersion", true, false) as Label
+	var story_hook := game.ui.root.find_child("TitleStoryHook", true, false) as Label
+	check(story_hook.is_visible_in_tree()
+		and story_hook.get_global_rect().end.y < game.ui.online_status.get_global_rect().position.y,
+		"the title's story hook fits above the online score status")
 	check(version != null and version.is_visible_in_tree()
 		and _has_color(display.source.get_texture(), version.get_global_rect(), game.ui.MUTED, 0.15),
 		"the start-screen Git revision renders in the bottom-left corner")
@@ -531,6 +586,7 @@ func _run() -> void:
 	check(pilot_prompt.fan.is_visible_in_tree()
 		and pilot_prompt.fan.get_global_rect().end.x < CRTDisplay.CONTENT_SIZE.x - 32,
 		"the Elon greeting is visible and fits inside the campaign identity prompt")
+	await _check_story_layout(display, pilot_prompt, "pilot identity")
 	check(root.get_texture().get_image().save_png("res://build/qa/campaign-pilot.png") == OK,
 		"capture native username entry and the case-insensitive Elon greeting")
 	pilot_prompt._guest()
@@ -747,6 +803,7 @@ func _run() -> void:
 	final_plate.material = display.material_crt
 	probe.add_child(final_plate)
 	await _test_no_minimap(display, game)
+	await _test_crash_messages(display, game)
 	await _test_all_stars_ghost(display, game)
 	await _test_palettes(display, game, probe.get_texture())
 	await _test_hazards(display, game)

@@ -147,8 +147,11 @@ func step(dt: float, left: bool, right: bool) -> void:
 		if clearance(position, RADIUS, elapsed, false) <= 0.0:
 			_die("HULL BREACH")
 			return
-	if FlightHazards.swept_collision(hazards, previous_position, position, RADIUS):
-		_die("HULL BREACH")
+	var hazard_hit := FlightHazards.swept_contact(hazards, previous_position, position, RADIUS)
+	if hazard_hit >= 0:
+		var actor: Dictionary = hazards[hazard_hit]
+		_die("HULL BREACH", {"obstacle_kind": actor.kind,
+			"obstacle_id": "%s:%s" % [actor.kind, actor.lane]})
 		return
 	distance += motion.length()
 	var forward_gain := maxf(0.0, position.x - furthest_x)
@@ -287,12 +290,69 @@ func respawn_checkpoint() -> void:
 	state = State.FLYING
 	events.clear()
 
-func _die(reason: String) -> void:
+func _die(reason: String, contact: Dictionary = {}) -> void:
+	if reason == "HULL BREACH" and contact.is_empty():
+		contact = _obstacle_contact(position, RADIUS)
 	state = State.DEAD
 	streak = 1.0
 	thrusting = false
-	events.append({"type": "death", "position": position, "reason": reason,
-		"impact_speed": cargo_velocity.length() if reason == "CARGO LOST" else velocity.length()})
+	var event := {"type": "death", "position": position, "reason": reason,
+		"impact_speed": cargo_velocity.length() if reason == "CARGO LOST" else velocity.length(),
+		"sideways": velocity.length() > LANDING_SPEED
+			and absf(Vector2.from_angle(angle).dot(velocity.normalized())) <= 0.5}
+	event.merge(contact)
+	events.append(event)
+
+func _obstacle_contact(p: Vector2, radius: float) -> Dictionary:
+	var bounds: Rect2 = level.bounds
+	var edges := [p.x - bounds.position.x, bounds.end.x - p.x,
+		p.y - bounds.position.y, bounds.end.y - p.y]
+	for i in range(edges.size()):
+		if edges[i] <= radius:
+			return {"obstacle_kind": "wall", "obstacle_id": "boundary:%d" % i}
+	for wall: Rect2 in level.walls:
+		if rect_distance(p, wall) <= radius:
+			return {"obstacle_kind": "wall", "obstacle_id": "wall:%s" % wall,
+				"narrow_edge": _narrow_edge(p, wall, radius)}
+	for circle: Dictionary in level.circles:
+		if p.distance_to(circle.position) <= radius + float(circle.radius):
+			return {"obstacle_kind": "asteroid", "obstacle_id": "circle:%s" % circle.position}
+	for shutter: Dictionary in level.get("shutters", []):
+		for panel: Rect2 in shutter_panels(shutter, elapsed):
+			if rect_distance(p, panel) <= radius:
+				return {"obstacle_kind": "wall", "obstacle_id": "shutter:%s" % shutter.position}
+	for mover: Dictionary in level.movers:
+		var gap: float
+		if mover.get("kind", "slide") == "rotate":
+			var ends := barrier_ends(mover, elapsed)
+			gap = p.distance_to(Geometry2D.get_closest_point_to_segment(p, ends[0], ends[1])) - float(mover.get("width", 9.0))
+		else:
+			gap = p.distance_to(mover_position(mover, elapsed)) - float(mover.radius)
+		if gap <= radius:
+			return {"obstacle_kind": "debris" if mover.get("kind") == "rotate" else "asteroid",
+				"obstacle_id": "mover:%s:%s" % [mover.get("kind", "slide"), mover.position]}
+	return {}
+
+func _narrow_edge(p: Vector2, wall: Rect2, radius: float) -> bool:
+	# Paired wall tips define a passage, unlike an isolated rectangle's corners.
+	for other: Rect2 in level.walls:
+		if other == wall:
+			continue
+		if wall.position.x < other.end.x and other.position.x < wall.end.x:
+			var gap := other.position.y - wall.end.y
+			if gap >= radius * 2.0 and gap <= 160.0 and absf(p.y - wall.end.y) <= radius + 3.0:
+				return true
+			gap = wall.position.y - other.end.y
+			if gap >= radius * 2.0 and gap <= 160.0 and absf(p.y - wall.position.y) <= radius + 3.0:
+				return true
+		if wall.position.y < other.end.y and other.position.y < wall.end.y:
+			var gap := other.position.x - wall.end.x
+			if gap >= radius * 2.0 and gap <= 160.0 and absf(p.x - wall.end.x) <= radius + 3.0:
+				return true
+			gap = wall.position.x - other.end.x
+			if gap >= radius * 2.0 and gap <= 160.0 and absf(p.x - wall.position.x) <= radius + 3.0:
+				return true
+	return false
 
 func clearance(p: Vector2, radius: float, at_time: float, include_hazards := true) -> float:
 	var bounds: Rect2 = level.bounds

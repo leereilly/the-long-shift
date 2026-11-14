@@ -208,11 +208,16 @@ static func clearance(actors: Array[Dictionary], point: Vector2, radius: float) 
 
 static func swept_collision(actors: Array[Dictionary], from: Vector2, to: Vector2, radius: float,
 		start := 0.0, end := 1.0) -> bool:
+	return swept_contact(actors, from, to, radius, start, end) >= 0
+
+static func swept_contact(actors: Array[Dictionary], from: Vector2, to: Vector2, radius: float,
+		start := 0.0, end := 1.0) -> int:
 	# Relative motion catches a fast hazard crossing even a stationary rocket or crate.
-	for actor: Dictionary in actors:
+	for i in range(actors.size()):
+		var actor: Dictionary = actors[i]
 		var relative_from: Vector2 = from - actor.previous.lerp(actor.position, start)
 		var relative_to: Vector2 = to - actor.previous.lerp(actor.position, end)
 		var closest := Geometry2D.get_closest_point_to_segment(Vector2.ZERO, relative_from, relative_to)
 		if closest.length() <= radius + float(actor.radius):
-			return true
-	return false
+			return i
+	return -1

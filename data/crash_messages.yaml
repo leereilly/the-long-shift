@@ -1,0 +1,25 @@
+# Supported YAML: top-level condition keys and lists of quoted messages.
+# Use double quotes, or single quotes with doubled apostrophes.
+# Add more list entries to get randomly selected alternatives.
+repeat_obstacle:
+  - "Returning customer! The {obstacle} remembers you."
+debris:
+  - "Join our growing community of space debris."
+patrol:
+  - "Your complaint has been forwarded to the drone you hit."
+cargo_lost:
+  - "Your package has been delivered in several convenient locations."
+low_speed:
+  - "A gentle reminder that walls remain solid at all speeds."
+narrow_edge:
+  - "Almost fits. That's our engineering guarantee."
+sideways:
+  - "Your rocket was pointing somewhere very convincing."
+high_speed_wall:
+  - "Closed casket. Open throttle."
+out_of_fuel:
+  - "You died doing what you loved: ignoring the fuel gauge."
+fast_dock:
+  - "Whoah! Slow down there, cowboy!"
+generic:
+  - "Your emergency contact has unsubscribed."

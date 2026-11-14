@@ -9,7 +9,7 @@ body:
     id: game-version
     attributes:
       label: Game version
-      description: Copy VERSION from the bottom-left of the main menu. For NES builds, use the source revision; if unavailable, say unknown.
+      description: Copy VERSION from the bottom-left of the main menu.
       placeholder: "abc1234"
     validations:
       required: true
@@ -23,7 +23,6 @@ body:
         - macOS
         - Linux
         - Web (browser)
-        - NES (emulator or hardware)
         - Other
     validations:
       required: true
@@ -75,7 +74,7 @@ body:
     id: additional-context
     attributes:
       label: Anything else?
-      description: Browser or OS version, emulator, keyboard/controller details, settings, error messages, logs, or save files can help. Leave out private information.
+      description: Browser or OS version, keyboard/controller details, settings, error messages, logs, or save files can help. Leave out private information.
     validations:
       required: false
   - type: checkboxes

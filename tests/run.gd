@@ -845,6 +845,10 @@ func _test_startup() -> void:
 	check(startup.stage == "space" and startup.cutscene == -1
 		and space.car.texture.resource_path.ends_with("drifting-roadster.webp"),
 		"screen zero opens on the supplied floating car before any news broadcast")
+	var launch_story := startup.find_child("LaunchStory", true, false) as Label
+	check(launch_story != null and launch_story.text.contains("one-way")
+		and launch_story.text.contains("sentient"),
+		"the floating car establishes Starman as a sentient driver on a one-way launch")
 	check(startup.adrift_label.text == FlightStartup.adrift_duration(Time.get_datetime_dict_from_system(true)),
 		"the opening counter uses the current UTC time rather than the machine's local timezone")
 	check(FlightStartup.adrift_duration({"year": 2018, "month": 2, "day": 6, "hour": 20, "minute": 45, "second": 1})
@@ -865,6 +869,10 @@ func _test_startup() -> void:
 		"screen zero advances to the flying-bubble broadcast without identity entry")
 	check((startup.find_child("BroadcastPhoto", true, false) as TextureRect).texture.resource_path.ends_with("bubble.webp"),
 		"the removed roadster broadcast no longer appears before the bubble car")
+	var reaction := startup.find_child("NewsReaction", true, false) as Label
+	check(reaction != null and reaction.text.contains("wakes")
+		and reaction.text.contains("rocket boosters"),
+		"the broadcast explicitly wakes Starman and gives him a reason to want the upgrade")
 	check(startup.clock.text == FlightStartup.local_timestamp(Time.get_datetime_dict_from_system()),
 		"broadcast clock uses the current local time")
 	check(FlightStartup.local_timestamp({"hour": 0, "minute": 5, "second": 9}) == "12:05:09 AM / LOCAL"
@@ -884,9 +892,9 @@ func _test_startup() -> void:
 	startup._process(0.4)
 	check(startup.stage == "transmission" and startup.cutscene == 1,
 		"holding both Shifts advances from the news directly to Starman's update")
-	check((startup.find_child("UpdateHeading", true, false) as Label).text == "A new update is available!"
+	check((startup.find_child("UpdateHeading", true, false) as Label).text == "AUTOMATIC UPDATE / NO CONSENT REQUIRED"
 		and startup.find_child("StarmanPhoto", true, false) is TextureRect,
-		"the second screen combines Starman's photograph and a native Godot update heading")
+		"Starman's reaction leads to an unsolicited automatic update, not a download request")
 	startup._process(0.1)
 	check(startup.cutscene == 1, "continued holding cannot skip multiple cutscenes")
 	startup.shift_changed(0, false)
@@ -900,6 +908,11 @@ func _test_startup() -> void:
 	startup.release_keys()
 	check(startup.stage == "terminal" and startup.cutscene == 2 and startup.download_progress.value == 0,
 		"the second cutscene skips to a separate terminal with download progress starting at zero")
+	var instructions := startup.find_child("FlightInstructions", true, false) as Label
+	check(instructions != null and instructions.text.contains("LEFT SHIFT")
+		and instructions.text.contains("RIGHT SHIFT") and instructions.text.contains("BOTH")
+		and instructions.text.contains("counter-thrust"),
+		"the fake installer teaches paired Shift controls and momentum braking before flight")
 	startup._process(3.0)
 	check(startup.download_status.text == "Downloading... 50%" and startup.download_progress.value == 50
 		and startup.output.text.is_empty() and not startup.mission_message.visible,
@@ -920,8 +933,9 @@ func _test_startup() -> void:
 		"all three thruster confirmations appear before the mission")
 	startup._process(1.0)
 	var message := startup.find_child("HomeMessage", true, false) as Label
-	check(startup.mission_message.visible and message.text == "You're SHIFT is up, Starman. Come home. On your way, please pick up as much space debris and put some Starlunk satellites back into orbit for us.",
-		"the full requested mission message is rendered as native Godot text after enabling")
+	check(startup.mission_message.visible and message.text.contains("Your SHIFT is up")
+		and message.text.contains("Starlunk") and message.text.contains("Come home"),
+		"the installed upgrade turns the one-way launch into a return mission")
 	startup._process(13.0)
 	check(startup.stage == "terminal" and completion.count == 0,
 		"the mission message remains visible for a full reading interval")
@@ -960,6 +974,10 @@ func _test_campaign_prompt() -> void:
 	prompt.pilot = pilot
 	prompt.reduced_motion = true
 	root.add_child(prompt)
+	var identity_heading := prompt.find_child("PilotHeading", true, false) as Label
+	check(identity_heading != null and identity_heading.text.contains("Starman")
+		and pilot.requested_username.is_empty(),
+		"the awakened pilot's identity prompt does not start a GitHub request without consent")
 	for handle: String in ["@elonmusk", "@ELONMUSK", " ElonMusk "]:
 		prompt.username.text = handle
 		prompt.username.text_changed.emit(handle)
@@ -1970,7 +1988,8 @@ func _test_interface_and_focus() -> void:
 	for i in range(12):
 		game._process(0.05)
 	check(game.world.state == FlightWorld.State.FLYING and game.notice_timer > 3
-		and game.notice_text.contains("counter-thrust"), "actionable high-speed coaching survives the half-second automatic retry")
+		and game.notice_text == "Your emergency contact has unsubscribed.",
+		"generic crash quip survives the half-second automatic retry")
 	for reason: String in ["CARGO LOST", "OUT OF FUEL", "THE STORM CAUGHT UP"]:
 		check(FlightWorld.failure_advice(reason, 0) != FlightWorld.failure_advice("HULL BREACH", 0),
 			"failure coaching is contextual for " + reason)
@@ -2000,6 +2019,23 @@ func _test_interface_and_focus() -> void:
 			"reason": scenario.reason, "impact_speed": scenario.speed})
 		check((game.notice_text == "Whoah! Slow down there, cowboy!") == scenario.cowboy,
 			"docking feedback preserves normal-exit, distance, speed, cargo, and failure-reason distinctions: %s" % scenario)
+	game._launch(0, false)
+	var repeated_wall := Rect2(game.world.position + Vector2(12, -30), Vector2(30, 60))
+	for attempt in range(2):
+		game.world.level.walls = [repeated_wall]
+		game.world.velocity = Vector2(300, 0)
+		game.world.step(DT, false, false)
+		game._feedback(game.world.events.back())
+		check(game.notice_text == ("Closed casket. Open throttle." if attempt == 0
+			else "Returning customer! The wall remembers you."),
+			"real wall collision remembers the obstacle across automatic retry %d" % attempt)
+		game._restart_after_death()
+	game._launch(0, false)
+	game.world.level.walls = [repeated_wall]
+	game.world.velocity = Vector2(300, 0)
+	game.world.step(DT, false, false)
+	game._feedback(game.world.events.back())
+	check(game.notice_text == "Closed casket. Open throttle.", "new launch forgets previous wall crashes")
 	game._on_action("title", 0)
 	await process_frame
 	check(game.audio.music.stream == game.audio.sounds.music_loop,

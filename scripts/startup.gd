@@ -17,7 +17,7 @@ const DOWNLOAD_DURATION := 6.0
 const INSTALL_DURATION := 26.0
 const SKIP_HOLD := 0.8
 const SKIP_HINT := "HOLD BOTH SHIFT KEYS TO SKIP TO NEXT CUTSCENE / ESC TO LEAVE STORY"
-const HOME_MESSAGE := "You're SHIFT is up, Starman. Come home. On your way, please pick up as much space debris and put some Starlunk satellites back into orbit for us."
+const HOME_MESSAGE := "Your SHIFT is up, Starman. Come home.\nCollect space debris and put our Starlunk satellites back into orbit on the way. Return postage not included."
 
 class SpaceDrift extends Control:
 	const CAR := preload("res://assets/story/drifting-roadster.webp")
@@ -136,6 +136,13 @@ func _label(value: String, font_size: int, color: Variant = null) -> Label:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
 
+func _story_label(parent: Node, node_name: String, value: String, font_size: int) -> Label:
+	var label := _label(value, font_size)
+	label.name = node_name
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(label)
+	return label
+
 func _panel(parent: Node, border: Variant = null) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var style := StyleBoxFlat.new()
@@ -206,6 +213,8 @@ func _build_space(column: VBoxContainer) -> void:
 	header.add_theme_constant_override("separation", 18)
 	clock = _label("", 14, MUTED)
 	header.add_child(clock)
+	_story_label(column, "LaunchStory",
+		"2018. ANAL MUSK launches a TESLOP roadster into space. A one-way publicity stunt.\nIts driver, Starman, is sentient. Nobody remembered to tell him it was one-way.", 22)
 	var space := SpaceDrift.new()
 	space.background = Color("#080705") if palette.id == "defaultamber" else INK
 	space.starlight = Color("#ffe1a3") if palette.id == "defaultamber" else palette.reward
@@ -218,10 +227,10 @@ func _build_space(column: VBoxContainer) -> void:
 	adrift_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	adrift_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(adrift_label)
-	_row(column, "EARTH / DEPARTED", "ROADSTERV1 / COASTING", 14)
+	_row(column, "DESTINATION / NONE", "STARMAN / SLEEP MODE", 14)
 
 func _build_news(column: VBoxContainer) -> void:
-	_row(column, "OFUX / FLIGHT SYSTEMS", "INDEPENDENT BROADCAST DIVISION  /  %03d" % (cutscene + 1))
+	_row(column, "0FUX NEWS / INCOMING SIGNAL", "FICTIONAL BROADCAST / REAL BAD IDEAS")
 	var frame := _panel(column)
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var broadcast := VBoxContainer.new()
@@ -243,28 +252,30 @@ func _build_news(column: VBoxContainer) -> void:
 	var logo := _panel(headline)
 	var logo_text := VBoxContainer.new()
 	logo.add_child(logo_text)
-	logo_text.add_child(_label("OFUX", 64, TEXT))
+	logo_text.add_child(_label("0FUX", 64, TEXT))
 	logo_text.add_child(_label("NEWS channel", 22, AMBER))
 	var story := VBoxContainer.new()
 	story.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	story.add_theme_constant_override("separation", 4)
 	headline.add_child(story)
-	story.add_child(_label("A ONE-STORY BROADCAST EXPERIMENT", 14, AMBER))
-	var title := _label("TESLOP CEO ANOL MUSK\nUNVEILS FLYING CAR UPGRADES", 38)
+	story.add_child(_label("YEARS LATER / EVERYWHERE ON YOUR FEED", 14, AMBER))
+	var title := _label("ANAL MUSK UNVEILS\nTESLOP FLYING CAR", 34)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	story.add_child(title)
-	story.add_child(_label("Four thrusters. One bubble. Zero brakes.", 22))
+	_story_label(story, "NewsSummary", "Rocket boosters fire. Social media loses its mind.", 22)
+	_story_label(column, "NewsReaction",
+		"The signal wakes Starman. \"Wait. They get rocket boosters? I'm still up here.\"", 22)
 	var ticker := _panel(column, MUTED)
-	var ticker_row := _row(ticker, "OFUX ALERT", "", 17)
+	var ticker_row := _row(ticker, "0FUX ALERT", "", 17)
 	ticker_row.add_theme_constant_override("separation", 18)
-	var alert := _label("TESLOP CEO ANOL MUSK UNVEILS FLYING CAR UPGRADES", 17)
+	var alert := _label("FLYING CAR STUNT GOES VIRAL / BRAKES SOLD SEPARATELY", 17)
 	ticker_row.add_child(alert)
 	ticker_row.move_child(alert, 1)
 	clock = _label("", 17, AMBER)
 	ticker_row.add_child(clock)
 
 func _build_update(column: VBoxContainer) -> void:
-	_row(column, "OFUX / FLIGHT SYSTEMS", "INDEPENDENT BROADCAST DIVISION  /  002")
+	_row(column, "STARMAN / CONSCIOUSNESS RESTORED", "TESLOP / LEGACY VEHICLE DETECTED")
 	var frame := _panel(column)
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var broadcast := VBoxContainer.new()
@@ -302,19 +313,15 @@ func _build_update(column: VBoxContainer) -> void:
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 10)
 	transmission.add_child(content)
-	var title := _label("A new update is available!", 25, AMBER)
+	var title := _label("AUTOMATIC UPDATE / NO CONSENT REQUIRED", 22, AMBER)
 	title.name = "UpdateHeading"
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(title)
-	content.add_child(_label("starman@roadsterv1  /  TESLOP UPDATE  /  CH 07", 14, MUTED))
-	content.add_child(_label("SRC / ROADSTER-1 AUDIO    FREQ 146.52 MHz", 14, MUTED))
-	var quote := _label('"Two keys. One rocket. Zero brakes."', 22)
+	content.add_child(_label("ROADSTERV1 / FLIGHT FIRMWARE FOUND", 14, MUTED))
+	var quote := _label('"Finally. A way home."\n[ AUTO-UPDATE ENABLED SINCE 2018 ]', 20)
 	quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(quote)
-	var waveform := RadioWave.new()
-	waveform.color = TEXT
-	waveform.animated = not reduced_motion
-	content.add_child(waveform)
-	_row(broadcast, "EARTH / DEPARTED", "PILOT / ONLINE", 14)
+	_row(broadcast, "RETURN ROUTE / POSSIBLE", "PILOT IDENTITY / NOT FOUND", 14)
 	var update := _panel(column)
 	var update_row := HBoxContainer.new()
 	update_row.add_theme_constant_override("separation", 32)
@@ -322,21 +329,22 @@ func _build_update(column: VBoxContainer) -> void:
 	var messages := VBoxContainer.new()
 	messages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	update_row.add_child(messages)
-	messages.add_child(_label("A new update is available!", 28, AMBER))
-	output = _label("Flight-control package received.\nReady to download and install.", 18)
+	messages.add_child(_label("Your car is now a rocket. You're welcome.", 26, AMBER))
+	output = _label("Starman sees a way home. TESLOP sees an outdated customer.\nFlight firmware will download automatically.\nNext: restore your pilot identity. No account required.", 18)
+	output.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	output.custom_minimum_size.y = 78
 	output.add_theme_constant_override("line_spacing", 4)
 	messages.add_child(output)
 	var signal_wave := RadioWave.new()
 	signal_wave.color = TEXT
 	signal_wave.animated = not reduced_motion
-	signal_wave.custom_minimum_size.x = 350
+	signal_wave.custom_minimum_size.x = 180
 	signal_wave.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	update_row.add_child(signal_wave)
 	var ticker := _panel(column, MUTED)
-	var ticker_row := _row(ticker, "OFUX ALERT", "RX 100%", 14)
+	var ticker_row := _row(ticker, "TESLOP UPDATE", "RX 100%", 14)
 	ticker_row.add_theme_constant_override("separation", 18)
-	var alert := _label("SIGNAL FROM ROADSTER-1 RECEIVED", 14)
+	var alert := _label("OPTING OUT WAS NOT INCLUDED IN THIS UPDATE", 14)
 	ticker_row.add_child(alert)
 	ticker_row.move_child(alert, 1)
 	clock = _label("", 14, AMBER)
@@ -367,6 +375,8 @@ func _build_installation(column: VBoxContainer) -> void:
 	fill.bg_color = AMBER
 	download_progress.add_theme_stylebox_override("fill", fill)
 	content.add_child(download_progress)
+	_story_label(content, "FlightInstructions",
+		"FLIGHT CONTROLS / PLEASE READ WHILE YOUR CAR REBOOTS\nLEFT SHIFT: rotate left. RIGHT SHIFT: rotate right. BOTH: thrust.\nRelease both to coast. Momentum stays. Turn around and counter-thrust to slow down.", 18)
 	output = _label("", 19)
 	output.custom_minimum_size.y = 210
 	output.add_theme_constant_override("line_spacing", 6)
@@ -374,8 +384,8 @@ func _build_installation(column: VBoxContainer) -> void:
 	mission_message = VBoxContainer.new()
 	mission_message.add_theme_constant_override("separation", 12)
 	content.add_child(mission_message)
-	mission_message.add_child(_label("Message from @anolmusk:", 22, AMBER))
-	var message := _label(HOME_MESSAGE, 24)
+	mission_message.add_child(_label("Message from @analmusk:", 22, AMBER))
+	var message := _label(HOME_MESSAGE, 22)
 	message.name = "HomeMessage"
 	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	mission_message.add_child(message)
