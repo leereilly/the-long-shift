@@ -94,6 +94,7 @@ class RadioWave extends Control:
 				maxf(1.0, size.x / 100.0), height), color)
 
 var reduced_motion := false
+var touch_controls := false
 var stage := "space"
 var cutscene := -1
 var clock: Label
@@ -130,7 +131,7 @@ func apply_palette(value: FlightPalette) -> void:
 
 func _label(value: String, font_size: int, color: Variant = null) -> Label:
 	var label := Label.new()
-	label.text = value
+	label.text = FlightInterface.control_text(value, touch_controls)
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", TEXT if color == null else color)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -445,7 +446,7 @@ func _update_installation() -> void:
 		lines.append("[ OK ] Thrusters configured")
 	if time >= 11.0:
 		lines.append("[ OK ] Thrusters enabled")
-	output.text = "\n".join(lines)
+	output.text = FlightInterface.control_text("\n".join(lines), touch_controls)
 	mission_message.visible = time >= 12.0
 
 func shift_changed(side: int, down: bool) -> void:
@@ -490,7 +491,8 @@ func _process(dt: float) -> void:
 			_advance()
 			return
 	else:
-		skip_hint.text = "RELEASE SHIFT KEYS TO SKIP AGAIN / ESC TO LEAVE STORY" if _skip_latched else SKIP_HINT
+		skip_hint.text = FlightInterface.control_text(
+			"RELEASE SHIFT KEYS TO SKIP AGAIN / ESC TO LEAVE STORY" if _skip_latched else SKIP_HINT, touch_controls)
 	var duration := SPACE_DURATION if stage == "space" else (NEWS_DURATION if stage == "news" else (UPDATE_DURATION if stage == "transmission" else INSTALL_DURATION))
 	if _elapsed >= duration:
 		_advance()

@@ -33,8 +33,11 @@ var score_status: Label
 var score_retry: Button
 var online_status: Label
 var _score_avatars: Dictionary = {}
+var touch_controls := false
 
 func _ready() -> void:
+	if OS.has_feature("web"):
+		touch_controls = bool(JavaScriptBridge.eval("window.shiftHappensTouch === true"))
 	layer = 10
 	root = Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -119,6 +122,10 @@ func _burn_pattern() -> ViewportTexture:
 
 func clear(next_screen: String) -> void:
 	screen = next_screen
+	if OS.has_feature("web"):
+		var window := JavaScriptBridge.get_interface("window")
+		if window.shiftHappensSetScreen != null:
+			window.shiftHappensSetScreen(next_screen)
 	display.set_screen(next_screen)
 	buttons.clear()
 	hud.clear()
@@ -134,9 +141,24 @@ func clear(next_screen: String) -> void:
 		root.remove_child(child)
 		child.queue_free()
 
+static func control_text(text: String, touch: bool) -> String:
+	if not touch:
+		return text
+	for pair: Array in [
+		["LEFT / RIGHT ARROW OR SHIFT", "LEFT / RIGHT HALF"],
+		["BOTH SHIFT KEYS", "BOTH HALVES"], ["BOTH SHIFTS", "BOTH HALVES"],
+		["EITHER SHIFT", "EITHER HALF"], ["either Shift", "either half"],
+		["Both Shifts", "Both halves"], ["LEFT SHIFT", "LEFT HALF"],
+		["RIGHT SHIFT", "RIGHT HALF"], ["Left Shift", "Left half"],
+		["Right Shift", "Right half"], ["L SHIFT", "LEFT HALF"],
+		["R SHIFT", "RIGHT HALF"], ["SHIFT KEYS", "BOTH HALVES"],
+		["Shift-key", "touch"], ["ESC", "BACK"]]:
+		text = text.replace(pair[0], pair[1])
+	return text
+
 func _label(text: String, font_size := 20, color: Variant = null) -> Label:
 	var label := Label.new()
-	label.text = text
+	label.text = control_text(text, touch_controls)
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", TEXT if color == null else color)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -161,7 +183,9 @@ func _vbox(parent: Node, spacing := 12) -> VBoxContainer:
 
 func _button(parent: Node, text: String, action: String, value := 0, disabled := false) -> Button:
 	var button := Button.new()
-	button.text = text
+	button.text = control_text(text, touch_controls)
+	if touch_controls:
+		button.text = button.text.replace(" / LEFT HALF", "").replace(" / RIGHT HALF", "")
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.custom_minimum_size = Vector2(0, 53)
 	button.disabled = disabled
@@ -203,6 +227,8 @@ func focus_option(index: int) -> void:
 		scroll.ensure_control_visible.call_deferred(buttons[index])
 
 func _footer(text := "LEFT SHIFT   select     /     RIGHT SHIFT   confirm     /     mouse works too") -> void:
+	if touch_controls:
+		text = "TAP LEFT / RIGHT HALF to browse flights     /     BACK for main menu" if screen == "attract" else "TAP menu buttons to select     /     BACK to return"
 	var margin := _margin(root, 64, 0, 64, 25)
 	var label := _label(text, 16, MUTED)
 	label.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -231,6 +257,7 @@ func _update_pilot_avatar() -> void:
 func startup_view() -> FlightStartup:
 	clear("startup")
 	var startup := FlightStartup.new()
+	startup.touch_controls = touch_controls
 	startup.apply_palette(palette)
 	startup.reduced_motion = bool(display.settings.get("reduced_motion", false))
 	root.add_child(startup)
@@ -620,7 +647,7 @@ func update_hud(snapshot: Dictionary) -> void:
 		var gap := float(snapshot.get("storm_distance", 0.0))
 		hud.storm.text = "STORM / %d m BEHIND" % maxi(0, roundi(gap))
 		hud.storm.add_theme_color_override("font_color", ORANGE if gap < 650.0 else MUTED)
-	tutorial.text = snapshot.prompt
+	tutorial.text = control_text(snapshot.prompt, touch_controls)
 
 func update_keys(left: bool, right: bool) -> void:
 	if is_instance_valid(thrust_left):

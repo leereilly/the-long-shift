@@ -8,7 +8,7 @@
 
 **Two keys. One rocket. Zero brakes.**
 
-[**Play in your browser**](https://leereilly.net/shift-happens/) · Desktop keyboard required.
+[**Play in your browser**](https://leereilly.net/shift-happens/) · Optimized for desktop; mobile is playable in landscape.
 
 A single-player, amber-CRT vector momentum arcade game made in **Godot 4.7.2**.
 Twenty-two handcrafted flights and a procedural expedition across five worlds,
@@ -54,6 +54,15 @@ the campaign restores the generated cabinet music. Cabinet music pitch tuning
 applies only to the generated loop, not this recording.
 
 ## Controls
+
+**Mobile web:** Turn your phone to landscape. Hold the **left 50% of the
+screen** to rotate left and the **right 50%** to rotate right. Hold both halves
+with two fingers to thrust; release both to coast. Tap menu buttons directly.
+The touch toolbar provides Pause/Back and persistent control instructions.
+Hold both halves to skip a story scene, then release before skipping again.
+Portrait mode asks you to rotate and safely pauses an active flight; rotating
+back does not automatically resume. Touch hints replace keyboard control names,
+and the layout leaves room for phone safe areas. Desktop controls are unchanged.
 
 | Physical keys | In flight | In menus |
 | --- | --- | --- |

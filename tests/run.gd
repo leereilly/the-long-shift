@@ -1885,6 +1885,24 @@ func _test_interface_and_focus() -> void:
 	game.ui.game_hud(game.levels[0], 0, false, false)
 	check(game.ui.root.find_child("PilotBadge", true, false) == null,
 		"guest gameplay keeps the original flight header without an empty avatar slot")
+	game.ui.touch_controls = true
+	game.ui.game_hud(game.levels[0], 0, false, false)
+	game._emit_hud()
+	check(not game.ui.tutorial.text.contains("SHIFT") and game.ui.tutorial.text.contains("HALVES")
+		and game.ui.thrust_left.text.contains("LEFT HALF") and game.ui.thrust_right.text.contains("RIGHT HALF"),
+		"mobile gameplay explains touch halves instead of keyboard controls")
+	game.ui.exit_view()
+	check(game.ui.buttons[0].text == "YES" and game.ui.buttons[1].text == "NO",
+		"mobile exit confirmation labels the tappable buttons without inactive half-screen shortcuts")
+	var touch_story: FlightStartup = game.ui.startup_view()
+	touch_story.cutscene = 2
+	touch_story._show_cutscene()
+	touch_story._elapsed = 8.0
+	touch_story._update_installation()
+	check(touch_story.touch_controls and not touch_story.skip_hint.text.contains("SHIFT")
+		and not touch_story.output.text.contains("Shift-key"),
+		"mobile story instructions and installer output use touch terminology")
+	game.ui.touch_controls = false
 	game.ui.title(game.progress)
 	game._change_setting(5)
 	check(not display.effects_enabled, "high contrast removes CRT shading for a clean display")

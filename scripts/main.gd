@@ -129,20 +129,46 @@ func _install_web_input() -> void:
 	JavaScriptBridge.eval("""
 		(() => {
 			window.shiftHappensTextEntry = false;
+			const keys = [false, false];
+			const touches = [false, false];
+			const states = [false, false];
+			const update = side => {
+				const down = keys[side] || touches[side];
+				if (states[side] === down) return;
+				states[side] = down;
+				window.shiftHappensInput(side, down);
+			};
+			window.shiftHappensTouchChanged = (side, down) => {
+				touches[side] = down;
+				update(side);
+			};
+			const clear = () => {
+				keys.fill(false);
+				touches.fill(false);
+				states.fill(false);
+				window.shiftHappensClearTouch?.();
+				window.shiftHappensInput(2, false);
+			};
+			window.shiftHappensSuspend = clear;
 			const send = (e, down) => {
 				if (window.shiftHappensTextEntry) return;
 				if (e.code !== 'ShiftLeft' && e.code !== 'ShiftRight') return;
 				e.preventDefault();
-				if (!e.repeat) window.shiftHappensInput(e.code === 'ShiftLeft' ? 0 : 1, down);
+				if (!e.repeat) {
+					const side = e.code === 'ShiftLeft' ? 0 : 1;
+					keys[side] = down;
+					update(side);
+				}
 			};
 			window.addEventListener('keydown', e => send(e, true), true);
 			window.addEventListener('keyup', e => send(e, false), true);
-			window.addEventListener('blur', () => window.shiftHappensInput(2, false));
+			window.addEventListener('blur', clear);
 			window.addEventListener('focus', () => window.shiftHappensInput(3, false));
 			document.addEventListener('visibilitychange', () => {
-				if (document.hidden) window.shiftHappensInput(2, false);
+				if (document.hidden) clear();
 				else window.shiftHappensInput(3, false);
 			});
+			window.shiftHappensOrientation?.();
 		})();
 	""")
 
@@ -153,6 +179,11 @@ func _web_key(arguments: Array) -> void:
 	elif side == 3:
 		_attract_focused = true
 		_attract_clock = 0.0
+	elif side == 4:
+		var escape := InputEventKey.new()
+		escape.physical_keycode = KEY_ESCAPE
+		escape.pressed = true
+		_input(escape)
 	else:
 		_key_changed(side, bool(arguments[1]))
 
