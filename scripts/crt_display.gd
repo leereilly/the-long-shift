@@ -108,6 +108,8 @@ func apply_settings(values: Dictionary) -> void:
 	settings = values.duplicate()
 	var palette := FlightPalette.new(str(settings.get("color_scheme", "defaultamber")))
 	var amber := palette.id == "defaultamber"
+	material_crt.set_shader_parameter("monochrome_enabled", not amber)
+	material_crt.set_shader_parameter("monochrome_color", palette.primary)
 	material_crt.set_shader_parameter("glass_color", Vector3(1.0, 0.87, 0.68) if amber else Vector3.ONE)
 	material_crt.set_shader_parameter("reflection_color", Color(0.8, 0.55, 0.28) if amber else palette.primary * 0.8)
 	material_crt.set_shader_parameter("bezel_color", Color(0.025, 0.014, 0.008) if amber else palette.background * 0.25)

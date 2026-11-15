@@ -4,6 +4,8 @@ uniform vec3 reflection_color = vec3(0.8, 0.55, 0.28);
 uniform vec3 bezel_color = vec3(0.025, 0.014, 0.008);
 uniform vec3 burn_color = vec3(1.0, 0.48, 0.1);
 uniform vec3 noise_color = vec3(1.0, 0.58, 0.22);
+uniform bool monochrome_enabled = false;
+uniform vec4 monochrome_color : source_color = vec4(1.0);
 render_mode unshaded, blend_disabled;
 
 uniform sampler2D source_texture : repeat_disable, filter_linear;
@@ -327,6 +329,12 @@ void fragment() {
 			image += noise_color * (grain - 0.5) * noise_intensity;
 		}
 		image = max(glass_surface(image, UV, warped), vec3(0.0));
+		if (monochrome_enabled) {
+			vec3 phosphor = linear_pipeline ? to_srgb(monochrome_color.rgb) : monochrome_color.rgb;
+			float peak = max(phosphor.r, max(phosphor.g, phosphor.b));
+			float brightness = min(max(image.r, max(image.g, image.b)), 1.0);
+			image = phosphor * brightness / max(peak, 0.00001);
+		}
 		image = clamp(image, vec3(0.0), vec3(1.0));
 		if (linear_pipeline) {
 			image = to_linear(image);

@@ -64,6 +64,7 @@ func _ready() -> void:
 	profile.add_theme_constant_override("separation", 18)
 	form.add_child(profile)
 	avatar = TextureRect.new()
+	avatar.material = palette.artwork_material()
 	avatar.custom_minimum_size = Vector2(80, 80)
 	avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED

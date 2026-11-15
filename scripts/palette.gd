@@ -1,7 +1,7 @@
 class_name FlightPalette
 extends RefCounted
 
-# Stable save identifiers; each theme defines its background and foreground.
+# Stable save identifiers; alternate backgrounds use the foreground hue at their authored brightness.
 const SCHEMES := {
 	"defaultamber": ["Default Amber", "#120b08", "#ffb32e"],
 	"greenterminal": ["Green Terminal", "#050D08", "#75FF85"],
@@ -15,12 +15,14 @@ const SCHEMES := {
 	"bubblegumarcade": ["Bubblegum Arcade", "#190D1C", "#FFBCE6"],
 	"electricblueprint": ["Electric Blueprint", "#06112B", "#A7DFFF"],
 }
+const ARTWORK_SHADER := preload("res://scripts/palette_artwork.gdshader")
 
 var id := "defaultamber"
 var background := Color("#120b08")
 var primary := Color("#ffb32e")
 var hazard := Color("#ff8c24")
 var reward := Color("#ffb32e")
+var _artwork_material: ShaderMaterial
 
 static func valid(value: Variant) -> bool:
 	return value is String and SCHEMES.has(value)
@@ -34,8 +36,22 @@ func _init(value := "defaultamber") -> void:
 	var scheme: Array = SCHEMES[id]
 	background = Color(scheme[1])
 	primary = Color(scheme[2])
+	if id != "defaultamber":
+		background = Color.from_hsv(primary.h, primary.s, background.v)
 	hazard = Color("#ff8c24") if id == "defaultamber" else primary.darkened(0.15)
 	reward = primary if id == "defaultamber" else primary.lightened(0.12)
+
+func artwork_material() -> ShaderMaterial:
+	if id == "defaultamber":
+		return null
+	if _artwork_material == null:
+		_artwork_material = ShaderMaterial.new()
+		_artwork_material.shader = ARTWORK_SHADER
+		_artwork_material.set_shader_parameter("phosphor_color", primary)
+		_artwork_material.set_shader_parameter("ink_value", background.v)
+		_artwork_material.set_shader_parameter("linear_pipeline",
+			RenderingServer.get_current_rendering_method() != "gl_compatibility")
+	return _artwork_material
 
 # Preserve every original amber shade, deriving secondary tones only for new schemes.
 func color(original: String) -> Color:

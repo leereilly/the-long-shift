@@ -17,6 +17,15 @@ Gameplay graphics, particles, and arcade sounds are generated at runtime; the
 title artwork and endless-mode soundtrack are bundled with the game.
 No account, network, or backend is required to play.
 
+The [marketing kit](marketing/README.md#action-packed-gameplay-gifs) includes four
+seamlessly looping gameplay GIFs for itch.io: a vertical shaft climb, an
+asteroid figure eight, the original moving-hazard gauntlet, and a twin-well
+gravity circuit with real two-key physics. Every GIF is **under 3 MB**.
+Regenerate them with `python3 tools/record_action_gifs.py`.
+The [transparent field guide](marketing/README.md#transparent-animated-field-guide)
+adds 22 matching-size animated ships, enemies, hazards, and pickups, plus
+[image-left/text-right itch.io HTML](marketing/itch/field-guide.html).
+
 ## Story
 
 A one-way launch. An unsolicited upgrade. A very long drive home.
@@ -43,6 +52,31 @@ The characters, flying-car broadcast and automatic upgrade are fictional, not
 claims about real announcements or endorsements. The current story images are
 placeholders pending replacement artwork.
 
+## License
+
+Copyright (c) 2026 Lee Reilly. All rights reserved.
+
+Shift Happens is proprietary software, not open source. Its covered original
+source code, artwork, and other original materials may not be copied, modified,
+redistributed, or commercially reused without prior written permission, except
+as permitted by the [license](LICENSE), [End User License Agreement](EULA.md),
+or applicable law.
+
+The EULA permits installing and playing authorized releases, personal backups,
+and **monetized gameplay videos, screenshots, and streaming**. It does not
+permit republishing the game, selling modified versions, or reusing extracted
+original code or assets in another product.
+
+Public repository access does not grant an open-source license. Viewing and
+forking rights under the hosting platform's terms remain unaffected.
+Third-party components retain their own licenses; see
+[Third-party notices](THIRD_PARTY_NOTICES.md) and the music credit below.
+
+For releases, make `LICENSE`, `EULA.md`, and `THIRD_PARTY_NOTICES.md` accessible
+alongside the download or browser game, and include required notices for the
+exact Godot build and bundled assets. The repository documents alone do not
+automatically appear in exported builds.
+
 ## Music credit
 
 Endless mode features **[Pondering the Cosmos](https://opengameart.org/content/pondering-the-cosmos)**
@@ -54,6 +88,55 @@ the campaign restores the generated cabinet music. Cabinet music pitch tuning
 applies only to the generated loop, not this recording.
 
 ## Controls
+
+### Blow your ship across the finish line
+
+With no fuel left, get within **roughly three ship lengths (90 world units)**
+of an unlocked campaign exit, with all required stars collected and cargo
+delivered, for one last chance. Distance is measured center-to-center, not
+from the edge of the exit ring. Eligibility is checked throughout the usual
+five-second finishing coast, so running dry just outside the range does not
+prevent an offer when you drift closer.
+Choose **Enable Microphone** (Right Shift confirms, Left Shift selects Skip)
+and stay quiet during the brief automatic ambient calibration. The full
+**10-second countdown starts after calibration**, not during the permission
+prompt. Blow steadily to push along the nose; turn with either Shift as usual.
+The amber meter, exhaust, and encouragement react to sustained wind-like input.
+Normal thrust stays disabled, including if optional salvage restores fuel.
+Gravity, drift, collisions, and precision-exit landing limits still apply.
+
+Reach the exit for **YOU BLEW IT!** and **And somehow, that's a good thing.**
+Normal scoring, medals, ghosts, and progression remain; active blowing time
+counts as flight time, but permission/calibration waits do not. Timeout,
+skipping, microphone failure, or collisions use the usual death/retry path.
+Far-away or locked exits retain the existing five-second finishing coast.
+The offer appears once per attempt, never in unlimited-fuel practice or endless.
+
+Capture is opt-in and local: no microphone audio is recorded, saved, or uploaded.
+Short noises and tonal sounds are filtered using calibrated amplitude,
+low-frequency energy, autocorrelation, sustained duration, and smoothing.
+This is a playful wind detector, not speech recognition; noisy music and
+unvoiced speech can still resemble blowing. Keep game audio out of the mic
+with headphones where possible. Pause, navigation, death, victory, and scene
+teardown release capture resources; active focus loss cancels the challenge.
+
+Tune or disable the feature in `data/breath_rescue.tres`: activation distance,
+maximum force, duration, calibration, ambient thresholds, sensitivity, sustained
+input duration, and smoothing are editable resources. Native builds use a
+muted Godot capture bus; web uses `getUserMedia` and Web Audio separately.
+Web requires **HTTPS or localhost**, an explicit click/key gesture, and
+microphone permission delegated by the host iframe. If itch.io blocks capture,
+use a directly launched page that permits microphones; the game cannot override
+the host's Permissions Policy. Unsupported/denied input fails gracefully.
+For packaged macOS releases, set the export preset's microphone usage
+description (`privacy/microphone_usage_description`) and, for sandboxed signed
+apps, microphone entitlement (`codesign/entitlements/audio_input`). Linux and
+Windows also require an available input device and OS permission.
+
+Automated mechanics, synthetic browser capture, and rendered offer/meter/victory
+checks cover the feature; screenshots are in `build/qa/breath-*.png`.
+Real-device blowing, native OS permission dialogs, and the deployed itch.io
+iframe still require manual release testing.
 
 **Mobile web:** Turn your phone to landscape. Hold the **left 50% of the
 screen** to rotate left and the **right 50%** to rotate right. Hold both halves
@@ -89,15 +172,28 @@ embed: its permissions can differ from the standalone web page.
 | Neither | Coast | — |
 | Esc | Open pause menu | Go back one menu level (resume from pause; prompt to exit on main menu) |
 
-**Color themes:** Settings applies the selected theme to ships, hazards,
-collectibles, particles, guides, and HUD/menu colors. Hazards and rewards use
-brightness variations of the theme's foreground, not unrelated red, blue, or
-green accents. Default Amber retains its original warm shades.
+**Color themes:** The original yellow **Default Amber** is the default.
+Alternate themes use a single foreground hue, with matching dark backgrounds
+and brightness variations throughout ships, hazards, collectibles, particles,
+guides, HUDs, menus, title artwork, logos, story images, and cached avatars.
+Artwork keeps its shading and transparency rather than retaining baked-in
+amber, and the CRT glow, glass, and highlights stay within the selected hue.
+Default Amber bypasses the recoloring and retains its original artwork and
+warm shades. Explicitly saved theme selections still persist between runs.
 
-**Main menu:** The logo, space artwork, and five actions remain. Headers,
+**Main menu:** The logo and space artwork accompany seven actions: Campaign,
+Endless, Flight Log, Settings, High Scores, Credits, and Exit Game. High Scores
+opens the existing per-flight top-ten carousel immediately; Left/Right Shift
+or arrow keys browse flights, and Esc (or any other non-browsing key) returns
+to the same menu selection. The carousel still opens after ten idle seconds.
+Credits has a Back to Flight Deck button and supports Esc to return. Headers,
 slogans, story captions, online-loading status, and everything below Exit
 (statistics, control hints, footer, and version label) are removed. CRT burn-in
 does not reintroduce ghost text on this screen.
+
+**Credits:** Created for GitHub Game Off 2026.
+Vibing: @leereilly. Testing: @callumreilly.
+Crafting: GitHub Copilot CLI, ChatGPT Sol 6.1.
 
 ## Flight-by-flight: flow-1 map pass
 

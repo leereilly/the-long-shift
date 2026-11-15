@@ -67,8 +67,19 @@ var _attract_clock := 0.0
 var _attract_track := 0
 var _attract_selection := 0
 var _attract_focused := true
+var _title_art: Sprite2D
+var breath_microphone: Node
+var breath_detector: BreathDetector
+var breath_overlay: BreathOverlay
+var _breath_feedback_clock := 0.0
+var _breath_sample_clock := 0.0
 
 func _ready() -> void:
+	_title_art = Sprite2D.new()
+	_title_art.name = "TitleArtwork"
+	_title_art.texture = TITLE_ART
+	_title_art.centered = false
+	add_child(_title_art)
 	_rng.seed = 438901
 	for i in range(210):
 		starfield.append({"position": Vector2(_rng.randf_range(0, 1440), _rng.randf_range(0, 900)),
@@ -78,6 +89,8 @@ func _ready() -> void:
 	audio = FlightSynth.new()
 	audio.settings = progress.data.settings.duplicate()
 	add_child(audio)
+	breath_microphone = BreathMicrophone.new()
+	add_child(breath_microphone)
 	add_child(pilot)
 	pilot.guest("Starman")
 	scores = CampaignScores.new()
@@ -261,13 +274,16 @@ func _advance_attract(dt: float) -> void:
 	if _attract_clock < ATTRACT_SECONDS - 0.000001:
 		return
 	if screens.back() == "title":
-		_attract_selection = ui.selected
-		_konami_keys.clear()
-		screens.append("attract")
-		_attract_track = 0
-		_show_attract_track()
+		_enter_attract()
 	else:
 		_browse_attract(1)
+
+func _enter_attract() -> void:
+	_attract_selection = ui.selected
+	_konami_keys.clear()
+	screens.append("attract")
+	_attract_track = 0
+	_show_attract_track()
 
 func _browse_attract(direction: int) -> void:
 	_attract_track = wrapi(_attract_track + direction, 0, levels.size())
@@ -318,6 +334,7 @@ func _close_cabinet() -> void:
 	if _closing:
 		return
 	_closing = true
+	_stop_breath()
 	audio.set_paused(true)
 	_bank_distance()
 	progress.save()
@@ -339,6 +356,11 @@ func _lose_focus() -> void:
 	left_down = false
 	right_down = false
 	input_armed = false
+	if world.breath.waiting():
+		return
+	if world.breath.state == BreathRescue.State.ACTIVE:
+		world.breath.fail("Microphone stopped when focus was lost.")
+		_stop_breath()
 	if screens.back() == "game" and world.state == FlightWorld.State.FLYING:
 		audio.set_paused(true)
 		audio.play_event("pause")
@@ -369,6 +391,13 @@ func _key_changed(side: int, down: bool) -> void:
 		if down and not was_down:
 			_browse_attract(-1 if side == 0 else 1)
 		return
+	if screens.back() == "game" and world.breath.waiting() and is_instance_valid(breath_overlay):
+		if down and not was_down:
+			if side == 0:
+				breath_overlay.cycle()
+			else:
+				breath_overlay.confirm()
+		return
 	if down and not was_down and screens.back() != "game":
 		if screens.back() == "exit":
 			_on_action("exit_confirm" if side == 0 else "back", 0)
@@ -383,9 +412,20 @@ func _on_action(action: String, value: int) -> void:
 	_attract_clock = 0.0
 	_konami_keys.clear()
 	audio.unlock()
+	if action in ["pause", "title", "levels", "settings", "replay_intro"]:
+		world.breath.fail("Emergency propulsion cancelled.")
+		_stop_breath()
 	if action != "audio_preview":
 		audio.play_event("ui_select")
 	match action:
+		"breath_enable":
+			if world.breath.request():
+				breath_detector = BreathDetector.new(world.breath.config)
+				_breath_sample_clock = 0.0
+				breath_microphone.start()
+		"breath_skip":
+			world.breath.fail("Microphone challenge skipped.")
+			_stop_breath()
 		"replay_intro":
 			_start_intro()
 		"exit":
@@ -406,6 +446,12 @@ func _on_action(action: String, value: int) -> void:
 		"levels":
 			screens.append("levels")
 			ui.level_select(levels, progress)
+		"high_scores":
+			if screens.back() == "title":
+				_enter_attract()
+		"credits":
+			screens.append("credits")
+			ui.credits_view()
 		"settings":
 			audio.set_paused(true)
 			screens.append("settings")
@@ -522,6 +568,7 @@ func _apply_color_scheme() -> void:
 	particles.clear()
 	rings.clear()
 	ui.apply_palette(palette)
+	_title_art.material = palette.artwork_material()
 	queue_redraw()
 
 func _change_audio_setting(key: String) -> void:
@@ -580,6 +627,7 @@ func _fresh_seed() -> int:
 func _launch(index: int, endless: bool, seed_value := -1) -> void:
 	if not endless and not progress.is_unlocked(index):
 		return
+	_stop_breath()
 	crash_messages.clear_history()
 	level_index = index
 	flight_seed = seed_value if seed_value >= 0 else _fresh_seed()
@@ -618,6 +666,7 @@ func _launch(index: int, endless: bool, seed_value := -1) -> void:
 	_emit_hud()
 
 func _restart_after_death() -> void:
+	_stop_breath()
 	ui.display.reset_history()
 	audio.begin_flight()
 	if world.practice and not world.checkpoint_snapshot.is_empty():
@@ -657,6 +706,17 @@ func _physics_process(dt: float) -> void:
 		_feedback(event)
 	if world.state == FlightWorld.State.FLYING and world.thrusting:
 		_emit_exhaust()
+	if world.state == FlightWorld.State.FLYING and world.breath.state == BreathRescue.State.ACTIVE \
+			and world.breath.strength > 0.05:
+		_breath_feedback_clock += dt
+		if _breath_feedback_clock >= 0.06:
+			_breath_feedback_clock = 0.0
+			_particle(world.position - Vector2.from_angle(world.angle) * 15,
+				-Vector2.from_angle(world.angle) * 45 + world.velocity * 0.2,
+				AMBER, 0.3, 1.2, false, "thruster")
+			if world.breath.strength > 0.8 and progress.data.settings.crt_audio_sync \
+					and not progress.data.settings.reduced_motion:
+				ui.display.impact_glitch(0.12)
 	_update_tutorial(dt)
 	_hud_clock += dt
 	if _hud_clock >= 0.08:
@@ -672,9 +732,15 @@ func _feedback(event: Dictionary) -> void:
 				ui.display.impact_glitch(clampf(float(event.impact_speed) / 440.0, 0.0, 1.0))
 		else:
 			audio.play_event("failed")
+	elif kind == "breath_offer":
+		audio.play_event("ui_nav")
 	else:
 		audio.play_event("star" if kind in ["salvage", "flow"] else ("ui_nav" if kind == "salvage_lost" else kind))
 	match kind:
+		"breath_offer":
+			left_down = false
+			right_down = false
+			_show_breath()
 		"flow":
 			_ring(event.position, REWARD, 75.0, 0.5)
 			_notice(event.text)
@@ -701,6 +767,8 @@ func _feedback(event: Dictionary) -> void:
 			_ring(event.position, REWARD, 90.0, 0.6)
 			_notice("PRACTICE CHECKPOINT SAVED")
 		"death":
+			world.breath.fail("Flight ended.")
+			_stop_breath()
 			trauma = 0.8
 			death_timer = 0.53
 			progress.data.deaths = int(progress.data.deaths) + 1
@@ -717,6 +785,9 @@ func _feedback(event: Dictionary) -> void:
 			_notice(crash_messages.select(event, near_dock, "%d:%d" % [level_index, flight_seed]))
 			notice_timer = 4.5
 		"complete":
+			if world.breath.state == BreathRescue.State.WON:
+				_ring(event.position, REWARD, 100.0, 0.45)
+			_stop_breath()
 			_bank_distance()
 			var record := {"new_best": false, "previous_time": 0.0}
 			if not world.practice:
@@ -730,6 +801,54 @@ func _feedback(event: Dictionary) -> void:
 			_score_submission_id = scores.submit_run(_score_context, world)
 			ui.results(world, record, false, level_index)
 			_score_result_updated(_score_submission_id)
+
+func _show_breath() -> void:
+	if is_instance_valid(breath_overlay):
+		return
+	breath_overlay = BreathOverlay.new()
+	breath_overlay.rescue = world.breath
+	breath_overlay.palette = palette
+	breath_overlay.reduced_motion = bool(progress.data.settings.reduced_motion)
+	breath_overlay.requested.connect(func(): _on_action("breath_enable", 0))
+	breath_overlay.declined.connect(func(): _on_action("breath_skip", 0))
+	ui.root.add_child(breath_overlay)
+
+func _stop_breath() -> void:
+	if is_instance_valid(breath_microphone):
+		breath_microphone.stop()
+	breath_detector = null
+	if is_instance_valid(breath_overlay):
+		breath_overlay.queue_free()
+		breath_overlay = null
+	_breath_sample_clock = 0.0
+
+func _poll_breath(dt: float) -> void:
+	if breath_detector == null or not is_instance_valid(breath_microphone):
+		return
+	if screens.back() != "game":
+		_stop_breath()
+		return
+	if not _attract_focused:
+		return
+	_breath_sample_clock += dt
+	if is_instance_valid(breath_overlay):
+		breath_overlay.exit_distance = world.position.distance_to(world.level.exit)
+	var sample: Dictionary = breath_microphone.poll(dt, world.breath.config.device_timeout)
+	if sample.status == "error":
+		world.breath.fail(str(sample.error))
+		_notice(str(sample.error))
+		_stop_breath()
+	elif sample.status == "live":
+		breath_detector.feed(sample, minf(_breath_sample_clock, 0.1))
+		_breath_sample_clock = 0.0
+		if breath_detector.ready:
+			world.breath.activate()
+			world.breath.strength = breath_detector.strength
+		else:
+			world.breath.state = BreathRescue.State.CALIBRATING
+
+func _exit_tree() -> void:
+	_stop_breath()
 
 func _prepare_score_run() -> void:
 	_score_context = {}
@@ -854,6 +973,7 @@ func _emit_hud() -> void:
 func _process(dt: float) -> void:
 	if _closing:
 		return
+	_poll_breath(dt)
 	_advance_attract(dt)
 	var visual_dt := minf(dt, 0.05)
 	visual_time += visual_dt
@@ -965,6 +1085,8 @@ func _update_particles(dt: float) -> void:
 			rings.remove_at(i)
 
 func _draw() -> void:
+	if is_instance_valid(_title_art):
+		_title_art.visible = screens.back() == "title"
 	if ui != null:
 		ui.display.effects_canvas.queue_redraw()
 	draw_rect(Rect2(0, 0, 1440, 900), INK)
@@ -1025,7 +1147,6 @@ func _draw_title_art() -> void:
 	if screens.back() != "title":
 		draw_arc(center, 340, 0, TAU, 100, Color(AMBER, 0.035), 1, true)
 		return
-	draw_texture(TITLE_ART, Vector2.ZERO)
 
 func _draw_world() -> void:
 	var l := world.level

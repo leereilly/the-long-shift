@@ -6,7 +6,9 @@
     "composites": "Original layouts using the project wordmark and captured gameplay.",
     "background": "Seeded procedural starfield matching main.gd's ink, starlight and grid.",
     "text": "Pillow bundled Aileron font; SIL Open Font License 1.1.",
-    "external_images": "None. No generated gameplay or third-party image assets."
+    "external_images": "None. No generated gameplay or third-party image assets.",
+    "gameplay_gifs": "Offline Godot vertical shaft, asteroid figure eight, unchanged moving-gauntlet flight and twin-well circuit; unchanged two-key physics, 1x playback, every GIF <3,000,000 bytes. tools/record_action_gifs.py.",
+    "actor_gifs": "Project runtime vector drawing helpers; 22 isolated transparent presentation cycles, 320x200 canvases, 3.2-second loops. tools/generate_actor_guide.py."
   },
   "animation": {
     "seconds": 6,
@@ -258,6 +260,474 @@
       "height": 630,
       "mode": "RGB",
       "frames": 1
+    },
+    {
+      "path": "actors/asteroid-sheet.png",
+      "bytes": 139956,
+      "sha256": "e1af9ed824906d8cc42ef93cd6d0af902c90acfadba2d4d7aea1d98dc0b95f66",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/asteroid.gif",
+      "bytes": 220621,
+      "sha256": "99e9caf74899b6ea93315d46d4bd876ffa46c2cd7947076ed17c66f730029ac9",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 60
+    },
+    {
+      "path": "actors/cargo-sheet.png",
+      "bytes": 116116,
+      "sha256": "285714a3900368ede4d86bb8d8988c25d02cb1f5a95066d217c868cddf82517d",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/cargo.gif",
+      "bytes": 141488,
+      "sha256": "6870057988b64aed13f155f3813277eeb10c049e3a633ca9bfefa0e58e6f69eb",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 64
+    },
+    {
+      "path": "actors/checkpoint-sheet.png",
+      "bytes": 93896,
+      "sha256": "2668e4e45464fcdf29a51223b77283fa918f45835cd091422099078318f3f6ea",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/checkpoint.gif",
+      "bytes": 108030,
+      "sha256": "020c4c7707b458e957a587ccc05bdadd2f699dcd8c967c47830b5a0fd1bb58b7",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 58
+    },
+    {
+      "path": "actors/debris-sheet.png",
+      "bytes": 232480,
+      "sha256": "56f0bf5069f4adbcd74903ade9e9258a8344c7d863bce44a6f6f26df10edcc41",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/debris.gif",
+      "bytes": 108428,
+      "sha256": "08f0c67a69e159b451f377f1ab432ceda0fd28700c897a4a0eb9b383398d9e3d",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 64
+    },
+    {
+      "path": "actors/delivery-sheet.png",
+      "bytes": 102662,
+      "sha256": "eb74dd8139cf1a7c16909ca0b9e8b6cb162670dc2eff4ea8e514d03929dcfaa3",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/delivery.gif",
+      "bytes": 124395,
+      "sha256": "a4b4cf136dea8f467aa14864fa641af4370a33ef1de2d47ebe6d6eddb1db75bf",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 60
+    },
+    {
+      "path": "actors/drifting-asteroid-sheet.png",
+      "bytes": 300656,
+      "sha256": "e2cb26230baba30aaa2848158a869b1b8d6267d9e41f96f894cf7c0ef1ed84f0",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/drifting-asteroid.gif",
+      "bytes": 224236,
+      "sha256": "3138d64e0078c150dccee11792e8173914128d667e2fd70461476a84e94895d7",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 64
+    },
+    {
+      "path": "actors/exit-sheet.png",
+      "bytes": 330833,
+      "sha256": "95e67ec6d24676aa4ef0020e87fcc1a41efd7f37e764f0b8ea09ba9938b49fe1",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/exit.gif",
+      "bytes": 207472,
+      "sha256": "4819c73dfe0a23a2488ddf0e1d559a8d6209c44457d4992614d785a37e322050",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 64
+    },
+    {
+      "path": "actors/ghost-sheet.png",
+      "bytes": 213312,
+      "sha256": "1c7d85a108404c6f0a812fc7788a6fb065a514e9fa1c31a68bd19ee409e5a9b1",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/ghost.gif",
+      "bytes": 158787,
+      "sha256": "af18afb88194d6e5253f82fe7295e49efb233f223733c3032786b3fc32e4522c",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 64
+    },
+    {
+      "path": "actors/gravity-well-sheet.png",
+      "bytes": 154115,
+      "sha256": "d3dbf7964ee1a7cc8ee714d02870e44e9187e27421fe5b8ea9c2eacf4cfb74de",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/gravity-well.gif",
+      "bytes": 236719,
+      "sha256": "e3092499e91ce6ac8fc79819cd008d4d5182a3eadf82bd643972a7c274ea666f",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 64
+    },
+    {
+      "path": "actors/interceptor-sheet.png",
+      "bytes": 220403,
+      "sha256": "421258410b6a6fcc12db368cdf0dd14474a16a45a70bba2930d437bd166ea5b8",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/interceptor.gif",
+      "bytes": 138413,
+      "sha256": "dd5e80fbef149938c934a00fa4bd3800876463f094f1095282baf2c8f2d4fac8",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 56
+    },
+    {
+      "path": "actors/launch-sheet.png",
+      "bytes": 93896,
+      "sha256": "2668e4e45464fcdf29a51223b77283fa918f45835cd091422099078318f3f6ea",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/launch.gif",
+      "bytes": 108030,
+      "sha256": "020c4c7707b458e957a587ccc05bdadd2f699dcd8c967c47830b5a0fd1bb58b7",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 58
+    },
+    {
+      "path": "actors/orbiting-star-sheet.png",
+      "bytes": 152091,
+      "sha256": "a0f450ee3953dee16b823172a43200a89fdf9b0342db99d7a8bc2f99147d9b54",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/orbiting-star.gif",
+      "bytes": 103192,
+      "sha256": "368dc078576bcd02c4455efc967768e66afd450776be9872b602bcbdf746f54b",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 64
+    },
+    {
+      "path": "actors/patrol-sheet.png",
+      "bytes": 76294,
+      "sha256": "5a3c4bff5c31f7b04dca9bc8200ced8c5a7ba1195d3650f9054087ffcf1e1b35",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/patrol.gif",
+      "bytes": 95725,
+      "sha256": "9ad40d6f167bdf13cd9b481cc673f5587430c43a95745f36d6f46df5ca85c5c1",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 64
+    },
+    {
+      "path": "actors/player-sheet.png",
+      "bytes": 195190,
+      "sha256": "b0864254d6c7c6a8d911daac21ed83a8081d1bf178f1f7158ec301240a5112e8",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/player.gif",
+      "bytes": 145740,
+      "sha256": "efa9dd9134ca85855072f85e6ea6c22378eaea182f7090ef392d139f48b626c9",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 64
+    },
+    {
+      "path": "actors/rival-sheet.png",
+      "bytes": 148720,
+      "sha256": "2c125cb0cf2e6cd3ae5df69c77f324771bac8e91a8e83e0f2dc23d9e96f1669f",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/rival.gif",
+      "bytes": 123763,
+      "sha256": "427e1563c8dad5ce4dc9633efee7f74fa371b6a33f6bf56bf57de926f3863f6a",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 60
+    },
+    {
+      "path": "actors/rotating-bar-sheet.png",
+      "bytes": 271573,
+      "sha256": "f5bcf83078d8172683c13a4a18b0e5badb49c67de4ffeb3ee4f50be679026c6e",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/rotating-bar.gif",
+      "bytes": 169354,
+      "sha256": "5658b05a03d2f5849b9f1738bcac00afddfb147361f8234037bc236b424ebc25",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 64
+    },
+    {
+      "path": "actors/satellite-sheet.png",
+      "bytes": 69025,
+      "sha256": "4171f8975cd60d36b14061757f246a3bf3444ad55a66dc5dbb7b414351dd0922",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/satellite.gif",
+      "bytes": 116006,
+      "sha256": "184df647aa5c1409166030ce90514073a2ad719006605aa3d6b4d24c07043ab7",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 45
+    },
+    {
+      "path": "actors/shutter-sheet.png",
+      "bytes": 58422,
+      "sha256": "c3b01dd13786a7ba078140b2617ae0ff263285e8b72af0d31ed745c544cdd345",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/shutter.gif",
+      "bytes": 28980,
+      "sha256": "8c51134fc3a7dd295e0aab34ec5a3423e54a9d5a4e9ce15e6684545a5324f2cd",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 22
+    },
+    {
+      "path": "actors/sliding-asteroid-sheet.png",
+      "bytes": 224241,
+      "sha256": "964d3261e9e7def5426923e2fe809aa4466fc86eafcac68262473cf7fae0213f",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/sliding-asteroid.gif",
+      "bytes": 213532,
+      "sha256": "1715e9302e8ba8b2f797ea41f4aef5c2277d9a609fb23ea1641aed3f666deb40",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 64
+    },
+    {
+      "path": "actors/star-sheet.png",
+      "bytes": 187964,
+      "sha256": "ad61484549aeab543daba694b0f24eb2220e8dfbf2a9a93ee3ce1a58d9134975",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/star.gif",
+      "bytes": 101751,
+      "sha256": "be63ab9f6ddf414160cd3396d648e4c88a699e4cd7a948431e6950956bc6d3e8",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 64
+    },
+    {
+      "path": "actors/storm-sheet.png",
+      "bytes": 43184,
+      "sha256": "2d8de1a07826807c531103fa68de98b251ab22349b4c48f4f3e190228ec64dd1",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/storm.gif",
+      "bytes": 20144,
+      "sha256": "d3a43054ed5311568c7505dca895e20028b52106db911a31d3ee1f17d19837a1",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 25
+    },
+    {
+      "path": "actors/wall-sheet.png",
+      "bytes": 57634,
+      "sha256": "f3f168635b16c353ebeeaf1b657153393fe816472f24f276b1f18279c94accdc",
+      "width": 2560,
+      "height": 1600,
+      "mode": "RGBA",
+      "frames": 1
+    },
+    {
+      "path": "actors/wall.gif",
+      "bytes": 108336,
+      "sha256": "fb091b46b051c9df67ac3f15ae6b88896787c944af9a1931c6b1a19aae574f99",
+      "width": 320,
+      "height": 200,
+      "mode": "P",
+      "frames": 58
+    },
+    {
+      "path": "gameplay/drift-race-preview.png",
+      "bytes": 239480,
+      "sha256": "892eb1ace1dab83f4da687771ac578687d159bef82e8c78ad21e344e2d8542a6",
+      "width": 960,
+      "height": 600,
+      "mode": "RGB",
+      "frames": 1
+    },
+    {
+      "path": "gameplay/drift-race.gif",
+      "bytes": 2577218,
+      "sha256": "a5803297b305d9bddd17c3036d92ca3e34ec4661aad26317903eea74ecf6f3af",
+      "width": 640,
+      "height": 400,
+      "mode": "P",
+      "frames": 480
+    },
+    {
+      "path": "gameplay/gravity-hairpin-preview.png",
+      "bytes": 320461,
+      "sha256": "dae7ad0849015f0424e6f97183119d9da2d1ffefe10d46f7d3ac616fc196495b",
+      "width": 960,
+      "height": 600,
+      "mode": "RGB",
+      "frames": 1
+    },
+    {
+      "path": "gameplay/gravity-hairpin.gif",
+      "bytes": 2556838,
+      "sha256": "3dd37cadf67fd19919468d2b99b0810d9f4a33c483e39c59622483f4abe21b53",
+      "width": 960,
+      "height": 600,
+      "mode": "P",
+      "frames": 240
+    },
+    {
+      "path": "gameplay/moving-gauntlet-preview.png",
+      "bytes": 280565,
+      "sha256": "d5daf46769ce5c49932285c270eafe899f4154166e9cde3ebad7f29574f30fa8",
+      "width": 960,
+      "height": 600,
+      "mode": "RGB",
+      "frames": 1
+    },
+    {
+      "path": "gameplay/moving-gauntlet.gif",
+      "bytes": 2508028,
+      "sha256": "a1c57698714fd64ef58cb6f06f90d2933a8227c095165875e509fb5d50168b47",
+      "width": 480,
+      "height": 300,
+      "mode": "P",
+      "frames": 192
+    },
+    {
+      "path": "gameplay/slalom-near-misses-preview.png",
+      "bytes": 228054,
+      "sha256": "2123742eea469648d7b4009abf8f0a57da8102be469c49df39ef7618d69fe360",
+      "width": 960,
+      "height": 600,
+      "mode": "RGB",
+      "frames": 1
+    },
+    {
+      "path": "gameplay/slalom-near-misses.gif",
+      "bytes": 2549359,
+      "sha256": "18cd7385643d08aadfd3a16ac3ffa9d9d50e89f8af6b622df38797262342ff73",
+      "width": 640,
+      "height": 400,
+      "mode": "P",
+      "frames": 216
     }
   ]
 }

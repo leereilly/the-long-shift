@@ -16,6 +16,11 @@ run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 config/icon="res://icon.svg"
 
+[audio]
+
+driver/enable_input=true
+driver/enable_input.web=false
+
 [display]
 
 window/size/viewport_width=1440
@@ -36,12 +41,6 @@ enabled=PackedStringArray("res://addons/build_version/plugin.cfg")
 common/physics_ticks_per_second=120
 common/max_physics_steps_per_frame=16
 
-[scores]
-
-environment="production"
-staging_url="https://shift-happens-scores-staging.githubstatus.workers.dev"
-production_url="https://shift-happens-scores.githubstatus.workers.dev"
-
 [rendering]
 
 rendering_device/driver.windows="d3d12"
@@ -49,3 +48,9 @@ renderer/rendering_method="mobile"
 viewport/hdr_2d=true
 environment/defaults/default_clear_color=Color(0.07059, 0.04314, 0.03137, 1)
 viewport/hdr_2d.web=false
+
+[scores]
+
+environment="production"
+staging_url="https://shift-happens-scores-staging.githubstatus.workers.dev"
+production_url="https://shift-happens-scores.githubstatus.workers.dev"

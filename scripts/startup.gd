@@ -25,6 +25,7 @@ class SpaceDrift extends Control:
 	var starlight := Color("#ffe1a3")
 	var animated := true
 	var car: TextureRect
+	var artwork_material: ShaderMaterial
 	var _time := 0.0
 	var _stars: Array[Dictionary] = []
 
@@ -39,6 +40,7 @@ class SpaceDrift extends Control:
 		car = TextureRect.new()
 		car.name = "FloatingRoadster"
 		car.texture = CAR
+		car.material = artwork_material
 		car.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		car.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		car.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -217,6 +219,7 @@ func _build_space(column: VBoxContainer) -> void:
 	_story_label(column, "LaunchStory",
 		"2018. ANAL MUSK launches a TESLOP roadster into space. A one-way publicity stunt.\nIts driver, Starman, is sentient. Nobody remembered to tell him it was one-way.", 22)
 	var space := SpaceDrift.new()
+	space.artwork_material = palette.artwork_material()
 	space.background = Color("#080705") if palette.id == "defaultamber" else INK
 	space.starlight = Color("#ffe1a3") if palette.id == "defaultamber" else palette.reward
 	space.name = "SpaceDrift"
@@ -241,6 +244,7 @@ func _build_news(column: VBoxContainer) -> void:
 	var photo := TextureRect.new()
 	photo.name = "BroadcastPhoto"
 	photo.texture = NEWS_PHOTO
+	photo.material = palette.artwork_material()
 	photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	photo.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -289,6 +293,7 @@ func _build_update(column: VBoxContainer) -> void:
 	var photo := TextureRect.new()
 	photo.name = "StarmanPhoto"
 	photo.texture = STARMAN_PHOTO
+	photo.material = palette.artwork_material()
 	photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	photo.stretch_mode = TextureRect.STRETCH_SCALE
 	photo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

@@ -1,8 +1,9 @@
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,9 +15,29 @@ ANIMATION_SPEC = importlib.util.spec_from_file_location(
 )
 animation = importlib.util.module_from_spec(ANIMATION_SPEC)
 ANIMATION_SPEC.loader.exec_module(animation)
+ACTOR_SPEC = importlib.util.spec_from_file_location("actors", ROOT / "tools/generate_actor_guide.py")
+actors = importlib.util.module_from_spec(ACTOR_SPEC)
+ACTOR_SPEC.loader.exec_module(actors)
 
 
 class MarketingTests(unittest.TestCase):
+    def test_actor_gif_keeps_transparent_background_without_previous_frame_trails(self):
+        frames = []
+        for index in range(64):
+            frame = Image.new("RGBA", actors.SIZE)
+            x = 100 if index % 2 == 0 else 180
+            ImageDraw.Draw(frame).rectangle((x, 70, x + 20, 90), fill="#FFB32E")
+            frames.append(frame)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "actor.gif"
+            actors.encode_transparent(frames, path)
+            self.assertEqual(actors.inspect(path)["seconds"], 3.2)
+            with Image.open(path) as image:
+                image.seek(1)
+                frame = image.convert("RGBA")
+                self.assertEqual(frame.getpixel((110, 80))[3], 0)
+                self.assertEqual(frame.getpixel((190, 80))[3], 255)
+
     def test_starfield_tiles_with_glow_even_when_moving_across_edges(self):
         for phase in (0, 0.137, 0.5, 0.992):
             tile = marketing.starfield(phase)

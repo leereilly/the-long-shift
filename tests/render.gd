@@ -13,6 +13,22 @@ class RenderGame extends "res://scripts/main.gd":
 		push_error("CRT rendering window closed before checks finished.")
 		get_tree().quit(1)
 
+class FakeBreathMicrophone extends Node:
+	var starts := 0
+	var stops := 0
+	var live := false
+	var blowing := false
+
+	func start() -> void:
+		starts += 1
+
+	func stop() -> void:
+		stops += 1
+
+	func poll(_dt: float, _timeout: float) -> Dictionary:
+		return {"status": "live", "rms": 0.15 if blowing else 0.005,
+			"tonality": 0.1, "low_ratio": 0.3} if live else {"status": "requesting"}
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -181,6 +197,93 @@ func _test_no_minimap(display: CRTDisplay, game: Node) -> void:
 			"%s gameplay leaves the former minimap area free of its player dot" % [
 				"endless" if endless else "campaign"])
 
+func _off_palette_pixels(image: Image, foreground: Color) -> int:
+	var count := 0
+	for y in range(8, image.get_height() - 8, 4):
+		for x in range(8, image.get_width() - 8, 4):
+			var color := image.get_pixel(x, y)
+			if _is_linear_image(image):
+				color = color.linear_to_srgb()
+			if color.v > 0.12 and color.s > 0.15 \
+				and absf(wrapf(color.h - foreground.h, -0.5, 0.5)) > 0.025:
+				count += 1
+	return count
+
+func _check_palette_frame(display: CRTDisplay, game: Node, surface: String) -> void:
+	var mixed := _off_palette_pixels(display.source.get_texture().get_image(), game.palette.primary)
+	check(mixed == 0, "%s %s contains no off-theme colors (%d sampled pixels)" % [game.palette.id, surface, mixed])
+	var final_mixed := _off_palette_pixels(root.get_texture().get_image(), game.palette.primary)
+	check(final_mixed == 0, "%s %s CRT output contains no off-theme colors (%d sampled pixels)" % [game.palette.id, surface, final_mixed])
+
+func _test_monochrome_title(display: CRTDisplay, game: Node) -> void:
+	DirAccess.make_dir_recursive_absolute("res://build/qa")
+	game.screens.assign(["title"])
+	game.progress.data.settings = _display_defaults()
+	game._apply_color_scheme()
+	game.ui.apply_display_settings(game.progress.data.settings)
+	game.ui.title(game.progress)
+	game.queue_redraw()
+	await _frames(display, 3)
+	var original := display.source.get_texture().get_image()
+	var saved_tables: Dictionary = game.scores.tables.duplicate(true)
+	var portrait := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	portrait.fill(Color("#ffb32e"))
+	var avatar := ImageTexture.create_from_image(portrait)
+	game.scores.avatars["palettepilot"] = avatar
+	game.scores.tables[0] = [{"position": 1, "username": "PalettePilot", "score": 200000}]
+	for id: String in FlightPalette.SCHEMES:
+		if id == "defaultamber":
+			continue
+		game.progress.data.settings.color_scheme = id
+		game.screens.assign(["title"])
+		game._apply_color_scheme()
+		game.ui.apply_display_settings(game.progress.data.settings)
+		game.ui.title(game.progress)
+		game.queue_redraw()
+		await _frames(display, 3)
+		_check_palette_frame(display, game, "title artwork, logo and menus")
+		check(root.get_texture().get_image().save_png("res://build/qa/title-%s.png" % id) == OK,
+			"capture the actual %s title through the CRT" % id)
+		game.screens.assign(["title", "credits"])
+		game.ui.credits_view()
+		game.queue_redraw()
+		await _frames(display, 3)
+		_check_palette_frame(display, game, "credits")
+		game.screens.assign(["title", "attract"])
+		game.ui.attract_scores_view(0)
+		game.queue_redraw()
+		await _frames(display, 3)
+		_check_palette_frame(display, game, "leaderboard and cached avatar")
+		game.screens.assign(["title", "startup"])
+		var startup: FlightStartup = game.ui.startup_view()
+		startup.set_process(false)
+		game.queue_redraw()
+		for stage: int in [-1, 0, 1]:
+			startup.cutscene = stage
+			startup._show_cutscene()
+			await _frames(display, 3)
+			_check_palette_frame(display, game, "story cutscene %d" % stage)
+		game.screens.assign(["title", "pilot"])
+		var prompt: CampaignPilotPrompt = game.ui.pilot_view()
+		prompt.avatar.texture = avatar
+		game.queue_redraw()
+		await _frames(display, 3)
+		_check_palette_frame(display, game, "pilot prompt and avatar")
+	game.scores.tables = saved_tables
+	game.scores.avatars.erase("palettepilot")
+	game.screens.assign(["title"])
+	game.progress.data.settings = _display_defaults()
+	game._apply_color_scheme()
+	game.ui.apply_display_settings(game.progress.data.settings)
+	game.ui.title(game.progress)
+	game.queue_redraw()
+	await _frames(display, 3)
+	var restored := display.source.get_texture().get_image()
+	original.save_png("res://build/qa/title-defaultamber-source.png")
+	restored.save_png("res://build/qa/title-defaultamber-restored.png")
+	check(game.palette.id == "defaultamber" and restored.get_data() == original.get_data(),
+		"returning to default restores the original yellow title artwork and menu pixel-for-pixel")
+
 func _test_palettes(display: CRTDisplay, game: Node, final_texture: Texture2D) -> void:
 	game._launch(0, false)
 	var level: Dictionary = game.levels[0].duplicate(true)
@@ -225,6 +328,8 @@ func _test_palettes(display: CRTDisplay, game: Node, final_texture: Texture2D) -
 				game.HONEY, game.MUTED, game.ui.ORANGE, game.ui.MUTED]:
 				consistent = consistent and absf(wrapf(color.h - palette.primary.h, -0.5, 0.5)) < 0.04
 			check(consistent, "%s keeps hazards, rewards, effects, guides and UI in its theme color family" % id)
+			check(_off_palette_pixels(display.source.get_texture().get_image(), palette.primary) == 0,
+				"%s gameplay pixels stay within one theme hue" % id)
 		var background := _sample(display.source.get_texture(), Vector2(23, 300))
 		check(absf(background.r - palette.background.r) < 0.004
 			and absf(background.g - palette.background.g) < 0.004
@@ -437,6 +542,73 @@ func _test_hdr_effects(display: CRTDisplay, game: Node, probe: SubViewport) -> v
 	game.rings.clear()
 	game.death_timer = 0.0
 
+func _test_menu_information(display: CRTDisplay, game: Node) -> void:
+	DirAccess.make_dir_recursive_absolute("res://build/qa")
+	var original_size := root.size
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		await _frames(display, 3)
+		var bounds := Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE)
+		var previous := Rect2()
+		check(game.ui.buttons.size() == 7, "the rendered main menu contains seven options")
+		for button: Button in game.ui.buttons:
+			check(bounds.encloses(button.get_global_rect())
+				and not previous.intersects(button.get_global_rect()),
+				"menu option fits without overlap at %s: %s" % [viewport_size, button.text])
+			previous = button.get_global_rect()
+		check(root.get_texture().get_image().save_png(
+			"res://build/qa/menu-%dx%d.png" % [viewport_size.x, viewport_size.y]) == OK,
+			"capture the seven-option main menu at %s" % viewport_size)
+		for button: Button in game.ui.buttons:
+			if button.text.ends_with("CREDITS"):
+				button.pressed.emit()
+				break
+		await _frames(display, 3)
+		check(game.ui.screen == "credits", "the menu Credits button opens its own screen")
+		for label: Node in game.ui.root.find_children("*", "Label", true, false):
+			var credit := label as Label
+			check(bounds.encloses(credit.get_global_rect()),
+				"credits text fits at %s: %s" % [viewport_size, credit.text])
+			if credit.text.begins_with("Crafting:"):
+				check(_has_color(display.source.get_texture(), credit.get_global_rect(), game.ui.TEXT),
+					"the crafting credit renders visible themed text")
+		check(game.ui.buttons[0].has_focus() and bounds.encloses(game.ui.buttons[0].get_global_rect()),
+			"credits provide a visible focused Back button")
+		check(root.get_texture().get_image().save_png(
+			"res://build/qa/credits-%dx%d.png" % [viewport_size.x, viewport_size.y]) == OK,
+			"capture all credits at %s" % viewport_size)
+		var escape := InputEventKey.new()
+		escape.physical_keycode = KEY_ESCAPE
+		escape.pressed = true
+		root.push_input(escape, true)
+		check(game.screens == ["title"], "native Escape returns from Credits to the menu")
+		await _frames(display, 2)
+	var scores_selection := -1
+	for index in range(game.ui.buttons.size()):
+		if game.ui.buttons[index].text.ends_with("HIGH SCORES"):
+			scores_selection = index
+	check(scores_selection >= 0, "the rendered menu includes High Scores")
+	if scores_selection >= 0:
+		game.ui.focus_option(scores_selection)
+		var shift := InputEventKey.new()
+		shift.physical_keycode = KEY_SHIFT
+		shift.keycode = KEY_SHIFT
+		shift.location = KEY_LOCATION_RIGHT
+		shift.pressed = true
+		root.push_input(shift, true)
+		check(game.ui.screen == "attract" and game._attract_track == 0,
+			"native Right Shift opens the selected High Scores menu option")
+		shift.pressed = false
+		root.push_input(shift, true)
+		var escape := InputEventKey.new()
+		escape.physical_keycode = KEY_ESCAPE
+		escape.pressed = true
+		root.push_input(escape, true)
+		check(game.screens == ["title"] and game.ui.selected == scores_selection,
+			"native Escape restores the High Scores menu selection")
+	root.size = original_size
+	await _frames(display, 2)
+
 func _test_attract_scores(display: CRTDisplay, game: Node) -> void:
 	var rows: Array = []
 	var portrait := Image.create(4, 4, false, Image.FORMAT_RGBA8)
@@ -520,6 +692,87 @@ func _test_map_overviews(display: CRTDisplay, game: Node) -> void:
 		file.close()
 	game.ui.root.show()
 
+func _test_breath_overlay(display: CRTDisplay, game: Node) -> void:
+	DirAccess.make_dir_recursive_absolute("res://build/qa")
+	game.breath_microphone.free()
+	var mic := FakeBreathMicrophone.new()
+	game.add_child(mic)
+	game.breath_microphone = mic
+	game._launch(0, false, 1982)
+	var level := Campaign.endless_level()
+	level.bounds = Rect2(0, 0, 1440, 900)
+	level.start = Vector2(690, 450)
+	level.exit = Vector2(760, 450)
+	level.stars = [Vector2(100, 100), Vector2(200, 100), Vector2(300, 100)]
+	level.medal_times = {"gold": 25.0, "silver": 30.0, "bronze": 40.0}
+	game.world.reset(level)
+	game.world.stars_taken.fill(true)
+	game.world.fuel = 0
+	game.world.angle = 0
+	game.camera_center = Vector2(720, 450)
+	game.zoom = 1
+	game.flight_started = true
+	game.input_armed = true
+	game._emit_hud()
+	game._physics_process(1.0 / 120)
+	await _frames(display, 3)
+	var overlay: BreathOverlay = game.breath_overlay
+	check(is_instance_valid(overlay) and overlay.is_visible_in_tree(),
+		"eligible fuel exhaustion opens the microphone offer in the real HUD")
+	check(Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(overlay.get_global_rect()),
+		"emergency instructions and buttons fit inside the game viewport")
+	check(overlay.get_global_rect().position.y > 500,
+		"the emergency panel leaves the staged ship and exit unobscured")
+	check(display.source.get_texture().get_image().save_png("res://build/qa/breath-offer.png") == OK,
+		"capture the real microphone offer")
+	game._on_action("breath_enable", 0)
+	game._on_action("breath_enable", 0)
+	for frame in range(120):
+		game._poll_breath(1.0 / 60)
+		game._physics_process(1.0 / 120)
+	check(mic.starts == 1 and game.world.breath.remaining == 0 and game.world.ticks == 0,
+		"one opt-in request waits without consuming countdown or simulation time")
+	mic.live = true
+	for frame in range(45):
+		game._poll_breath(1.0 / 60)
+	check(game.world.breath.state == BreathRescue.State.ACTIVE and game.world.breath.remaining == 10,
+		"ambient calibration makes the full countdown available")
+	mic.blowing = true
+	for frame in range(40):
+		game._poll_breath(1.0 / 60)
+	overlay._process(0.1)
+	check(overlay.meter.value > 0.9 and overlay.status.text.contains("10.0s"),
+		"the live amber meter and countdown respond to sustained simulated wind")
+	for tick in range(8):
+		game._physics_process(1.0 / 120)
+	check(not game.particles.is_empty() and game.world.velocity.x > 0 and game.world.fuel == 0,
+		"breath creates real motion and exhaust without replenishing fuel")
+	game.queue_redraw()
+	await _frames(display, 3)
+	check(display.source.get_texture().get_image().save_png("res://build/qa/breath-active.png") == OK,
+		"capture active breath feedback")
+	var stops_before := mic.stops
+	for tick in range(150):
+		game._physics_process(1.0 / 120)
+	check(game.world.state == FlightWorld.State.COMPLETE and game.world.breath.state == BreathRescue.State.WON,
+		"simulated breath crosses the ordinary unlocked exit")
+	check(game.ui.screen == "results" and mic.stops > stops_before and game.breath_overlay == null,
+		"normal results release microphone resources and remove the emergency panel")
+	var titles: Array[String] = []
+	for label: Node in game.ui.root.find_children("*", "Label", true, false):
+		titles.append((label as Label).text)
+	check("YOU BLEW IT!" in titles and "And somehow, that's a good thing." in titles,
+		"normal results include both secret-achievement messages")
+	await _frames(display, 3)
+	check(display.source.get_texture().get_image().save_png("res://build/qa/breath-win.png") == OK,
+		"capture the breath victory results")
+	game.world.breath.state = BreathRescue.State.ACTIVE
+	game._show_breath()
+	stops_before = mic.stops
+	game._on_action("pause", 0)
+	check(game.world.breath.state == BreathRescue.State.FAILED and mic.stops > stops_before \
+		and game.breath_overlay == null, "pause cancels emergency input without leaving an orphaned panel")
+
 func _run() -> void:
 	ProjectSettings.set_setting("scores/environment", "offline")
 	if DisplayServer.get_name() == "headless":
@@ -545,6 +798,31 @@ func _run() -> void:
 	display.set_process(false)
 	game.set_process(false)
 	game.set_physics_process(false)
+	if "--palette-title-only" in OS.get_cmdline_user_args():
+		await _test_monochrome_title(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Palette title checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--menus-only" in OS.get_cmdline_user_args():
+		await _test_menu_information(display, game)
+		await _test_attract_scores(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Menu render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--breath-only" in OS.get_cmdline_user_args():
+		await _test_breath_overlay(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Breath render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
 	if "--maps-only" in OS.get_cmdline_user_args():
 		await _test_map_overviews(display, game)
 		display.free()
@@ -626,6 +904,7 @@ func _run() -> void:
 		"Earth/Pilot captions and CRT ghost text are absent from the clean main menu")
 	check(root.get_texture().get_image().save_png("res://build/qa/crt-title.png") == OK,
 		"capture the GL-rendered title")
+	await _test_menu_information(display, game)
 	await _test_attract_scores(display, game)
 	game._on_action("play", 0)
 	if game.ui.screen == "startup":
@@ -863,6 +1142,7 @@ func _run() -> void:
 	await _test_no_minimap(display, game)
 	await _test_crash_messages(display, game)
 	await _test_all_stars_ghost(display, game)
+	await _test_monochrome_title(display, game)
 	await _test_palettes(display, game, probe.get_texture())
 	await _test_hazards(display, game)
 	await _test_progression(display, game)

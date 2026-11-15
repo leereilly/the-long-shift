@@ -48,6 +48,7 @@ var cargo_position := Vector2.ZERO
 var cargo_velocity := Vector2.ZERO
 var trajectory: Array = []
 var events: Array[Dictionary] = []
+var breath := BreathRescue.new()
 var checkpoint := -1
 var checkpoint_snapshot: Dictionary = {}
 var exhausted_time := 0.0
@@ -98,6 +99,7 @@ func reset(data: Dictionary, is_practice := false, is_endless := false, seed_val
 	stars_taken.fill(false)
 	trajectory.clear()
 	events.clear()
+	breath.reset()
 	checkpoint = -1
 	checkpoint_snapshot.clear()
 	exhausted_time = 0.0
@@ -117,13 +119,21 @@ func step(dt: float, left: bool, right: bool) -> void:
 	events.clear()
 	if state != State.FLYING:
 		return
+	if breath.state == BreathRescue.State.FAILED:
+		_die("OUT OF FUEL")
+		return
+	if breath.consider(self):
+		events.append({"type": "breath_offer", "position": position})
+	if breath.waiting():
+		return
 	ticks += 1
 	fixed_tick_run = fixed_tick_run and absf(dt - 1.0 / 120.0) < 0.0000001
 	previous_position = position
 	FlightHazards.step(hazards, dt, position)
 	elapsed += dt
 	_near_cooldown = maxf(0.0, _near_cooldown - dt)
-	var powered := left and right and (fuel > 0.0 or practice or endless)
+	var powered := left and right and breath.state != BreathRescue.State.ACTIVE \
+		and (fuel > 0.0 or practice or endless)
 	var previous_speed := velocity.length()
 	if powered and not thrusting:
 		thrust_activations += 1
@@ -140,6 +150,9 @@ func step(dt: float, left: bool, right: bool) -> void:
 		coast_time += dt
 		if velocity.length() > 100.0:
 			streak = minf(5.0, streak + dt * 0.025)
+	if breath.state == BreathRescue.State.ACTIVE:
+		breath.remaining = maxf(0, breath.remaining - dt)
+		velocity += Vector2.from_angle(angle) * breath.config.maximum_force * clampf(breath.strength, 0, 1) * dt
 	for well: Dictionary in level.gravity:
 		var to_well: Vector2 = well.position - position
 		var r2 := maxf(to_well.length_squared(), 6400.0)
@@ -217,12 +230,18 @@ func step(dt: float, left: bool, right: bool) -> void:
 			state = State.COMPLETE
 			thrusting = false
 			points = float(campaign_score(ticks))
+			if breath.state == BreathRescue.State.ACTIVE:
+				breath.state = BreathRescue.State.WON
+				breath.strength = 0.0
 			if level.get("precision", false) and velocity.length() <= 45.0:
 				_award_flow("smooth", "SOFT DOCK / CLEAN ARRIVAL")
 			if level.get("number", 0) == 1 and thrust_activations <= 3:
 				_award_flow("burns", "CLEAN FLIGHT / THREE BURNS OR FEWER")
 			events.append({"type": "complete", "position": position})
-	if fuel <= 0.0 and not practice and not endless:
+	if breath.state == BreathRescue.State.ACTIVE and breath.remaining <= 0 and state == State.FLYING:
+		breath.fail("Time is up.")
+		_die("OUT OF FUEL")
+	if fuel <= 0.0 and not practice and not endless and breath.state != BreathRescue.State.ACTIVE:
 		exhausted_time += dt
 		if exhausted_time > 5.0:
 			_die("OUT OF FUEL")

@@ -280,6 +280,7 @@ func title(progress: FlightProgress) -> void:
 	var wordmark := TextureRect.new()
 	wordmark.name = "TitleWordmark"
 	wordmark.texture = WORDMARK
+	wordmark.material = palette.artwork_material()
 	wordmark.custom_minimum_size = Vector2(0, 202)
 	wordmark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	wordmark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -294,7 +295,9 @@ func title(progress: FlightProgress) -> void:
 		["02    ENDLESS", "endless"],
 		["03    FLIGHT LOG", "levels"],
 		["04    SETTINGS / AUDIO + CRT", "settings"],
-		["05    EXIT GAME", "exit"]]:
+		["05    HIGH SCORES", "high_scores"],
+		["06    CREDITS", "credits"],
+		["07    EXIT GAME", "exit"]]:
 		var button := _button(box, item[0], item[1])
 		button.custom_minimum_size.y = 42
 		button.add_theme_font_size_override("font_size", 18)
@@ -305,6 +308,22 @@ func title(progress: FlightProgress) -> void:
 			style.border_width_left = 3 if state_name in ["hover", "focus", "pressed"] else 1
 			style.content_margin_left = 18
 			button.add_theme_stylebox_override(state_name, style)
+	_focus_first()
+
+func credits_view() -> void:
+	clear("credits")
+	_overlay()
+	_topline("FLIGHT DECK  /  CREDITS")
+	var column := _center_column(900)
+	column.add_child(_label("CREDITS", 44, AMBER))
+	column.add_child(_label("Created for GitHub Game Off 2026", 28, AMBER))
+	for line: String in ["Vibing: @leereilly", "Testing: @callumreilly",
+		"Crafting: GitHub Copilot CLI, ChatGPT Sol 6.1"]:
+		var credit := _label(line, 24)
+		credit.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(credit)
+	_button(column, "BACK TO FLIGHT DECK", "back")
+	_footer()
 	_focus_first()
 
 func exit_view() -> void:
@@ -543,6 +562,7 @@ func game_hud(level: Dictionary, index: int, is_endless: bool, is_practice: bool
 	if identified:
 		identity.name = "PilotBadge"
 		pilot_avatar = TextureRect.new()
+		pilot_avatar.material = palette.artwork_material()
 		pilot_avatar.custom_minimum_size = Vector2(48, 48)
 		pilot_avatar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		pilot_avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -675,7 +695,15 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 	var column := _center_column(670)
 	column.add_theme_constant_override("separation", 10)
 	var heading := "SHIFT ENDED." if is_endless else "CAMPAIGN COMPLETE." if index == Campaign.LEVEL_COUNT - 1 else "NICELY SHIFTED."
-	column.add_child(_label(heading, 49, AMBER))
+	if world.breath.state == BreathRescue.State.WON:
+		heading = "YOU BLEW IT!"
+	var celebration := _label(heading, 49, AMBER)
+	column.add_child(celebration)
+	if world.breath.state == BreathRescue.State.WON:
+		column.add_child(_label("And somehow, that's a good thing.", 19, AMBER))
+		if not bool(display.settings.get("reduced_motion", false)):
+			celebration.modulate.a = 0.55
+			celebration.create_tween().tween_property(celebration, "modulate:a", 1.0, 0.35)
 	var medal_text := "NO MEDAL" if world.medal() == "NO MEDAL" else world.medal() + " MEDAL"
 	var label := "SURVIVAL REPORT" if is_endless else "%s  /  %s" % [medal_text, world.level.name]
 	column.add_child(_label(label, 22, ORANGE))
@@ -853,6 +881,7 @@ func _attract_score_row(column: VBoxContainer, entry: Dictionary) -> void:
 	badge.add_child(fallback)
 	var avatar := TextureRect.new()
 	avatar.name = "ScoreAvatar%02d" % int(entry.position)
+	avatar.material = palette.artwork_material()
 	avatar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED

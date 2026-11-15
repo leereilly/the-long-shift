@@ -404,6 +404,31 @@ func _test_attract() -> void:
 		check(false, "main menu has a timed per-level score attract mode")
 		display.free()
 		return
+	var scores_option: Button
+	for button: Button in game.ui.buttons:
+		if button.text.ends_with("HIGH SCORES"):
+			scores_option = button
+	check(scores_option != null, "the main menu includes a High Scores option")
+	if scores_option != null:
+		var selection: int = game.ui.buttons.find(scores_option)
+		game.ui.focus_option(selection)
+		game._key_changed(1, true)
+		check(game.screens == ["title", "attract"] and game._attract_track == 0,
+			"confirming High Scores opens the first leaderboard immediately")
+		game._key_changed(1, true)
+		check(game._attract_track == 0, "holding the opening Shift cannot skip the first leaderboard")
+		game._key_changed(1, false)
+		game._key_changed(0, true)
+		game._key_changed(0, false)
+		check(game._attract_track == Campaign.LEVEL_COUNT - 1,
+			"menu-opened high scores support the existing Shift browsing and wrap")
+		_attract_key(game, KEY_ESCAPE)
+		check(game.screens == ["title"] and game.ui.selected == selection,
+			"leaving menu-opened scores restores focus to High Scores without activating it")
+		game.ui.buttons[selection].pressed.emit()
+		check(game.screens == ["title", "attract"] and game._attract_track == 0,
+			"mouse activation also opens the first leaderboard immediately")
+		_attract_key(game, KEY_ESCAPE)
 	game.ui.focus_option(2)
 	game._advance_attract(9.9)
 	check(game.screens.back() == "title", "attract mode waits ten full idle seconds")

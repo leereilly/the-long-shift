@@ -44,6 +44,7 @@ func _room() -> Dictionary:
 func _run() -> void:
 	ProjectSettings.set_setting("scores/environment", "offline")
 	_test_flight()
+	_test_breath_rescue()
 	_test_collision_and_gravity()
 	_test_required_stars_and_orbits()
 	_test_cargo_and_checkpoints()
@@ -74,6 +75,132 @@ func _run() -> void:
 		DirAccess.remove_absolute(temporary_save)
 	print("Results: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
+
+func _breath_room() -> FlightWorld:
+	var level := _room()
+	level.exit = level.start + Vector2(80, 0)
+	level.stars = [level.start, level.start, level.start]
+	var w := FlightWorld.new()
+	w.reset(level)
+	w.stars_taken.fill(true)
+	w.fuel = 0
+	return w
+
+func _test_breath_rescue() -> void:
+	var approach := FlightWorld.new()
+	approach.reset(Campaign.all()[1])
+	approach.stars_taken.fill(true)
+	approach.position = approach.level.exit - Vector2(91, 0)
+	approach.velocity = Vector2(30, 0)
+	approach.fuel = 0.001
+	approach.step(DT, true, true)
+	check(approach.fuel == 0 and not approach.breath.triggered,
+		"flight 02 can run dry just outside the rescue distance")
+	for tick in range(12):
+		approach.step(DT, false, false)
+		if approach.breath.state == BreathRescue.State.OFFER:
+			break
+	check(approach.breath.state == BreathRescue.State.OFFER \
+		and approach.events.any(func(event: Dictionary) -> bool: return event.type == "breath_offer"),
+		"flight 02 offers the microphone when an empty-fuel ship coasts into exit range")
+	var far := _breath_room()
+	far.position.x -= 500
+	far.step(DT, false, false)
+	check(not far.breath.triggered, "empty fuel far from the exit cannot request a microphone")
+	for tick in range(601):
+		far.step(DT, false, false)
+	check(far.state == FlightWorld.State.DEAD, "far empty-fuel flight retains its normal finishing coast and death")
+	var locked := _breath_room()
+	locked.stars_taken[0] = false
+	locked.step(DT, false, false)
+	check(not locked.breath.triggered, "missing required stars keeps the microphone Easter egg locked")
+	var cargo := _breath_room()
+	cargo.cargo_delivered = false
+	cargo.step(DT, false, false)
+	check(not cargo.breath.triggered, "undelivered cargo cannot unlock emergency propulsion")
+	var w := _breath_room()
+	w.step(DT, false, false)
+	check(w.breath.state == BreathRescue.State.OFFER and w.breath.triggered,
+		"empty fuel within three ship lengths of an unlocked exit offers one last chance")
+	for tick in range(1800):
+		w.step(DT, false, false)
+	check(w.ticks == 0 and w.breath.remaining == 0, "permission and calibration waits consume neither countdown nor flight ticks")
+	check(w.breath.request() and not w.breath.request(), "one attempt cannot request the microphone twice")
+	w.breath.activate()
+	check(w.breath.remaining == 10, "the full ten seconds begin only when the microphone is calibrated")
+	w.angle = PI * 0.5
+	w.breath.strength = 0.5
+	w.step(DT, true, true)
+	check(w.velocity.y > 0 and absf(w.velocity.x) < 0.001 and w.fuel == 0 and not w.thrusting,
+		"breath pushes along the nose without restoring fuel or regular thrust")
+	w.fuel = 8.0
+	w.step(DT, true, true)
+	check(not w.thrusting and w.fuel == 8.0,
+		"salvage fuel cannot restore normal thrust during the emergency challenge")
+	var timeout := _breath_room()
+	timeout.step(DT, false, false)
+	timeout.breath.request()
+	timeout.breath.activate()
+	for tick in range(1201):
+		timeout.step(DT, false, false)
+	check(timeout.state == FlightWorld.State.DEAD and timeout.breath.remaining == 0,
+		"a silent microphone challenge ends after ten seconds without extending the timer")
+	var denied := _breath_room()
+	denied.step(DT, false, false)
+	denied.breath.fail("Permission denied.")
+	denied.step(DT, false, false)
+	check(denied.state == FlightWorld.State.DEAD, "denied or lost microphones return to normal death")
+	var hit := _breath_room()
+	hit.step(DT, false, false)
+	hit.breath.request()
+	hit.breath.activate()
+	hit.level.walls.append(Rect2(hit.position + Vector2(12, -50), Vector2(20, 100)))
+	hit.breath.strength = 1
+	for tick in range(120):
+		hit.step(DT, false, false)
+	check(hit.state == FlightWorld.State.DEAD, "breath propulsion still collides with normal wall geometry")
+	var win := _breath_room()
+	win.step(DT, false, false)
+	win.breath.request()
+	win.breath.activate()
+	win.breath.strength = 1
+	for tick in range(240):
+		win.step(DT, false, false)
+	check(win.state == FlightWorld.State.COMPLETE and win.breath.state == BreathRescue.State.WON \
+		and win.points == FlightWorld.campaign_score(win.ticks),
+		"a breath finish uses ordinary completion and time scoring with a special victory flag")
+	win.reset(_room())
+	check(not win.breath.triggered and win.breath.state == BreathRescue.State.IDLE,
+		"retry resets the last-chance trigger without leaving an active challenge")
+	var detector := BreathDetector.new()
+	for frame in range(60):
+		detector.feed({"rms": 0.005, "tonality": 0.1, "low_ratio": 0.3}, 1.0 / 60)
+	for frame in range(60):
+		detector.feed({"rms": 0.15, "tonality": 0.95, "low_ratio": 0.3}, 1.0 / 60)
+	check(detector.ready and detector.strength < 0.001, "calibration rejects sustained tonal speech or music above the noise floor")
+	detector.feed({"rms": 0.15, "tonality": 0.1, "low_ratio": 0.3}, 0.05)
+	check(detector.strength < 0.001, "brief broadband noises cannot propel the ship")
+	for frame in range(60):
+		detector.feed({"rms": 0.15, "tonality": 0.1, "low_ratio": 0.3}, 1.0 / 60)
+	check(detector.strength > 0.9, "sustained broadband blowing produces smoothed emergency propulsion")
+	var microphone := BreathMicrophone.new()
+	var silent := PackedVector2Array()
+	silent.resize(2048)
+	silent.fill(Vector2.ZERO)
+	check(microphone._native_sample(silent, 60).status == "requesting",
+		"silent native output-bus buffers cannot start calibration before permission is confirmed")
+	microphone.elapsed = 61
+	check(microphone._native_sample(silent, 60).status == "error",
+		"native permission denial or unavailable input times out gracefully")
+	var signal_frames := silent.duplicate()
+	for index in range(signal_frames.size()):
+		signal_frames[index] = Vector2.ONE * sin(index * 0.03) * 0.02
+	check(microphone._native_sample(signal_frames, 60).status == "live",
+		"real nonzero native input makes capture available for calibration")
+	microphone.sample_wait = 0.8
+	check(microphone._native_sample(silent, 60).status == "error",
+		"lost or muted native input cannot retain stale breath propulsion")
+	microphone.free()
 
 func _test_all_stars_ghost_saves() -> void:
 	var store := FlightProgress.new()
@@ -1821,8 +1948,45 @@ func _test_interface_and_focus() -> void:
 	check(display.effects_enabled and game.ui.crt.mouse_filter == Control.MOUSE_FILTER_IGNORE,
 		"CRT finish is enabled and the output does not consume GUI events")
 	check(game.ui.root.find_children("*", "Label", true, false).is_empty()
-		and game.ui.buttons.size() == 5 and game.ui.buttons.back().text == "05    EXIT GAME",
-		"the main menu keeps its five actions without slogans, status, or text below Exit")
+		and game.ui.buttons.size() == 7 and game.ui.buttons.back().text == "07    EXIT GAME",
+		"the main menu offers seven actions without slogans, status, or text below Exit")
+	var credits_option: Button
+	for button: Button in game.ui.buttons:
+		if button.text.ends_with("CREDITS"):
+			credits_option = button
+	check(credits_option != null, "the main menu includes a Credits option")
+	if credits_option != null:
+		game.ui.focus_option(game.ui.buttons.find(credits_option))
+		game._key_changed(1, true)
+		check(game.screens == ["title", "credits"] and game.ui.screen == "credits",
+			"Right Shift opens credits without launching or exiting the game")
+		game._key_changed(1, true)
+		check(game.ui.screen == "credits", "a held opening Shift cannot dismiss credits")
+		game._key_changed(1, false)
+		await process_frame
+		var credits := ""
+		for label: Node in game.ui.root.find_children("*", "Label", true, false):
+			credits += (label as Label).text + "\n"
+		for line: String in ["Created for GitHub Game Off 2026", "Vibing: @leereilly",
+			"Testing: @callumreilly", "Crafting: GitHub Copilot CLI, ChatGPT Sol 6.1"]:
+			check(credits.contains(line), "credits include " + line)
+		check(game.ui.buttons.size() == 1 and game.ui.buttons[0].has_focus(),
+			"credits focus their return-to-menu action")
+		game._advance_attract(20)
+		check(game.ui.screen == "credits", "the idle carousel never interrupts credits")
+		game._key_changed(1, true)
+		game._key_changed(1, false)
+		check(game.screens == ["title"] and game.ui.screen == "title",
+			"Right Shift returns from credits to the main menu")
+		for button: Button in game.ui.buttons:
+			if button.text.ends_with("CREDITS"):
+				button.pressed.emit()
+				break
+		var escape_credits := InputEventKey.new()
+		escape_credits.physical_keycode = KEY_ESCAPE
+		escape_credits.pressed = true
+		game._input(escape_credits)
+		check(game.screens == ["title"], "Escape returns from credits without opening the exit prompt")
 	game.progress.data.campaign_intro_seen = true
 	game._on_action("play", 0)
 	game._finish_startup()
@@ -1939,7 +2103,8 @@ func _test_interface_and_focus() -> void:
 	check(game.progress.data.settings.color_scheme == "greenterminal" and game.ui.selected == 12
 		and game.ui.buttons[12].text.contains("GREEN TERMINAL")
 		and game.ui.buttons[12].has_focus(), "Shift navigation cycles and retains focus on the saved scheme")
-	check(game.INK == Color("#050d08") and game.PHOSPHOR == Color("#75ff85")
+	check(absf(wrapf(game.INK.h - game.PHOSPHOR.h, -0.5, 0.5)) < 0.01
+		and game.INK.v < 0.06 and game.INK.a == 1.0 and game.PHOSPHOR == Color("#75ff85")
 		and absf(wrapf(game.ORANGE.h - game.PHOSPHOR.h, -0.5, 0.5)) < 0.01
 		and absf(wrapf(game.REWARD.h - game.PHOSPHOR.h, -0.5, 0.5)) < 0.01
 		and game.ui.TEXT == game.PHOSPHOR
@@ -2185,8 +2350,8 @@ func _test_interface_and_focus() -> void:
 	await process_frame
 	check(game.audio.music.stream == game.audio.sounds.music_loop,
 		"returning from endless to the title restores cabinet music")
-	check(game.ui.buttons.size() == 5 and game.ui.buttons.back().text == "05    EXIT GAME",
-		"menu screen reconstruction offers only campaign, endless, flight log, settings and exit")
+	check(game.ui.buttons.size() == 7 and game.ui.buttons.back().text == "07    EXIT GAME",
+		"menu reconstruction preserves campaign, endless, flight log, settings, high scores, credits and exit")
 	game.progress.data.settings.color_scheme = "greenterminal"
 	game.progress.save()
 	display.queue_free()
