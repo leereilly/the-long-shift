@@ -483,10 +483,10 @@ func _test_hdr_effects(display: CRTDisplay, game: Node, probe: SubViewport) -> v
 	await _frames(display, 3)
 	display.material_crt.set_shader_parameter("output_max_linear_value", 4.0)
 	RenderingServer.force_draw(false)
-	check(_sample(display.effects_source.get_texture(), Vector2(700, 450)).a > 0.8
+	check(_sample(display.effects_source.get_texture(), Vector2(686, 450)).a > 0.8
 		and _sample(display.effects_source.get_texture(), Vector2(724, 450)).a < 0.01,
 		"live thrust mask follows the flame core without covering the rocket hull")
-	check(_sample(probe.get_texture(), Vector2(700, 450)).r > 1.1
+	check(_sample(probe.get_texture(), Vector2(686, 450)).r > 1.1
 		and _sample(probe.get_texture(), Vector2(724, 450)).r <= 1.01,
 		"actual rendered thrusters exceed SDR white while the ship stays at its old brightness")
 	var source := display.source.get_texture().get_image().get_data()
@@ -496,7 +496,7 @@ func _test_hdr_effects(display: CRTDisplay, game: Node, probe: SubViewport) -> v
 	await _frames(display, 3)
 	display.material_crt.set_shader_parameter("output_max_linear_value", 4.0)
 	RenderingServer.force_draw(false)
-	check(_sample(probe.get_texture(), Vector2(700, 450)).r <= 1.01
+	check(_sample(probe.get_texture(), Vector2(686, 450)).r <= 1.01
 		and source == display.source.get_texture().get_image().get_data(),
 		"disabling HDR thrusters removes only their HDR energy, not their original drawing")
 	game.world.state = FlightWorld.State.DEAD

@@ -254,6 +254,16 @@ func achievements(index: int) -> Dictionary:
 		inferred[key] = inferred[key] or saved.get(key, false)
 	return inferred
 
+# Style is a souvenir: it is saved per flight but never affects medals, unlocks or scores.
+func record_style(index: int, points: int) -> int:
+	var table: Dictionary = data.style if data.get("style") is Dictionary else {}
+	var best := maxi(int(table.get(str(index), 0)), points)
+	if best != int(table.get(str(index), -1)):
+		table[str(index)] = best
+		data.style = table
+		save()
+	return best
+
 func finish_endless(world: FlightWorld) -> Dictionary:
 	if not world.endless:
 		return {"new_best": false, "previous_score": 0}

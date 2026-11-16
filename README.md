@@ -26,6 +26,79 @@ The [transparent field guide](marketing/README.md#transparent-animated-field-gui
 adds 22 matching-size animated ships, enemies, hazards, and pickups, plus
 [image-left/text-right itch.io HTML](marketing/itch/field-guide.html).
 
+## Festival build
+
+A presentation and game-feel pass over the whole cabinet. **The flight simulation
+is untouched**: physics constants, collision shapes, campaign times, ranked
+`campaign-flow-v3` scores, ghosts, and Endless scoring are bit-for-bit the same.
+Everything below is drawn, heard, or judged on top of the existing simulation.
+
+### What you see
+
+- **The rocket is now a roadster.** A top-down open-top sports car with a
+  windshield, Starman's helmet (elbow on the door), four wheels, twin rocket
+  boosters, headlight beams, and a spoiler. The front wheels steer with your
+  Shift key, the **turn signal blinks on the side you are turning toward**, and
+  the tail lights flare when you counter-thrust to brake. The car is drawn about
+  1.45x larger than its unchanged 11-unit collision circle, so contact is a
+  little more forgiving than it looks.
+- **Asteroids** have seeded, slowly tumbling silhouettes with facets, craters,
+  cracks, and a hatched shadow limb. Each also shows a faint ring at its exact
+  lethal radius; the rock never extends beyond it.
+- **Walls are girders**: cross-braced trusses with rivets instead of flat slabs.
+- **Space has depth**: three parallax star bands with twinkling and glinting
+  stars, a chart grid that slides with the camera, speed streaks above 90 m/s,
+  an occasional shooting star, and a different distant ringed world per flight.
+- **Exhaust and sparks** are velocity-aligned streaks from both boosters.
+  Ignition kicks the camera and spits sparks; stars and near misses throw sparks
+  that inherit your momentum.
+- **Crashes have personality**: a flash, a streaking fireball, smoke rings, body
+  panels, and four wheels that leave in different directions. One wheel always
+  keeps rolling for several seconds.
+- **Tyre marks, in a vacuum.** Travelling sideways above 120 m/s lays fading
+  skid marks from the rear wheels.
+- **Crash sites stay on the map.** Every wreck on the current flight leaves a
+  small numbered scorch mark until you leave that flight, so you can see exactly
+  where it keeps going wrong.
+- **Typography** is *Shift Happens Monoline*, an original stroke typeface built
+  in code (`scripts/vector_font.gd`) and rasterized at startup; no font file is
+  bundled. Lowercase renders as small capitals. Characters it does not define
+  fall back to the engine font.
+- Multi-line flight briefings now stack upward from the bottom of the screen
+  instead of running off the glass.
+
+### Driving assessment (style)
+
+A style tracker (`scripts/flight_style.gd`) watches each flight and calls out
+what it sees next to the car. It only observes; **style never changes time
+scores, medals, unlocks, or Endless points.** Results show a letter grade
+(D, C, B, A, S), the style total, and your best for that flight.
+
+| Callout | How |
+| --- | --- |
+| Drift / Long drift / Scenic drift | Travel 40-140 degrees off your nose above 120 m/s for 1.2 s or more |
+| Powerslide | Hold thrust for 0.8 s or more during a drift |
+| Drive-thru | Collect a star mid-drift |
+| Close shave, closer shave, paint transfer, insurance fraud | Chain near misses within 5 s |
+| Gravity assist | Let a well bend your path by about 70 degrees while mostly coasting |
+| Donut | Spin a full turn in one direction without thrusting; keep counting |
+| Reversing | Coast backwards above 150 m/s for 2.5 s |
+| Cruise control | Coast for 8 s above 150 m/s |
+| Terminal velocity | Reach the 440 m/s cap |
+| Hot exit / Reverse parked | Finish above 300 m/s, or finish travelling backwards |
+
+### TESLOP OS and other surprises
+
+The roadster's onboard software (`scripts/teslop_os.gd`) has opinions. Spoilers:
+
+- Sit on the launch pad without touching anything and the hazard lights come on;
+  the computer starts commenting, then billing.
+- Tap one Shift key five times quickly in flight. You know what happens.
+- Press **H** in flight.
+- Long, calm coasts occasionally attract service announcements.
+- Crashing repeatedly on one flight, and lifetime wreck milestones, are noticed.
+- The thirteenth wreck of a session produces a driver fault.
+
 ## Story
 
 A one-way launch. An unsolicited upgrade. A very long drive home.
@@ -170,6 +243,7 @@ embed: its permissions can differ from the standalone web page.
 | Right Shift | Rotate clockwise | Confirm selection |
 | Both | Thrust forward | — |
 | Neither | Coast | — |
+| H | Horn (flight only; does nothing useful) | — |
 | Esc | Open pause menu | Go back one menu level (resume from pause; prompt to exit on main menu) |
 
 **Color themes:** The original yellow **Default Amber** is the default.

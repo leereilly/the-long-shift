@@ -73,6 +73,18 @@ var breath_detector: BreathDetector
 var breath_overlay: BreathOverlay
 var _breath_feedback_clock := 0.0
 var _breath_sample_clock := 0.0
+var style := FlightStyle.new()
+var teslop := TeslopOS.new()
+var skids: Array[Dictionary] = []
+var popups: Array[Dictionary] = []
+var wrecks: Array[Vector2] = []
+var dust: Array[Vector2] = []
+var _wreck_key := ""
+var _skid_clock := 0.0
+var _skid_last := PackedVector2Array()
+var _exit_unlocked := false
+var _title_drift := 0.0
+var _death_span := 0.53
 
 func _ready() -> void:
 	_title_art = Sprite2D.new()
@@ -81,10 +93,17 @@ func _ready() -> void:
 	_title_art.centered = false
 	add_child(_title_art)
 	_rng.seed = 438901
-	for i in range(210):
-		starfield.append({"position": Vector2(_rng.randf_range(0, 1440), _rng.randf_range(0, 900)),
-			"depth": _rng.randf_range(0.025, 0.13), "size": _rng.randf_range(0.6, 1.6),
-			"alpha": _rng.randf_range(0.18, 0.65)})
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	# Three parallax bands: distant dust, mid-field stars, and a few bright glinting neighbours.
+	for band: Array in [[150, 0.02, 0.05, 0.5, 1.0, 0.14, 0.45], [70, 0.06, 0.11, 0.8, 1.4, 0.3, 0.7],
+			[16, 0.13, 0.2, 1.5, 2.1, 0.7, 1.0]]:
+		for i in range(int(band[0])):
+			starfield.append({"position": Vector2(_rng.randf_range(0, 1440), _rng.randf_range(0, 900)),
+				"depth": _rng.randf_range(band[1], band[2]), "size": _rng.randf_range(band[3], band[4]),
+				"alpha": _rng.randf_range(band[5], band[6]), "phase": _rng.randf() * TAU,
+				"rate": _rng.randf_range(0.6, 2.6), "glint": float(band[3]) > 1.4})
+	for i in range(34):
+		dust.append(Vector2(_rng.randf_range(0, 1440), _rng.randf_range(0, 900)))
 	progress.load_save()
 	audio = FlightSynth.new()
 	audio.settings = progress.data.settings.duplicate()
@@ -209,6 +228,12 @@ func _input(event: InputEvent) -> void:
 		if screens.back() == "attract" and _attract_input(event):
 			get_viewport().set_input_as_handled()
 			return
+	if event is InputEventKey and event.pressed and not event.echo and screens.back() == "game" \
+			and (event.physical_keycode == KEY_H or event.keycode == KEY_H) \
+			and world.state == FlightWorld.State.FLYING:
+		_honk()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and _konami_key(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -398,6 +423,9 @@ func _key_changed(side: int, down: bool) -> void:
 			else:
 				breath_overlay.confirm()
 		return
+	if down and not was_down and screens.back() == "game" and flight_started \
+			and world.state == FlightWorld.State.FLYING and teslop.shift_tapped(side):
+		audio.play_event("ui_select", 1.0, 0.7)
 	if down and not was_down and screens.back() != "game":
 		if screens.back() == "exit":
 			_on_action("exit_confirm" if side == 0 else "back", 0)
@@ -650,6 +678,7 @@ func _launch(index: int, endless: bool, seed_value := -1) -> void:
 	notice_timer = 0.0
 	notice_text = ""
 	_reset_tutorial()
+	_reset_flair("%s:%d:%d" % ["endless" if endless else "flight", index, flight_seed])
 	peak_speed = 0.0
 	best_ghost = []
 	ghost_cursor = 0
@@ -685,6 +714,7 @@ func _restart_after_death() -> void:
 		flight_started = left_down or right_down
 	input_armed = true
 	_reset_tutorial()
+	_reset_flair(_wreck_key)
 	camera_focus = world.position
 	_snap_camera()
 	transition = 0.15
@@ -702,8 +732,11 @@ func _physics_process(dt: float) -> void:
 	world.step(dt, left_down, right_down)
 	audio.update_fuel(world.fuel, world.practice or world.endless)
 	peak_speed = maxf(peak_speed, world.velocity.length())
+	style.observe(world, dt)
 	for event: Dictionary in world.events:
+		style.on_event(world, event)
 		_feedback(event)
+	_flair_tick(dt)
 	if world.state == FlightWorld.State.FLYING and world.thrusting:
 		_emit_exhaust()
 	if world.state == FlightWorld.State.FLYING and world.breath.state == BreathRescue.State.ACTIVE \
@@ -751,10 +784,28 @@ func _feedback(event: Dictionary) -> void:
 			_notice("RIVAL CLAIMED SALVAGE / CAMPAIGN STARS ARE STILL YOURS")
 		"star":
 			_burst(event.position, REWARD, 14, 100.0)
+			_sparks(event.position, REWARD, 10, 260.0, world.velocity * 0.25)
 			_ring(event.position, REWARD, 60.0, 0.4)
+			_ring(event.position, STARLIGHT, 110.0, 0.55)
+			trauma = maxf(trauma, 0.16)
+			if not world.endless:
+				var held := world.collected_count()
+				_popup(event.position + Vector2(0, -26), "%d / %d" % [held, world.level.stars.size()], REWARD, 17)
+				if held >= world.level.stars.size() and world.cargo_delivered and not _exit_unlocked:
+					_exit_unlocked = true
+					_popup(event.position + Vector2(0, -50), "EXIT UNLOCKED", STARLIGHT, 15, 2.2)
+					_ring(world.level.exit, REWARD, 240.0, 0.9)
+					_ring(world.level.exit, REWARD, 150.0, 0.7)
 			_notice("+%d  /  STAR ACQUIRED" % roundi(float(event.get("points", 200.0))) if world.endless else "STAR ACQUIRED")
+		"ignition":
+			trauma = maxf(trauma, 0.2)
+			for nozzle: Vector2 in VectorArt.nozzles(world.position, world.angle, VectorArt.CAR_SCALE):
+				_sparks(nozzle, PHOSPHOR, 5, 240.0, -Vector2.from_angle(world.angle) * 170.0 + world.velocity * 0.4, 0.5)
+			_ring(world.position - Vector2.from_angle(world.angle) * 30.0, EMBER, 30.0, 0.22)
 		"near":
 			_ring(event.position, EMBER, 45.0, 0.25)
+			trauma = maxf(trauma, 0.24)
+			_sparks(event.position, PHOSPHOR, 9, 220.0, world.velocity * 0.5)
 			if world.endless:
 				_notice("CLOSE CALL  /  SHIFT STREAK x%.1f" % world.streak)
 		"cargo":
@@ -777,6 +828,11 @@ func _feedback(event: Dictionary) -> void:
 			var collision: bool = event.reason in ["HULL BREACH", "CARGO LOST"]
 			_burst(event.position, ORANGE, 62, 350.0, true, "collision" if collision else "")
 			_ring(event.position, PHOSPHOR, 170.0, 0.45, collision)
+			_wreck(event.position, collision)
+			_death_span = 0.53
+			if teslop.crashed(int(progress.data.deaths)):
+				death_timer = 3.1
+				_death_span = 3.1
 			var impact_position: Vector2 = event.position
 			var near_dock: bool = not world.endless and (
 				(world.level.get("precision", false) and impact_position.distance_to(world.level.exit) <= 350.0)
@@ -795,6 +851,10 @@ func _feedback(event: Dictionary) -> void:
 				if record.new_best or record.get("new_all_stars_best", false):
 					audio.play_event("record")
 			_burst(event.position, REWARD, 55, 240.0)
+			_sparks(event.position, STARLIGHT, 30, 420.0)
+			record.style = style.summary()
+			if not world.practice:
+				record.style.best = progress.record_style(level_index, int(record.style.points))
 			screens.append("results")
 			record.next_unlocked = progress.is_unlocked(level_index + 1)
 			_result_record = record.duplicate(true)
@@ -983,6 +1043,9 @@ func _process(dt: float) -> void:
 	var audible_power: bool = has_power or not (left_down and right_down)
 	audio.update_flight(live and audible_power and left_down, live and audible_power and right_down,
 		clampf(world.velocity.length() / FlightWorld.MAX_SPEED, 0.0, 1.0))
+	teslop.update(visual_dt, is_game and not flight_started and world.state == FlightWorld.State.FLYING,
+		live and flight_started and not world.thrusting and world.coast_time > 1.0)
+	_title_drift += visual_dt
 	transition = maxf(0.0, transition - visual_dt)
 	notice_timer = maxf(0.0, notice_timer - visual_dt)
 	trauma = maxf(0.0, trauma - visual_dt * 2.5)
@@ -1006,11 +1069,12 @@ func _process(dt: float) -> void:
 					var record := progress.finish_endless(world)
 					if record.new_best:
 						audio.play_event("record")
+					record.style = style.summary()
 					screens.append("results")
 					ui.results(world, record, true, level_index)
 				else:
 					_restart_after_death()
-	if death_timer < 0.48:
+	if death_timer < _death_span - 0.05:
 		_update_particles(visual_dt)
 	ui.update_display_motion(world.velocity * zoom if live else Vector2.ZERO)
 	queue_redraw()
@@ -1045,19 +1109,103 @@ func _emit_exhaust() -> void:
 	if progress.data.settings.reduced_motion and Engine.get_physics_frames() % 3 != 0:
 		return
 	var forward := Vector2.from_angle(world.angle)
-	var tail := world.position - forward * 17.0
+	var tails := VectorArt.nozzles(world.position, world.angle, VectorArt.CAR_SCALE)
 	for i in range(2):
-		var velocity := -forward.rotated(_rng.randf_range(-0.2, 0.2)) * _rng.randf_range(70.0, 170.0) + world.velocity * 0.3
-		_particle(tail, velocity, ORANGE if i == 0 else AMBER, _rng.randf_range(0.2, 0.5),
-			_rng.randf_range(1.0, 3.4), false, "thruster")
+		var velocity := -forward.rotated(_rng.randf_range(-0.16, 0.16)) * _rng.randf_range(110.0, 260.0) + world.velocity * 0.35
+		_particle(tails[i], velocity, ORANGE if _rng.randf() < 0.5 else AMBER, _rng.randf_range(0.18, 0.46),
+			_rng.randf_range(1.0, 2.8), false, "thruster", "streak" if _rng.randf() < 0.7 else "")
 
 func _particle(p: Vector2, v: Vector2, color: Color, life: float, radius: float,
-		fragment := false, hdr_effect := "") -> void:
+		fragment := false, hdr_effect := "", shape := "") -> void:
 	if particles.size() >= 650:
 		return
 	particles.append({"position": p, "velocity": v, "color": color, "life": life,
 		"max_life": life, "radius": radius, "fragment": fragment, "spin": _rng.randf_range(-8.0, 8.0),
-		"hdr_effect": hdr_effect})
+		"hdr_effect": hdr_effect, "shape": shape, "drag": 2.0})
+
+# Fast streaks that inherit some of the car's momentum.
+func _sparks(p: Vector2, color: Color, count: int, speed: float, drift := Vector2.ZERO, life := 0.7,
+		hdr_effect := "") -> void:
+	var amount := count / 3 if progress.data.settings.reduced_motion else count
+	for i in range(amount):
+		_particle(p, Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(speed * 0.3, speed) + drift,
+			color.lerp(PHOSPHOR, _rng.randf() * 0.6), _rng.randf_range(life * 0.4, life),
+			_rng.randf_range(1.0, 2.0), false, hdr_effect, "streak")
+
+func _popup(p: Vector2, text: String, color: Color, font_size := 14, life := 1.5, detail := "") -> void:
+	if popups.size() >= 12:
+		popups.pop_front()
+	popups.append({"position": p, "text": text, "detail": detail, "color": color, "size": font_size,
+		"life": life, "duration": life})
+
+func _honk() -> void:
+	audio.play_event("low_fuel", 1.0, 0.62, 3, true)
+	_popup(world.position + Vector2(-18, -42), teslop.honk(), PHOSPHOR, 15, 0.9)
+	_ring(world.position + Vector2.from_angle(world.angle) * 20.0, AMBER, 46.0, 0.3)
+
+func _reset_flair(key: String) -> void:
+	if key != _wreck_key:
+		_wreck_key = key
+		wrecks.clear()
+	teslop.begin_level(key)
+	style.reset()
+	skids.clear()
+	popups.clear()
+	_skid_last = PackedVector2Array()
+	_exit_unlocked = false
+
+# Presentation that follows the simulation: style callouts and tyre marks in a vacuum.
+func _flair_tick(dt: float) -> void:
+	for callout: Dictionary in style.callouts:
+		_popup(world.position + Vector2(-30, -52 - 34.0 * (popups.size() % 3)), str(callout.text), PHOSPHOR, 15, 1.9,
+			str(callout.detail))
+		_ring(world.position, AMBER, 52.0, 0.35)
+		audio.play_event("ui_nav", 0.8, 1.5)
+	style.callouts.clear()
+	if world.state != FlightWorld.State.FLYING or not FlightStyle.sideways(world):
+		_skid_last = PackedVector2Array()
+		return
+	_skid_clock += dt
+	if _skid_clock < 0.022:
+		return
+	_skid_clock = 0.0
+	var tyres := VectorArt.rear_wheels(world.position, world.angle, VectorArt.CAR_SCALE)
+	if _skid_last.size() == 2:
+		for i in range(2):
+			if skids.size() >= 320:
+				skids.pop_front()
+			skids.append({"a": _skid_last[i], "b": tyres[i], "life": 2.4})
+		if style.drifting and _rng.randf() < 0.35:
+			_particle(tyres[_rng.randi() % 2], world.velocity * 0.2 + Vector2.from_angle(_rng.randf() * TAU) * 30.0,
+				MUTED, 0.5, 2.0, false, "", "smoke")
+	_skid_last = tyres
+
+# A wreck worth watching: panels, sparks, smoke, and four wheels with places to be.
+func _wreck(p: Vector2, collision: bool) -> void:
+	if wrecks.size() >= 40:
+		wrecks.pop_front()
+	wrecks.append(p)
+	var tag := "collision" if collision else ""
+	var carry := world.velocity * 0.35
+	_particle(p, Vector2.ZERO, PHOSPHOR, 0.3, 16.0, false, tag, "flash")
+	_sparks(p, ORANGE, 46, 620.0, carry, 0.9, tag)
+	_ring(p, ORANGE, 90.0, 0.3, collision)
+	_ring(p, EMBER, 260.0, 0.7)
+	if progress.data.settings.reduced_motion:
+		return
+	for i in range(4):
+		var away := Vector2.from_angle(world.angle + PI * 0.25 + i * PI * 0.5 + _rng.randf_range(-0.4, 0.4))
+		_particle(p, away * _rng.randf_range(120.0, 300.0) + carry, AMBER, 4.5 if i == 0 else _rng.randf_range(1.2, 2.2),
+			3.4, false, "", "wheel")
+		particles.back().drag = 0.12 if i == 0 else 0.9
+	for i in range(7):
+		_particle(p, Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(60.0, 240.0) + carry,
+			PHOSPHOR, _rng.randf_range(0.8, 1.7), _rng.randf_range(4.0, 9.0), false, "", "panel")
+		particles.back().drag = 1.1
+	for i in range(6):
+		_particle(p + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(4.0, 22.0),
+			Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(10.0, 60.0) + carry * 0.4,
+			MUTED, _rng.randf_range(0.6, 1.3), _rng.randf_range(5.0, 11.0), false, "", "smoke")
 
 func _burst(p: Vector2, color: Color, count: int, speed: float, fragments := false, hdr_effect := "") -> void:
 	var amount := count / 3 if progress.data.settings.reduced_motion else count
@@ -1076,9 +1224,18 @@ func _update_particles(dt: float) -> void:
 		var particle: Dictionary = particles[i]
 		particle.life -= dt
 		particle.position += particle.velocity * dt
-		particle.velocity *= exp(-2.0 * dt)
+		particle.velocity *= exp(-float(particle.get("drag", 2.0)) * dt)
 		if particle.life <= 0.0:
 			particles.remove_at(i)
+	for i in range(skids.size() - 1, -1, -1):
+		skids[i].life -= dt
+		if skids[i].life <= 0.0:
+			skids.remove_at(i)
+	for i in range(popups.size() - 1, -1, -1):
+		popups[i].life -= dt
+		popups[i].position.y -= 22.0 * dt
+		if popups[i].life <= 0.0:
+			popups.remove_at(i)
 	for i in range(rings.size() - 1, -1, -1):
 		rings[i].life -= dt
 		if rings[i].life <= 0.0:
@@ -1106,9 +1263,10 @@ func _draw() -> void:
 		_draw_world()
 		draw_set_transform(Vector2.ZERO)
 		_draw_navigation()
-		if death_timer > 0.48 and not progress.data.settings.reduced_motion:
+		_draw_teslop()
+		if death_timer > _death_span - 0.05 and not progress.data.settings.reduced_motion:
 			var flash := Color(1, 0.65, 0.3) if palette.id == "defaultamber" else ORANGE
-			draw_rect(Rect2(0, 0, 1440, 900), Color(flash, (death_timer - 0.48) * 3.0))
+			draw_rect(Rect2(0, 0, 1440, 900), Color(flash, (death_timer - _death_span + 0.05) * 3.0))
 	if transition > 0.0 and not progress.data.settings.reduced_motion:
 		draw_rect(Rect2(0, 0, 1440, 900), Color(INK, transition * 1.5))
 
@@ -1130,17 +1288,78 @@ func _draw_hdr_effects() -> void:
 	canvas.draw_set_transform(Vector2.ZERO)
 
 func _draw_stars() -> void:
-	var drift := camera_center if screens.has("game") else Vector2(visual_time * 6.0, visual_time * 2.0)
+	var in_flight := screens.has("game")
+	var still: bool = progress.data.settings.reduced_motion
+	var drift := camera_center if in_flight else Vector2(visual_time * 6.0, visual_time * 2.0)
 	var intensity := 0.3 if screens.back() == "title" else 1.0
+	if in_flight and not starfield.is_empty():
+		_draw_far_planet(drift)
 	for star: Dictionary in starfield:
 		var p: Vector2 = star.position - drift * float(star.depth)
 		p.x = fposmod(p.x, 1440.0)
 		p.y = fposmod(p.y, 900.0)
-		draw_circle(p, float(star.size), Color(STARLIGHT, float(star.alpha) * intensity))
-	for x in range(0, 1441, 90):
-		draw_line(Vector2(x, 0), Vector2(x, 900), Color(AMBER, 0.025 * intensity))
-	for y in range(0, 901, 90):
-		draw_line(Vector2(0, y), Vector2(1440, y), Color(AMBER, 0.025 * intensity))
+		var twinkle := 1.0 if still else 0.78 + 0.22 * sin(visual_time * float(star.get("rate", 1.0)) + float(star.get("phase", 0.0)))
+		var alpha := float(star.alpha) * intensity * twinkle
+		draw_circle(p, float(star.size), Color(STARLIGHT, alpha))
+		if star.get("glint", false):
+			var arm := float(star.size) * 3.2 * twinkle
+			draw_line(p - Vector2(arm, 0), p + Vector2(arm, 0), Color(STARLIGHT, alpha * 0.45), 1, true)
+			draw_line(p - Vector2(0, arm), p + Vector2(0, arm), Color(STARLIGHT, alpha * 0.45), 1, true)
+	# A chart grid that slides with the camera gives empty space a sense of speed.
+	var shift := Vector2(60, 60) if not in_flight else Vector2(60, 60) - drift * 0.3
+	for x in range(-1, 14):
+		var gx := x * 120.0 + fposmod(shift.x, 120.0)
+		draw_line(Vector2(gx, 0), Vector2(gx, 900), Color(AMBER, 0.028 * intensity))
+	for y in range(-1, 9):
+		var gy := y * 120.0 + fposmod(shift.y, 120.0)
+		draw_line(Vector2(0, gy), Vector2(1440, gy), Color(AMBER, 0.028 * intensity))
+	if starfield.is_empty() or still:
+		return
+	# Shooting star: a short, rare streak on a fixed schedule.
+	var slot := floorf(visual_time / 13.0)
+	var phase := (visual_time - slot * 13.0) / 0.9
+	if phase < 1.0:
+		var origin := Vector2(fposmod(slot * 577.3, 1300.0) + 70.0, fposmod(slot * 211.7, 380.0) + 40.0)
+		var heading := Vector2.from_angle(0.5 + fposmod(slot * 1.7, 0.9))
+		var head := origin + heading * phase * 420.0
+		draw_line(head - heading * 90.0 * sin(phase * PI), head, Color(STARLIGHT, 0.5 * sin(phase * PI) * intensity), 1.3, true)
+	if in_flight and screens.back() == "game" and world.state == FlightWorld.State.FLYING:
+		var speed := world.velocity.length()
+		if speed > 90.0:
+			var streak := -world.velocity * zoom * 0.07
+			var strength := clampf((speed - 90.0) / 350.0, 0.0, 1.0)
+			for mote: Vector2 in dust:
+				var p := mote - camera_center * 0.62
+				p.x = fposmod(p.x, 1440.0)
+				p.y = fposmod(p.y, 900.0)
+				draw_line(p, p + streak, Color(AMBER, 0.16 * strength), 1, true)
+
+# A distant ringed world, different for every flight, far enough away to never read as a hazard.
+func _draw_far_planet(drift: Vector2) -> void:
+	var pick := level_index * 3 + (7 if world.endless else 0)
+	var anchors := [Vector2(1180, 250), Vector2(260, 690), Vector2(1120, 700), Vector2(330, 230), Vector2(760, 180)]
+	var center: Vector2 = anchors[pick % anchors.size()] - drift * 0.012
+	var radius := 150.0 + (pick * 37) % 110
+	var tone := Color(MUTED, 0.2)
+	draw_circle(center, radius, Color(INK.lerp(AMBER, 0.035), 1.0))
+	draw_arc(center, radius, 0, TAU, 96, tone, 1.2, true)
+	var tilt := -0.35 + (pick % 4) * 0.22
+	for band in range(-3, 4):
+		var offset := band * radius * 0.25
+		var half := sqrt(maxf(0.0, radius * radius - offset * offset))
+		var axis := Vector2.from_angle(tilt)
+		var middle := center + axis.orthogonal() * offset
+		var arc := PackedVector2Array()
+		for step in range(17):
+			var t := step / 16.0 * 2.0 - 1.0
+			arc.append(middle + axis * t * half + axis.orthogonal() * (1.0 - t * t) * radius * 0.07 * signf(band + 0.5))
+		draw_polyline(arc, Color(MUTED, 0.085), 1, true)
+	if pick % 2 == 0:
+		var ring := PackedVector2Array()
+		for step in range(65):
+			var a := step / 64.0 * TAU
+			ring.append(center + (Vector2(cos(a) * radius * 1.75, sin(a) * radius * 0.34)).rotated(tilt))
+		draw_polyline(ring, Color(MUTED, 0.16), 1.2, true)
 
 func _draw_title_art() -> void:
 	var center := Vector2(1060, 400)
@@ -1161,7 +1380,8 @@ func _draw_world() -> void:
 				_draw_wall(wall, hazard_color)
 	for circle: Dictionary in l.circles:
 		if _visible(Rect2(circle.position - Vector2.ONE * circle.radius, Vector2.ONE * circle.radius * 2)):
-			_draw_asteroid(circle.position, float(circle.radius), hazard_color)
+			_draw_asteroid(circle.position, float(circle.radius), hazard_color,
+				int(circle.position.x) * 31 + int(circle.position.y) * 17)
 	for well: Dictionary in l.gravity:
 		var p: Vector2 = well.position
 		var gravity_color := HONEY if palette.id == "defaultamber" else ORANGE
@@ -1189,7 +1409,8 @@ func _draw_world() -> void:
 			var p := FlightWorld.mover_position(mover, world.elapsed)
 			var travel: Vector2 = mover.get("travel", Vector2.ZERO)
 			draw_dashed_line(mover.position - travel, mover.position + travel, Color(ORANGE, 0.25), 1, 8, true)
-			_draw_asteroid(p, float(mover.radius), hazard_color)
+			_draw_asteroid(p, float(mover.radius), hazard_color,
+				int(mover.position.x) * 13 + int(mover.position.y) * 29)
 	for shutter: Dictionary in l.get("shutters", []):
 		var center: Vector2 = shutter.position
 		if not _visible(Rect2(center - Vector2(200, 300), Vector2(400, 600))):
@@ -1216,6 +1437,7 @@ func _draw_world() -> void:
 				draw_arc(p, 95, -PI * 0.75, PI * 0.75, 40, Color(color, 0.3), 1, true)
 	_draw_campaign_hazards(hazard_color)
 	_draw_flow_guides(l)
+	_draw_ground_marks()
 	for i in range(l.stars.size()):
 		if not world.stars_taken[i]:
 			var orbit: Dictionary = l.get("star_orbits", {}).get(i, {})
@@ -1266,6 +1488,7 @@ func _draw_world() -> void:
 		var p := world.previous_position.lerp(world.position, interpolation)
 		_draw_rocket(p, world.angle, 1.0, world.thrusting and screens.back() == "game",
 			world.turning if screens.back() == "game" else 0, 1.0)
+	_draw_popups()
 
 func _draw_particles(canvas: CanvasItem, hdr_only := false) -> void:
 	for particle: Dictionary in particles:
@@ -1276,18 +1499,105 @@ func _draw_particles(canvas: CanvasItem, hdr_only := false) -> void:
 		var alpha := clampf(float(particle.life) / float(particle.max_life), 0.0, 1.0)
 		var color := Color(Color.WHITE if hdr_only else particle.color, alpha)
 		var radius := float(particle.radius) * (0.4 + alpha * 0.6)
+		var p: Vector2 = particle.position
 		if particle.fragment:
 			var arm := Vector2.from_angle(visual_time * float(particle.spin)) * radius * 2.5
-			canvas.draw_line(particle.position - arm, particle.position + arm, color, 2, true)
-		else:
-			canvas.draw_circle(particle.position, radius * 2.3, Color(color, alpha * 0.06))
-			canvas.draw_circle(particle.position, radius, color)
+			canvas.draw_line(p - arm, p + arm, color, 2, true)
+			continue
+		match str(particle.get("shape", "")):
+			"streak":
+				var tail: Vector2 = particle.velocity * 0.035
+				canvas.draw_line(p - tail, p, Color(color, alpha * 0.25), radius * 2.6, true)
+				canvas.draw_line(p - tail, p, color, maxf(1.0, radius), true)
+			"flash":
+				canvas.draw_circle(p, float(particle.radius) * (2.2 - alpha), Color(color, alpha * 0.25))
+				canvas.draw_circle(p, float(particle.radius) * maxf(alpha, 0.35), color)
+			"smoke":
+				canvas.draw_arc(p, float(particle.radius) * (2.4 - alpha * 1.4), 0, TAU, 18, Color(color, alpha * 0.4), 1, true)
+			"wheel":
+				var spin := visual_time * float(particle.spin) * 1.6
+				canvas.draw_arc(p, 3.6, 0, TAU, 12, color, 1.6, true)
+				canvas.draw_line(p - Vector2.from_angle(spin) * 3.6, p + Vector2.from_angle(spin) * 3.6, color, 1, true)
+			"panel":
+				var arm := Vector2.from_angle(visual_time * float(particle.spin) * 0.5) * float(particle.radius)
+				canvas.draw_polyline(PackedVector2Array([p - arm, p + arm.orthogonal() * 0.35, p + arm]), color, 1.4, true)
+			_:
+				canvas.draw_circle(p, radius * 2.3, Color(color, alpha * 0.06))
+				canvas.draw_circle(p, radius, color)
 	for ring: Dictionary in rings:
 		if hdr_only and (not ring.get("hdr_collision", false) or not progress.data.settings.hdr_collisions):
 			continue
 		var fraction := 1.0 - float(ring.life) / float(ring.duration)
-		canvas.draw_arc(ring.position, lerpf(5.0, float(ring.radius), fraction), 0, TAU, 64,
+		var eased := 1.0 - (1.0 - fraction) * (1.0 - fraction)
+		canvas.draw_arc(ring.position, lerpf(5.0, float(ring.radius), eased), 0, TAU, 64,
 			Color(Color.WHITE if hdr_only else ring.color, (1.0 - fraction) * 0.75), 2, true)
+
+# Tyre marks (in a vacuum, on nothing) and the scorch marks of earlier attempts.
+func _draw_ground_marks() -> void:
+	for mark: Dictionary in skids:
+		draw_line(mark.a, mark.b, Color(MUTED, clampf(float(mark.life) / 2.4, 0.0, 1.0) * 0.5), 1.6, true)
+	for i in range(wrecks.size()):
+		var p := wrecks[i]
+		if not _visible(Rect2(p - Vector2(20, 20), Vector2(40, 40))):
+			continue
+		var tone := Color(MUTED, 0.42)
+		draw_line(p + Vector2(-5, -5), p + Vector2(5, 5), tone, 1.2, true)
+		draw_line(p + Vector2(5, -5), p + Vector2(-5, 5), tone, 1.2, true)
+		draw_arc(p, 9, 0, TAU, 16, Color(MUTED, 0.16), 1, true)
+		if wrecks.size() - i <= 3:
+			_text(p + Vector2(-9, 22), "#%d" % (i + 1), 10, Color(MUTED, 0.5))
+
+func _draw_popups() -> void:
+	for popup: Dictionary in popups:
+		var fraction := clampf(float(popup.life) / float(popup.duration), 0.0, 1.0)
+		var alpha := minf(1.0, fraction * 3.0)
+		var p: Vector2 = popup.position
+		_text(p, str(popup.text), int(popup.size), Color(popup.color, alpha))
+		if not str(popup.detail).is_empty():
+			_text(p + Vector2(0, 15), str(popup.detail), 11, Color(MUTED, alpha))
+
+# The onboard computer: ticker, sticky-keys dialog and the driver fault screen. Screen space.
+func _draw_teslop() -> void:
+	if screens.back() != "game":
+		return
+	var line := teslop.visible_text()
+	if not line.is_empty():
+		var alpha := teslop.opacity()
+		var origin := Vector2(34, 706)
+		draw_line(origin, origin + Vector2(0, 46), Color(AMBER, alpha * 0.7), 2)
+		_text(origin + Vector2(12, 12), "TESLOP OS 14.2 //", 11, Color(MUTED, alpha))
+		var first := line
+		var second := ""
+		if line.length() > 52:
+			var cut := line.rfind(" ", 52)
+			first = line.substr(0, cut)
+			second = line.substr(cut + 1)
+		_text(origin + Vector2(12, 30), first, 14, Color(AMBER, alpha))
+		_text(origin + Vector2(12, 47), second, 14, Color(AMBER, alpha))
+	if teslop.sticky > 0.0:
+		var alpha := clampf(teslop.sticky * 2.0, 0.0, 1.0) * clampf((5.0 - teslop.sticky) * 6.0, 0.0, 1.0)
+		var box := Rect2(486, 596, 468, 132)
+		draw_rect(box, Color(INK, alpha * 0.94))
+		draw_rect(box, Color(AMBER, alpha), false, 1.5)
+		draw_rect(Rect2(box.position, Vector2(box.size.x, 24)), Color(AMBER, alpha * 0.22))
+		_text(box.position + Vector2(12, 17), "STICKY KEYS", 13, Color(PHOSPHOR, alpha))
+		_text(box.position + Vector2(box.size.x - 22, 17), "X", 13, Color(PHOSPHOR, alpha))
+		_text(box.position + Vector2(16, 50), "Do you want to turn on Sticky Keys?", 15, Color(PHOSPHOR, alpha))
+		_text(box.position + Vector2(16, 70), "Sticky Keys lets you press SHIFT one key at a time.", 12, Color(MUTED, alpha))
+		_text(box.position + Vector2(16, 86), "This vehicle requires two. Request denied on your behalf.", 12, Color(MUTED, alpha))
+		var answered := teslop.sticky < 3.4
+		for i in range(2):
+			var button := Rect2(box.position + Vector2(246 + i * 104, 98), Vector2(92, 24))
+			if answered and i == 0:
+				draw_rect(button, Color(AMBER, alpha * 0.3))
+			draw_rect(button, Color(AMBER, alpha), false, 1)
+			_text(button.position + Vector2(34 if i == 0 else 16, 17), "NO" if i == 0 else "ALSO NO", 12, Color(PHOSPHOR, alpha))
+	if teslop.bluescreen > 0.0 and death_timer < _death_span - 0.55 and death_timer > 0.12:
+		draw_rect(Rect2(0, 0, 1440, 900), INK)
+		draw_rect(Rect2(250, 150, 940, 600), Color(AMBER, 0.06))
+		var reveal := int((_death_span - 0.55 - death_timer) * 9.0) + 2
+		for i in range(mini(reveal, TeslopOS.BLUESCREEN.size())):
+			_text(Vector2(300, 215 + i * 34), TeslopOS.BLUESCREEN[i], 20, PHOSPHOR if i < 4 else AMBER)
 
 func _draw_campaign_hazards(color: Color) -> void:
 	for actor: Dictionary in world.hazards:
@@ -1306,7 +1616,7 @@ func _draw_campaign_hazards(color: Color) -> void:
 				Vector2(lane.end.x, lane.get_center().y), Color(color, 0.2), 1, 8, true)
 		match actor.kind:
 			"asteroid":
-				_draw_asteroid(p, radius, color)
+				_draw_asteroid(p, radius, color, absi(int(lane.position.x) * 11 + int(lane.position.y) * 23))
 			"debris":
 				var heading := float(actor.time) * 0.9 + float(actor.phase)
 				var arm := Vector2.from_angle(heading) * radius * 0.8
@@ -1368,16 +1678,14 @@ func _draw_flow_guides(level: Dictionary) -> void:
 func _visible(rect: Rect2) -> bool:
 	return Rect2(camera_center - Vector2(800, 540) / zoom, Vector2(1600, 1080) / zoom).intersects(rect)
 
+func _art_colors(hazard: Variant = null) -> Dictionary:
+	return {"ink": palette.color("#21140d"), "line": PHOSPHOR, "body": AMBER,
+		"accent": ORANGE if hazard == null else hazard}
+
 func _draw_wall(rect: Rect2, color: Color) -> void:
-	draw_rect(rect, palette.color("#27180f"))
-	draw_rect(rect, Color(color, 0.08), false, 14)
-	draw_rect(rect, Color(color, 0.7), false, 1.5)
-	var y := rect.position.y + 12.0
-	while y < rect.end.y - 5.0:
-		draw_line(Vector2(rect.position.x + 3, y), Vector2(rect.position.x + 14, y - 8), Color(color, 0.5), 2, true)
-		draw_line(Vector2(rect.end.x - 14, y), Vector2(rect.end.x - 3, y - 8), Color(color, 0.5), 2, true)
-		y += 31.0
-	_text(rect.get_center() + Vector2(-6, 4), "!", 18, color)
+	var colors := _art_colors(color)
+	colors.ink = palette.color("#27180f")
+	VectorArt.girder(self, rect, colors)
 
 func _draw_satellite(rect: Rect2, color: Color) -> void:
 	# Keep the complete lethal rectangle visible, including the narrow array supports.
@@ -1419,25 +1727,8 @@ func _draw_solar_array(rect: Rect2, color: Color) -> void:
 		draw_line(Vector2(rect.position.x + 1, y), Vector2(rect.end.x - 1, y), Color(color, 0.6), 0.8, true)
 		y += 12.0
 
-func _draw_asteroid(p: Vector2, radius: float, color: Color) -> void:
-	var polygon := PackedVector2Array()
-	var sides := 12
-	for i in range(sides):
-		polygon.append(p + Vector2.from_angle(i * TAU / sides) * radius)
-	draw_colored_polygon(polygon, palette.color("#21140d"))
-	var outline := polygon.duplicate()
-	outline.append(polygon[0])
-	draw_polyline(outline, Color(color, 0.08), 12, true)
-	draw_polyline(outline, Color(color, 0.75), 1.5, true)
-	var inner := PackedVector2Array()
-	for point: Vector2 in polygon:
-		inner.append(p + (point - p) * 0.81)
-	inner.append(inner[0])
-	draw_polyline(inner, Color(color, 0.11), 1, true)
-	for a: float in [0.0, PI * 0.5, PI, PI * 1.5]:
-		var v := Vector2.from_angle(a)
-		draw_line(p + v * (radius - 8), p + v * (radius + 5), Color(color, 0.7), 2, true)
-	_text(p + Vector2(-3, 5), "+", 14, Color(color, 0.35))
+func _draw_asteroid(p: Vector2, radius: float, color: Color, key := -1) -> void:
+	VectorArt.asteroid(self, p, radius, _art_colors(color), key if key >= 0 else int(radius * 7.0), visual_time)
 
 func _draw_collectible(p: Vector2, radius: float, spin: float, color: Color) -> void:
 	var points := PackedVector2Array()
@@ -1504,45 +1795,48 @@ func _draw_ghost_run(samples: Array, cursor: int) -> int:
 		var heading := lerp_angle(float(a[3]), float(b[3]), t)
 		var forward := Vector2.from_angle(heading)
 		var side := forward.orthogonal()
-		var size := 1.35
+		var size := VectorArt.CAR_SCALE
 		var color := REWARD
-		var hull := PackedVector2Array([p + forward * 18 * size,
-			p - forward * 12 * size + side * 11 * size, p - forward * 7 * size,
-			p - forward * 12 * size - side * 11 * size, p + forward * 18 * size])
+		var hull := PackedVector2Array()
+		for v: Vector2 in VectorArt.BODY:
+			hull.append(p + (forward * v.x + side * v.y) * size)
+		for i in range(VectorArt.BODY.size() - 2, -1, -1):
+			hull.append(p + (forward * VectorArt.BODY[i].x - side * VectorArt.BODY[i].y) * size)
 		draw_polyline(hull, Color(color, 0.45), 1.5, true)
 		draw_arc(p, 29, 0, TAU, 32, Color(color, 0.35), 1, true)
 		_text(p + Vector2(-28, 48), "ALL STARS", 12, Color(color, 0.7))
 	return cursor
 
 func _draw_rocket(p: Vector2, heading: float, scale_value: float, thrust: bool, turn: int, alpha: float) -> void:
-	var forward := Vector2.from_angle(heading)
-	var side := forward.orthogonal()
-	var tip := p + forward * 18 * scale_value
-	var back := p - forward * 12 * scale_value
-	var a := back + side * 11 * scale_value
-	var b := back - side * 11 * scale_value
-	var notch := p - forward * 7 * scale_value
-	var outline := PackedVector2Array([tip, a, notch, b, tip])
-	draw_colored_polygon(PackedVector2Array([tip, a, notch, b]), Color(palette.color("#302010"), alpha))
-	draw_polyline(outline, Color(AMBER, alpha * 0.07), 8 * scale_value, true)
-	draw_polyline(outline, Color(PHOSPHOR, alpha), 1.5 * scale_value, true)
-	draw_line(a, notch, Color(AMBER, alpha), 2 * scale_value, true)
-	draw_line(b, notch, Color(AMBER, alpha), 2 * scale_value, true)
-	draw_circle(p + forward * 4 * scale_value, 2.6 * scale_value, Color(AMBER, alpha))
-	_draw_rocket_jets(self, p, heading, scale_value, thrust, turn, alpha)
+	var colors := _art_colors()
+	colors.ink = palette.color("#302010")
+	var live: bool = screens.back() == "game" and world.state == FlightWorld.State.FLYING
+	var braking: bool = thrust and live and world.velocity.length() > 30.0 \
+		and Vector2.from_angle(heading).dot(world.velocity.normalized()) < -0.5
+	scale_value *= VectorArt.CAR_SCALE
+	VectorArt.roadster(self, p, heading, scale_value, colors, {"turn": turn, "alpha": alpha,
+		"time": visual_time, "brake": braking, "beams": alpha >= 1.0,
+		"hazard": live and not flight_started and teslop.hazard_lights()})
+	_draw_rocket_jets(self, p, heading, scale_value / VectorArt.CAR_SCALE, thrust, turn, alpha)
 
 func _draw_rocket_jets(canvas: CanvasItem, p: Vector2, heading: float, scale_value: float,
 		thrust: bool, turn: int, alpha: float, mask := false) -> void:
+	scale_value *= VectorArt.CAR_SCALE
 	var forward := Vector2.from_angle(heading)
 	var side := forward.orthogonal()
-	var back := p - forward * 12 * scale_value
+	var back := p - forward * 17.5 * scale_value
 	if thrust:
 		var flutter := 0.8 + 0.2 * sin(visual_time * 83.0)
-		var flame := PackedVector2Array([back + side * 4 * scale_value,
-			back - forward * (22 * flutter) * scale_value, back - side * 4 * scale_value])
-		canvas.draw_colored_polygon(flame, Color(Color.WHITE if mask else ORANGE, alpha * 0.85))
-		canvas.draw_line(back, back - forward * 13 * flutter * scale_value,
-			Color(Color.WHITE if mask else PHOSPHOR, alpha), 2 * scale_value, true)
+		# One merged plume behind the twin boosters, with a hot core at each nozzle.
+		var plume := PackedVector2Array([back + side * 5.8 * scale_value,
+			back - forward * (27 * flutter) * scale_value, back - side * 5.8 * scale_value])
+		canvas.draw_colored_polygon(plume, Color(Color.WHITE if mask else ORANGE, alpha * (1.0 if mask else 0.6)))
+		for nozzle: Vector2 in VectorArt.nozzles(p, heading, scale_value):
+			canvas.draw_line(nozzle, nozzle - forward * 15 * flutter * scale_value,
+				Color(Color.WHITE if mask else PHOSPHOR, alpha), 2.2 * scale_value, true)
+		if not mask:
+			canvas.draw_line(back - forward * 26 * flutter * scale_value, back - forward * (38 + 6 * sin(visual_time * 51.0)) * scale_value,
+				Color(ORANGE, alpha * 0.35), 1.5 * scale_value, true)
 	if turn != 0:
 		var jet_p := p + side * turn * 9 * scale_value - forward * 5 * scale_value
 		canvas.draw_line(jet_p, jet_p + side * turn * 9 * scale_value,
@@ -1578,4 +1872,4 @@ func _draw_navigation() -> void:
 		_text(p + Vector2(-35, 30), "%s / %dm" % [label, int(world.position.distance_to(target))], 12, AMBER)
 
 func _text(p: Vector2, text: String, font_size: int, color: Color) -> void:
-	draw_string(ThemeDB.fallback_font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	draw_string(VectorFont.font(), p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)

@@ -44,7 +44,8 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 	_theme = Theme.new()
-	_theme.default_font = ThemeDB.fallback_font
+	_theme.default_font = VectorFont.font()
+	root.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_theme.default_font_size = 20
 	_style_theme()
 	root.theme = _theme
@@ -631,11 +632,16 @@ func game_hud(level: Dictionary, index: int, is_endless: bool, is_practice: bool
 	keys.add_child(thrust_left)
 	keys.add_child(thrust_right)
 	var prompt_margin := _margin(root, 300, 0, 300, 32)
-	prompt_margin.anchor_top = 0.88
+	prompt_margin.anchor_top = 0.76
 	tutorial = _label("", 19, TEXT)
 	tutorial.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tutorial.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	prompt_margin.add_child(tutorial)
+	# Long briefings grow upward from the bottom edge instead of running off the glass.
+	var prompt_stack := VBoxContainer.new()
+	prompt_stack.alignment = BoxContainer.ALIGNMENT_END
+	prompt_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	prompt_margin.add_child(prompt_stack)
+	prompt_stack.add_child(tutorial)
 	var notice_top := (127 if identified else 102) + (18 if level.get("procedural", false) else 0)
 	var notice_margin := _margin(root, 160, notice_top, 160, 0)
 	toast = _label("", 20, AMBER)
@@ -732,6 +738,15 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 		column.add_child(_label("NO SHIFT GIVEN  /  EXCEPTIONAL FUEL EFFICIENCY", 17, AMBER))
 	column.add_child(_label("%d%% FUEL   /   %d THRUSTS   /   %d NEAR MISSES" % [
 		roundi(world.fuel), world.thrust_activations, world.near_misses], 17, MUTED))
+	if record.has("style"):
+		var assessment: Dictionary = record.style
+		var line := "DRIVING ASSESSMENT  %s  /  %d STYLE" % [assessment.letter, int(assessment.points)]
+		if int(assessment.get("best", 0)) > int(assessment.points):
+			line += "  /  BEST %d" % int(assessment.best)
+		column.add_child(_label(line, 17, AMBER))
+		var remark := _label(str(assessment.remark), 14, MUTED)
+		remark.name = "StyleRemark"
+		column.add_child(remark)
 	if not is_endless:
 		column.add_child(_label("SPEED FIRST / 216001 MINUS FLIGHT TICKS / NO BONUS POINTS", 14, MUTED))
 		var targets := world.goal_summary().split("  /  ")
