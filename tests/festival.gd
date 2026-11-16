@@ -101,30 +101,6 @@ func _test_style() -> void:
 func _test_teslop() -> void:
 	var os := TeslopOS.new()
 	os.begin_level("a")
-	var fired := false
-	for tap in range(4):
-		fired = os.shift_tapped(0) or fired
-		os.update(0.1, false, false)
-	check(not fired, "four quick taps do not raise the sticky-keys dialog")
-	check(os.shift_tapped(0) and os.sticky > 0.0, "the fifth quick tap of one Shift key does")
-	for tap in range(8):
-		os.update(0.1, false, false)
-		check(not os.shift_tapped(0), "the dialog cannot be re-triggered while it cools down")
-	os = TeslopOS.new()
-	fired = false
-	for tap in range(12):
-		fired = os.shift_tapped(tap % 2) or fired
-		os.update(0.1, false, false)
-	check(not fired, "alternating Shift keys never looks like sticky keys")
-	os = TeslopOS.new()
-	fired = false
-	for tap in range(8):
-		fired = os.shift_tapped(1) or fired
-		os.update(0.6, false, false)
-	check(not fired, "slow, deliberate taps do not trigger it either")
-
-	os = TeslopOS.new()
-	os.begin_level("a")
 	os.update(9.0, true, false)
 	check(not os.hazard_lights() and not os.busy(), "nine idle seconds on the pad stay quiet")
 	os.update(1.5, true, false)

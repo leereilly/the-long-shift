@@ -333,6 +333,19 @@ func _test_game_hooks() -> void:
 		captions += (label as Label).text + "\n"
 	check(captions.contains(CampaignScoreProtocol.NOTICE), "campaign results display the exact unverified/name-only notice")
 	check(_buttons_fit(game.ui), "results buttons remain inside the 1440x900 UI with online status")
+	var result_actions := ""
+	for button: Button in game.ui.buttons:
+		result_actions += button.text + "\n"
+	check(not result_actions.contains("TOP 10"), "results omit the per-track top-ten button")
+	check(not captions.contains("SPEED FIRST") and not captions.contains("SAVED")
+		and not captions.contains("NEAR MISSES") and not captions.contains("DRIVING ASSESSMENT"),
+		"results omit scoring explanations, mastery and detailed driving telemetry")
+	game.ui.game_hud(game.world.level, 0, false, false)
+	var hud_captions := ""
+	for label: Node in game.ui.root.find_children("*", "Label", true, false):
+		hud_captions += (label as Label).text + "\n"
+	check(not hud_captions.contains("BRONZE") and not hud_captions.contains("SILVER")
+		and not hud_captions.contains("GOLD"), "live HUD omits medal target times")
 	var rows: Array = []
 	for index in range(10):
 		rows.append({"position": index + 1, "username": "Pilot_%02d" % index,

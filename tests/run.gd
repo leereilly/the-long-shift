@@ -1103,6 +1103,22 @@ func _test_campaign_prompt() -> void:
 	prompt.pilot = pilot
 	prompt.reduced_motion = true
 	root.add_child(prompt)
+	check(FlightProgress.default_settings().color_scheme == "solarflare",
+		"new pilots start with Solar Flare")
+	var solar := FlightPalette.new("solarflare")
+	check(solar.background.v > Color("#160B08").v and solar.primary.v == 1.0,
+		"Solar Flare raises ambient brightness while keeping bright highlights")
+	var prefix := prompt.find_child("UsernamePrefix", true, false) as Label
+	check(prefix != null and prefix.text == "@" and prefix.get_parent() == prompt.username.get_parent(),
+		"username entry has a separate persistent @ prefix")
+	prompt.username.text = "Ab@_./ éC-7"
+	prompt.username.caret_column = 7
+	prompt.username.text_changed.emit(prompt.username.text)
+	check(prompt.username.text == "AbC-7" and prompt.username.caret_column == 2,
+		"username edits strip unsupported characters and preserve the insertion position")
+	prompt._web_username_changed(["@" + "a".repeat(39) + "!"])
+	check(prompt.username.text == "a".repeat(39),
+		"browser paste sanitizes before limiting the GitHub handle to 39 characters")
 	var identity_heading := prompt.find_child("PilotHeading", true, false) as Label
 	check(identity_heading != null and identity_heading.text.contains("Starman")
 		and pilot.requested_username.is_empty(),

@@ -37,26 +37,32 @@ Everything below is drawn, heard, or judged on top of the existing simulation.
 
 - **The rocket is now a roadster.** A top-down open-top sports car with a
   windshield, Starman's helmet (elbow on the door), four wheels, twin rocket
-  boosters, headlight beams, and a spoiler. The front wheels steer with your
+  boosters, distance-fading headlight beams, and a spoiler. The front wheels steer with your
   Shift key, the **turn signal blinks on the side you are turning toward**, and
   the tail lights flare when you counter-thrust to brake. The car is drawn about
   1.45x larger than its unchanged 11-unit collision circle, so contact is a
   little more forgiving than it looks.
 - **Asteroids** have seeded, slowly tumbling silhouettes with facets, craters,
-  cracks, and a hatched shadow limb. Each also shows a faint ring at its exact
-  lethal radius; the rock never extends beyond it.
+  cracks, and a hatched shadow limb, without an extra surrounding circle.
+  Their lethal radii are unchanged.
 - **Walls are girders**: cross-braced trusses with rivets instead of flat slabs.
 - **Space has depth**: three parallax star bands with twinkling and glinting
-  stars, a chart grid that slides with the camera, speed streaks above 90 m/s,
-  an occasional shooting star, and a different distant ringed world per flight.
+  stars, a chart grid that slides with the camera, and an occasional shooting
+  star. Boosting never stretches stars into lines, and decorative background
+  planets are removed.
+- **Brighter Solar Flare** is the default palette for new pilots. Existing
+  saved theme choices remain unchanged; pre-theme saves retain Default Amber.
+- **Less clutter in flight**: no painted course instructions or braking bars,
+  launch circle around the car, ghost ring, or top-left medal target times.
+  HUD coaching and essential exit, cargo, and hazard cues remain available.
 - **Exhaust and sparks** are velocity-aligned streaks from both boosters.
   Ignition kicks the camera and spits sparks; stars and near misses throw sparks
   that inherit your momentum.
 - **Crashes have personality**: a flash, a streaking fireball, smoke rings, body
   panels, and four wheels that leave in different directions. One wheel always
   keeps rolling for several seconds.
-- **Tyre marks, in a vacuum.** Travelling sideways above 120 m/s lays fading
-  skid marks from the rear wheels.
+- **Tyre marks, in a vacuum.** Travelling sideways above 120 m/s lays faint,
+  quickly fading skid marks from the rear wheels, without drift text or rings.
 - **Crash sites stay on the map.** Every wreck on the current flight leaves a
   small numbered scorch mark until you leave that flight, so you can see exactly
   where it keeps going wrong.
@@ -70,9 +76,10 @@ Everything below is drawn, heard, or judged on top of the existing simulation.
 ### Driving assessment (style)
 
 A style tracker (`scripts/flight_style.gd`) watches each flight and calls out
-what it sees next to the car. It only observes; **style never changes time
+non-drift feats next to the car. Drift awards are still recorded silently.
+It only observes; **style never changes time
 scores, medals, unlocks, or Endless points.** Results show a letter grade
-(D, C, B, A, S), the style total, and your best for that flight.
+(D, C, B, A, S); style totals and bests are saved without detailed result text.
 
 | Callout | How |
 | --- | --- |
@@ -93,7 +100,6 @@ The roadster's onboard software (`scripts/teslop_os.gd`) has opinions. Spoilers:
 
 - Sit on the launch pad without touching anything and the hazard lights come on;
   the computer starts commenting, then billing.
-- Tap one Shift key five times quickly in flight. You know what happens.
 - Press **H** in flight.
 - Long, calm coasts occasionally attract service announcements.
 - Crashing repeatedly on one flight, and lifetime wreck milestones, are noticed.
@@ -102,11 +108,14 @@ The roadster's onboard software (`scripts/teslop_os.gd`) has opinions. Spoilers:
 
 ### Smaller touches
 
-- A live **DRIFT** clock runs beside the car while you are sideways.
+- Repeated Shift taps never trigger an in-game Sticky Keys gag.
 - Star pickups show a count (`2 / 3`) at the star and pop the HUD counter; the
   third announces **EXIT UNLOCKED** and pulses the exit, which then sweeps like
   a lighthouse.
 - Results show the style grade beside time, score, and stars.
+- Compact results omit mastery/target breakdowns, driving commentary, detailed
+  fuel/thrust/near-miss telemetry, and the per-track Top 10 button. Leaderboards
+  remain accessible from the flight deck; scoring and progression are unchanged.
 - Crash quips now have alternatives (see [Crash messages](#crash-messages)).
 - `tools/festival_capture.gd` renders 20+ review screenshots (title, flight,
   crash, gags, menus) with the real renderer:
@@ -135,6 +144,10 @@ counter-thrust braking. The pilot-identity screen then lets you use an optional
 GitHub handle/avatar or **stay Starman and play as a guest**. The download is
 fictional, not a real software update. Hold both Shift keys to skip one scene;
 release them before skipping again, or press Esc to leave the story.
+Username entry displays a fixed `@` to the left of the field and accepts only
+ASCII letters, digits, and hyphens, up to 39 characters, including pasted names.
+The same filtering applies to the mobile browser editor. Online scores retain
+their separate 3-24-character eligibility limit.
 
 This is an unofficial parody inspired by the real 2018 space-roadster launch.
 The characters, flying-car broadcast and automatic upgrade are fictional, not

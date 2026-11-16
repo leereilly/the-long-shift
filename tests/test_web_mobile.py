@@ -150,6 +150,27 @@ class WebMobileTests(unittest.TestCase):
         self.page.evaluate("shiftHappensEditUsername()")
         self.assertFalse(self.page.get_by_role("textbox", name="Pilot username").is_visible())
 
+    def test_username_filters_pastes_and_keeps_prefix_outside_value(self):
+        self.page.evaluate("""() => {
+            window.names = [];
+            window.shiftHappensUsernameChanged = value => names.push(value);
+            shiftHappensSetScreen('pilot');
+            shiftHappensSetUsername('', true);
+            shiftHappensEditUsername();
+        }""")
+        field = self.page.get_by_role("textbox", name="Pilot username")
+        field.fill("@Ab_c./ é-7")
+        self.assertEqual(field.input_value(), "Abc-7")
+        self.assertEqual(self.page.evaluate("names.at(-1)"), "Abc-7")
+        self.assertEqual(self.page.locator("#username-prefix").inner_text(), "@")
+        field.evaluate("(input) => input.setSelectionRange(2, 2)")
+        self.page.keyboard.insert_text("@é")
+        self.assertEqual(field.input_value(), "Abc-7")
+        self.page.keyboard.insert_text("Z")
+        self.assertEqual(field.input_value(), "AbZc-7")
+        field.fill("@" + "a" * 39 + "!")
+        self.assertEqual(field.input_value(), "a" * 39)
+
     def test_small_phone_toolbar_does_not_cover_game(self):
         self.page.set_viewport_size({"width": 568, "height": 320})
         for screen in ("game", "pilot"):

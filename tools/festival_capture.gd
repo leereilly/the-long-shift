@@ -215,11 +215,9 @@ func _gags() -> void:
 
 	game.teslop.post(TeslopOS.ADS[0])
 	game.teslop.age = 3.0
-	game.teslop.sticky = 4.2
 	await _shot("13-teslop-os", 2)
 
 	game.teslop.session_deaths = 12
-	game.teslop.sticky = 0.0
 	_aim(-PI * 0.5)
 	for tick in range(3000):
 		_tick(true, true)

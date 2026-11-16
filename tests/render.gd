@@ -5,6 +5,23 @@ var failed := 0
 var save_path := "user://crt-render-test-%d.json" % Time.get_ticks_usec()
 
 class RenderGame extends "res://scripts/main.gd":
+	var presentation_draw := ""
+	var test_beams := true
+
+	func _draw() -> void:
+		if presentation_draw.is_empty():
+			super._draw()
+			return
+		draw_rect(Rect2(0, 0, 1440, 900), INK)
+		match presentation_draw:
+			"stars": _draw_stars()
+			"world": _draw_world()
+			"popups": _draw_popups()
+			"marks": _draw_ground_marks()
+			"roadster":
+				VectorArt.roadster(self, Vector2(300, 300), 0.0, 1.0, _art_colors(),
+					{"beams": test_beams})
+
 	func _lose_focus() -> void:
 		# Desktop focus must not replace a scene staged by the rendering harness.
 		pass
@@ -41,6 +58,7 @@ func check(condition: bool, message: String) -> void:
 
 func _display_defaults() -> Dictionary:
 	var values := FlightProgress.default_settings()
+	values.color_scheme = "defaultamber"
 	# Legacy visual checks compare reference-white output; tests/hdr.gd covers HDR headroom.
 	values.hdr_enabled = false
 	return values
@@ -144,8 +162,8 @@ func _test_all_stars_ghost(display: CRTDisplay, game: Node) -> void:
 		== blank.get_region(Rect2i(390, 405, 240, 100)).get_data(),
 		"obsolete fastest-only ghost is not rendered")
 	check(_has_color(texture, Rect2(820, 482, 120, 18), game.INK.lerp(game.REWARD, 0.7), 0.04)
-		and _has_color(texture, Rect2(845, 420, 10, 5), game.INK.lerp(game.REWARD, 0.35), 0.04),
-		"all-stars ghost renders a reward-colored label below its larger ringed ship")
+		and _has_color(texture, Rect2(870, 435, 60, 30), game.INK.lerp(game.REWARD, 0.45), 0.04),
+		"all-stars ghost renders a reward-colored label below its larger ship")
 	check(root.get_texture().get_image().save_png("res://build/qa/all-stars-ghost.png") == OK,
 		"capture the single all-stars ghost ship through the CRT")
 	game.world.elapsed = 1.5
@@ -196,6 +214,97 @@ func _test_no_minimap(display: CRTDisplay, game: Node) -> void:
 			game.PHOSPHOR),
 			"%s gameplay leaves the former minimap area free of its player dot" % [
 				"endless" if endless else "campaign"])
+
+func _test_clean_flight(display: CRTDisplay, game: Node) -> void:
+	game.progress.data.settings.color_scheme = "solarflare"
+	game._apply_color_scheme()
+	game._launch(2, false)
+	game.transition = 0.0
+	game.visual_time = 5.0
+	game.camera_center = game.world.position
+	await _frames(display, 3)
+	check(root.get_texture().get_image().save_png("res://build/qa/clean-solar-flare-flight.png") == OK,
+		"capture brighter Solar Flare with the simplified flight presentation")
+	game.ui.clear("game")
+	game.presentation_draw = "stars"
+	game.world.velocity = Vector2.ZERO
+	game.queue_redraw()
+	await _frames(display, 2)
+	var calm := display.source.get_texture().get_image().get_data()
+	game.world.velocity = Vector2(440, 0)
+	game.queue_redraw()
+	await _frames(display, 2)
+	check(display.source.get_texture().get_image().get_data() == calm,
+		"boost-speed travel never turns background stars into lines")
+	game.level_index = 7
+	game.queue_redraw()
+	await _frames(display, 2)
+	check(display.source.get_texture().get_image().get_data() == calm,
+		"flight selection adds no decorative background planet")
+
+	game.presentation_draw = "world"
+	game.world.level.guides = []
+	game.world.level.sections = []
+	game.queue_redraw()
+	await _frames(display, 2)
+	var bare := display.source.get_texture().get_image().get_data()
+	game.world.level.guides = [{"position": Vector2(700, 500), "direction": Vector2.LEFT,
+		"kind": "brake", "label": "TURN BACK / THEN BURN"}]
+	game.world.level.sections = [{"position": Vector2(700, 500), "label": "COAST / BACK UP"}]
+	game.queue_redraw()
+	await _frames(display, 2)
+	check(display.source.get_texture().get_image().get_data() == bare,
+		"course instructions and braking bars are not painted into the background")
+	game.presentation_draw = "popups"
+	game.popups.clear()
+	game.style.drifting = false
+	game.queue_redraw()
+	await _frames(display, 2)
+	var empty := display.source.get_texture().get_image().get_data()
+	game.style.drifting = true
+	game.style.drift_time = 3.0
+	game.queue_redraw()
+	await _frames(display, 2)
+	check(display.source.get_texture().get_image().get_data() == empty,
+		"sideways flight adds no live drift text")
+	for text: String in ["DRIFT", "LONG DRIFT", "SCENIC DRIFT", "POWERSLIDE", "LONG POWERSLIDE",
+		"THAT IS JUST FLYING SIDEWAYS"]:
+		game.style.callouts.append({"text": text, "detail": "3.0s"})
+	game.rings.clear()
+	game._flair_tick(0.01)
+	check(game.popups.is_empty() and game.rings.is_empty(),
+		"banking a drift adds neither text nor a circle around the car")
+
+	game.presentation_draw = "roadster"
+	game.queue_redraw()
+	await _frames(display, 2)
+	var near := _sample(display.source.get_texture(), Vector2(335, 307)).r
+	var far := _sample(display.source.get_texture(), Vector2(365, 307)).r
+	game.test_beams = false
+	game.queue_redraw()
+	await _frames(display, 2)
+	var unlit := _sample(display.source.get_texture(), Vector2(365, 307)).r
+	check(near > far and far > unlit,
+		"headlamps retain visible light near the car and fade with distance")
+	game.presentation_draw = "marks"
+	game.skids.clear()
+	game.wrecks.clear()
+	game.skids.append({"a": Vector2(300, 300), "b": Vector2(400, 300), "life": 2.4})
+	game.queue_redraw()
+	await _frames(display, 2)
+	var fresh := _sample(display.source.get_texture(), Vector2(350, 300)).r
+	game.skids[0].life = 1.2
+	game.queue_redraw()
+	await _frames(display, 2)
+	var faded := _sample(display.source.get_texture(), Vector2(350, 300)).r
+	check(fresh > faded and fresh - game.INK.r < 0.1,
+		"skid marks start faint and fade quickly (fresh %.4f, faded %.4f, ink %.4f)" % [
+			fresh, faded, game.INK.r])
+	game.presentation_draw = ""
+	game.progress.data.settings.color_scheme = "defaultamber"
+	game._apply_color_scheme()
+	game._launch(0, false)
+	game._on_action("title", 0)
 
 func _off_palette_pixels(image: Image, foreground: Color) -> int:
 	var count := 0
@@ -794,10 +903,28 @@ func _run() -> void:
 	root.add_child(display)
 	game.progress.data.all_levels_unlocked = true
 	game.progress.data.settings.hdr_enabled = false
+	game.progress.data.settings.color_scheme = "defaultamber"
+	game._apply_color_scheme()
 	display.apply_settings(game.progress.data.settings)
 	display.set_process(false)
 	game.set_process(false)
 	game.set_physics_process(false)
+	DirAccess.make_dir_recursive_absolute("res://build/qa")
+	await _test_clean_flight(display, game)
+	if "--presentation-only" in OS.get_cmdline_user_args():
+		game._launch(0, false)
+		game.progress.data.settings.color_scheme = "solarflare"
+		game._apply_color_scheme()
+		game.ui.results(game.world, {"next_unlocked": true, "style": {"letter": "B"}}, false, 0)
+		await _frames(display, 3)
+		check(root.get_texture().get_image().save_png("res://build/qa/clean-results.png") == OK,
+			"capture compact flight results")
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Presentation render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
 	if "--palette-title-only" in OS.get_cmdline_user_args():
 		await _test_monochrome_title(display, game)
 		display.free()
@@ -914,6 +1041,20 @@ func _run() -> void:
 	pilot_prompt.username.text = "@ELONMUSK"
 	pilot_prompt.username.text_changed.emit(pilot_prompt.username.text)
 	await _frames(display, 3)
+	pilot_prompt.username.text = ""
+	pilot_prompt.username.grab_focus()
+	for character: String in "@El_on./ Musk-7":
+		var key := InputEventKey.new()
+		key.pressed = true
+		key.unicode = character.unicode_at(0)
+		root.push_input(key, true)
+		await _frames(display, 1)
+	check(pilot_prompt.username.text == "ElonMusk-7",
+		"native text events reject unsupported characters without blocking valid input (got %s)" % [
+			pilot_prompt.username.text])
+	pilot_prompt.username.text = "ELONMUSK"
+	pilot_prompt.username.text_changed.emit(pilot_prompt.username.text)
+	await _frames(display, 2)
 	check(pilot_prompt.fan.is_visible_in_tree()
 		and pilot_prompt.fan.get_global_rect().end.x < CRTDisplay.CONTENT_SIZE.x - 32,
 		"the Elon greeting is visible and fits inside the campaign identity prompt")
@@ -966,13 +1107,14 @@ func _run() -> void:
 		"mastery": game.world.goals(), "next_unlocked": true}, false, 0)
 	await _frames(display, 3)
 	check(game.ui.buttons.back().get_global_rect().end.y < CRTDisplay.CONTENT_SIZE.y - 55,
-		"campaign results keep all five targets, saved mastery and Shift actions above the footer")
+		"compact campaign results keep navigation above the footer")
 	var result_text := ""
 	for item: Node in game.ui.root.find_children("*", "Label", true, false):
 		result_text += (item as Label).text + "\n"
-	check(result_text.contains("FINISH") and result_text.contains("STARS") and result_text.contains("PAR")
-		and result_text.contains("FUEL") and result_text.contains("BURNS") and result_text.contains("SAVED"),
-		"results still render all five current targets and independent saved mastery")
+	check(result_text.contains("FLIGHT TIME") and result_text.contains("STARS")
+		and not result_text.contains("PAR") and not result_text.contains("BURNS")
+		and not result_text.contains("SAVED") and not result_text.contains("NEAR MISSES"),
+		"results retain core stats without mastery, targets or detailed telemetry")
 	check(root.get_texture().get_image().save_png("res://build/qa/gameplay-goals-results.png") == OK,
 		"capture independent current-run and saved mastery results")
 	game.screens.assign(["title", "levels"])

@@ -5,7 +5,7 @@ const SAVE_PATH := "user://shift-happens-v1.json"
 const DEFAULT_SETTINGS := {"sfx": 0.7, "music": 0.3, "mute": false, "reduced_motion": false,
 	"shake": 0.5, "contrast": false, "practice": false, "ghost": true,
 	"burn_in": 0.25, "scanlines": 0.5, "motion_blur": 0.25, "curvature": 0.5,
-	"color_scheme": "defaultamber"}
+	"color_scheme": "solarflare"}
 
 var data: Dictionary = {"version": 1, "unlocked": 1, "all_levels_unlocked": false, "records": {}, "deaths": 0, "campaign_intro_seen": false,
 	"distance": 0.0, "endless_best": 0, "settings": default_settings()}
@@ -46,6 +46,9 @@ func load_save() -> void:
 	if not data.has("campaign_intro_seen"):
 		data.campaign_intro_seen = not data.records.is_empty() or int(data.unlocked) > 1
 	var defaults := default_settings()
+	# Pre-theme saves retain their original amber cabinet.
+	if not data.settings.has("color_scheme"):
+		data.settings.color_scheme = "defaultamber"
 	for key: String in defaults:
 		if not data.settings.has(key):
 			data.settings[key] = defaults[key]

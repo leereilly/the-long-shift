@@ -46,16 +46,23 @@ func _ready() -> void:
 	heading.name = "PilotHeading"
 	form.add_child(heading)
 	form.add_child(_label("Restore your pilot identity with a GitHub handle, or stay Starman.", 20))
+	var handle_row := HBoxContainer.new()
+	handle_row.add_theme_constant_override("separation", 10)
+	form.add_child(handle_row)
+	var prefix := _label("@", 26)
+	prefix.name = "UsernamePrefix"
+	prefix.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	handle_row.add_child(prefix)
 	username = LineEdit.new()
-	username.placeholder_text = "@github-username"
+	username.placeholder_text = "github-username"
 	username.accessibility_name = "GitHub username"
-	username.text = pilot.login
-	username.max_length = 40
+	username.text = _clean_username(pilot.login).left(39)
+	username.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	username.custom_minimum_size.y = 58
 	username.add_theme_font_size_override("font_size", 26)
 	username.text_submitted.connect(func(_value: String) -> void: submit())
 	username.text_changed.connect(_edited)
-	form.add_child(username)
+	handle_row.add_child(username)
 	fan = _label(FAN_MESSAGE, 25)
 	fan.add_theme_color_override("font_color", palette.primary)
 	fan.hide()
@@ -83,7 +90,7 @@ func _ready() -> void:
 	_button(buttons, "BACK", _cancel)
 	_button(form, "USE NAME WITHOUT GITHUB LOOKUP", _use_name)
 	form.add_child(_label(CampaignScoreProtocol.NOTICE, 16))
-	form.add_child(_label("3-24 ASCII letters/digits/_/- for online scores. Guest stays offline.\nEligible runs submit automatically if they can enter the top 10.\nIf lookup fails, the score is sent for server validation anyway.", 14))
+	form.add_child(_label("GitHub handles: letters, digits and hyphens, up to 39 characters.\nOnline scores require 3-24 characters. Guest stays offline.", 14))
 	form.add_child(_label("ENTER confirms / TAB moves focus / Online names and scores are public.", 14))
 	_update_fan(username.text)
 	username.grab_focus()
@@ -112,7 +119,8 @@ func _username_input(event: InputEvent) -> void:
 func _web_username_changed(arguments: Array) -> void:
 	if arguments.is_empty() or not username.editable or stage == "complete":
 		return
-	username.text = str(arguments[0]).left(username.max_length)
+	username.text = str(arguments[0])
+	username.caret_column = username.text.length()
 	_edited(username.text)
 
 func _sync_web_username() -> void:
@@ -138,13 +146,25 @@ func _button(parent: Node, value: String, callback: Callable) -> Button:
 	return button
 
 func _edited(value: String) -> void:
+	var caret := _clean_username(value.left(username.caret_column)).length()
+	var cleaned := _clean_username(value).left(39)
+	if username.text != cleaned:
+		username.text = cleaned
+		username.caret_column = mini(caret, cleaned.length())
 	if stage == "verified":
 		stage = "identify"
 		continue_button.disabled = true
 		avatar.texture = null
 		status.text = "Look up this handle to use its avatar."
-	_update_fan(value)
+	_update_fan(cleaned)
 	_sync_web_username()
+
+static func _clean_username(value: String) -> String:
+	var cleaned := ""
+	for character: String in value:
+		if character in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-":
+			cleaned += character
+	return cleaned
 
 func _update_fan(value: String) -> void:
 	var is_elon := value.strip_edges().trim_prefix("@").to_lower() == "elonmusk"
@@ -165,7 +185,8 @@ func _update_fan(value: String) -> void:
 func submit() -> void:
 	if stage not in ["identify", "error"]:
 		return
-	if username.text.strip_edges().is_empty():
+	_edited(username.text)
+	if username.text.is_empty():
 		_guest()
 		return
 	_update_fan(username.text)

@@ -23,7 +23,9 @@
     #username-editor { position: fixed; inset: 0; z-index: 4; display: grid; align-content: start; justify-items: center; padding: max(12px, env(safe-area-inset-top)) 12px; overflow: auto; background: #120b08f5; }
     #username-form { width: min(550px, 100%); }
     #username-form label { display: block; margin-bottom: 8px; }
-    #username-input { width: 100%; min-height: 48px; margin-bottom: 12px; border: 1px solid #ffb32e; background: #191109; color: #ffe1a3; padding: 10px; font: inherit; font-size: 20px; }
+    .username-field { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    #username-prefix { font-size: 20px; }
+    #username-input { flex: 1; min-width: 0; min-height: 48px; border: 1px solid #ffb32e; background: #191109; color: #ffe1a3; padding: 10px; font: inherit; font-size: 20px; }
     button:disabled { opacity: .5; cursor: default; }
     body.touch { --touch-bar-height: calc(60px + env(safe-area-inset-bottom)); padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--touch-bar-height) env(safe-area-inset-left); }
     body.touch #canvas { width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)) !important; height: calc(100dvh - var(--touch-bar-height) - env(safe-area-inset-top)) !important; }
@@ -81,8 +83,11 @@
   <section id="username-editor" hidden role="dialog" aria-modal="true" aria-labelledby="username-label">
     <form id="username-form">
       <label id="username-label" for="username-input">Pilot username</label>
-      <input id="username-input" type="text" maxlength="40" placeholder="@github-username"
-        autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done">
+      <div class="username-field">
+        <span id="username-prefix" aria-hidden="true">@</span>
+        <input id="username-input" type="text" placeholder="github-username"
+          autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done">
+      </div>
       <button type="submit">Done</button>
       <p class="hint">Name and avatar lookup are optional. Close this field to choose guest play.</p>
     </form>
@@ -109,7 +114,7 @@
       usernameEditor.hidden = true;
     }
     window.shiftHappensSetUsername = (value, editable) => {
-      usernameInput.value = value;
+      if (usernameInput.value !== value) usernameInput.value = value;
       usernameEditable = editable;
       touchName.disabled = !editable;
       if (!editable) closeUsernameEditor();
@@ -123,6 +128,12 @@
       usernameInput.select();
     };
     usernameInput.addEventListener('input', () => {
+      const caret = usernameInput.value.slice(0, usernameInput.selectionStart).replace(/[^a-zA-Z0-9-]/g, '').length;
+      const cleaned = usernameInput.value.replace(/[^a-zA-Z0-9-]/g, '').slice(0, 39);
+      if (usernameInput.value !== cleaned) {
+        usernameInput.value = cleaned;
+        usernameInput.setSelectionRange(Math.min(caret, cleaned.length), Math.min(caret, cleaned.length));
+      }
       window.shiftHappensUsernameChanged?.(usernameInput.value);
     });
     document.getElementById('username-form').addEventListener('submit', event => {

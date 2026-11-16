@@ -11,7 +11,7 @@ const SCHEMES := {
 	"martiandust": ["Martian Dust", "#180D0B", "#FFD5AC"],
 	"deepseasonar": ["Deep-Sea Sonar", "#031414", "#66F2C2"],
 	"ultraviolet": ["Ultraviolet", "#10091D", "#D5B4FF"],
-	"solarflare": ["Solar Flare", "#160B08", "#FFF1BB"],
+	"solarflare": ["Solar Flare", "#24170D", "#FFF6D6"],
 	"bubblegumarcade": ["Bubblegum Arcade", "#190D1C", "#FFBCE6"],
 	"electricblueprint": ["Electric Blueprint", "#06112B", "#A7DFFF"],
 }

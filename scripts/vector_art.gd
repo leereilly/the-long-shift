@@ -28,8 +28,9 @@ static func roadster(canvas: CanvasItem, p: Vector2, heading: float, s: float,
 	if state.get("beams", false):
 		for y: float in [4.6, -4.6]:
 			var lamp: Vector2 = at.call(Vector2(16.6, y))
-			canvas.draw_colored_polygon(PackedVector2Array([lamp, at.call(Vector2(78, y * 4.2)),
-				at.call(Vector2(78, y * 0.2))]), Color(colors.line, alpha * 0.045))
+			canvas.draw_polygon(PackedVector2Array([lamp, at.call(Vector2(78, y * 4.2)),
+				at.call(Vector2(78, y * 0.2))]), PackedColorArray([
+				Color(colors.line, alpha * 0.045), Color(colors.line, 0.0), Color(colors.line, 0.0)]))
 	for i in range(WHEELS.size()):
 		var steer := heading + (turn * 0.42 if i < 2 else 0.0)
 		wheel(canvas, at.call(WHEELS[i]), steer, s, colors, alpha)
@@ -157,8 +158,6 @@ static func asteroid(canvas: CanvasItem, p: Vector2, radius: float, colors: Dict
 		var inset := radius * (0.86 - i * 0.07)
 		canvas.draw_arc(p, inset, 0.15 + i * 0.09, 1.45 - i * 0.09, 14, Color(colors.accent, 0.16 - i * 0.03), 1, true)
 	canvas.draw_polyline(outline, Color(colors.accent, 0.85), 1.6, true)
-	# The honest hitbox.
-	canvas.draw_arc(p, radius, 0, TAU, maxi(24, int(radius * 0.6)), Color(colors.accent, 0.13), 1, true)
 
 static func girder(canvas: CanvasItem, rect: Rect2, colors: Dictionary) -> void:
 	canvas.draw_rect(rect, colors.ink)

@@ -587,10 +587,6 @@ func game_hud(level: Dictionary, index: int, is_endless: bool, is_practice: bool
 		names.add_child(_label("SEED %d / %s" % [
 			int(level.get("course_seed", 0)),
 			"FIXED RANKED MAZE" if level.get("ranked_campaign", false) else "RETRY KEEPS THIS MAZE"], 12, MUTED))
-	if not is_endless:
-		var times: Dictionary = level.medal_times
-		names.add_child(_label("GOLD %.0fs / SILVER %.0fs / BRONZE %.0fs" % [
-			times.gold, times.silver, times.bronze], 12, MUTED))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
@@ -755,24 +751,6 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 		column.add_child(_label("NORMAL COURSE / SEED %d" % world.course_seed, 17, AMBER))
 	if float(record.get("previous_time", 0.0)) > 0.0 and not is_endless:
 		column.add_child(_label("Previous best  %.2fs" % float(record.previous_time), 18, MUTED))
-	if world.efficient_medal() and not is_endless:
-		column.add_child(_label("NO SHIFT GIVEN  /  EXCEPTIONAL FUEL EFFICIENCY", 17, AMBER))
-	column.add_child(_label("%d%% FUEL   /   %d THRUSTS   /   %d NEAR MISSES" % [
-		roundi(world.fuel), world.thrust_activations, world.near_misses], 17, MUTED))
-	if record.has("style"):
-		var assessment: Dictionary = record.style
-		var line := "DRIVING ASSESSMENT  /  %d STYLE" % int(assessment.points)
-		if int(assessment.get("best", 0)) > int(assessment.points):
-			line += "  /  BEST %d" % int(assessment.best)
-		var remark := _label("%s  /  %s" % [line, str(assessment.remark).to_upper()], 14, AMBER)
-		remark.name = "StyleRemark"
-		remark.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		column.add_child(remark)
-	if not is_endless:
-		column.add_child(_label("SPEED FIRST / 216001 MINUS FLIGHT TICKS / NO BONUS POINTS", 14, MUTED))
-		var targets := world.goal_summary().split("  /  ")
-		column.add_child(_label("%s / %s / %s\n%s / %s" % [targets[0], targets[1], targets[2], targets[3], targets[4]], 15, MUTED))
-		column.add_child(_label(FlightProgress.mastery_text(record.get("mastery", {})), 14, MUTED))
 	if not is_endless and index < Campaign.LEVEL_COUNT - 1:
 		var can_continue: bool = record.get("next_unlocked", false)
 		var next := _button(column, "NEXT FLIGHT" if can_continue else "NEXT FLIGHT / BRONZE REQUIRED", "next", 0, not can_continue)
@@ -787,7 +765,6 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 		column.add_child(score_status)
 		score_retry = _button(column, "RETRY ONLINE SUBMISSION / SAME RECEIPT", "retry_score")
 		score_retry.hide()
-		_button(column, "TOP 10 / THIS TRACK", "scores", index)
 	_button(column, "RETRY SAME COURSE" if is_endless else "RETRY THIS MAZE" if world.level.get("procedural", false) else "ONE MORE TRY", "retry")
 	if world.level.get("procedural", false) and not world.level.get("ranked_campaign", false):
 		_button(column, "NEW MAZE / NEW SEED", "new_maze")

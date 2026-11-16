@@ -67,7 +67,6 @@ var duration := 0.0
 var session_deaths := 0
 var level_deaths := 0
 var bluescreen := 0.0
-var sticky := 0.0
 var honks := 0
 var _level_key := ""
 var _idle := 0.0
@@ -75,11 +74,6 @@ var _idle_step := 0
 var _ad_clock := 0.0
 var _ad_wait := 55.0
 var _ads: Array = []
-var _taps: Array[float] = []
-var _tap_side := -1
-var _sticky_ready := 0.0
-var _sticky_shown := 0
-var _clock := 0.0
 var _rng := RandomNumberGenerator.new()
 
 func _init() -> void:
@@ -106,17 +100,13 @@ func begin_level(key: String) -> void:
 		level_deaths = 0
 	_idle = 0.0
 	_idle_step = 0
-	sticky = 0.0
-	_taps.clear()
 
 func hazard_lights() -> bool:
 	return _idle >= float(IDLE[0][0])
 
 func update(dt: float, waiting_on_pad: bool, calm_flight: bool) -> void:
-	_clock += dt
 	age += dt
 	bluescreen = maxf(0.0, bluescreen - dt)
-	sticky = maxf(0.0, sticky - dt)
 	if waiting_on_pad:
 		_idle += dt
 		if _idle_step < IDLE.size() and _idle >= float(IDLE[_idle_step][0]):
@@ -144,22 +134,6 @@ func crashed(lifetime_deaths: int) -> bool:
 		post(RETRY_LINES[level_deaths], 7.0)
 	if session_deaths == 13:
 		bluescreen = 2.6
-		return true
-	return false
-
-# Five quick taps of one Shift key. Everyone knows what happens next.
-func shift_tapped(side: int) -> bool:
-	if side != _tap_side:
-		_tap_side = side
-		_taps.clear()
-	_taps.append(_clock)
-	while not _taps.is_empty() and _clock - _taps[0] > 1.6:
-		_taps.pop_front()
-	if _taps.size() >= 5 and _clock >= _sticky_ready and _sticky_shown < 3:
-		_taps.clear()
-		_sticky_ready = _clock + 90.0
-		_sticky_shown += 1
-		sticky = 5.0
 		return true
 	return false
 
