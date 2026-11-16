@@ -806,6 +806,8 @@ func _feedback(event: Dictionary) -> void:
 			_ring(event.position, EMBER, 45.0, 0.25)
 			trauma = maxf(trauma, 0.24)
 			_sparks(event.position, PHOSPHOR, 9, 220.0, world.velocity * 0.5)
+			if progress.data.settings.crt_audio_sync:
+				ui.display.impact_glitch(0.16)
 			if world.endless:
 				_notice("CLOSE CALL  /  SHIFT STREAK x%.1f" % world.streak)
 		"cargo":
@@ -1050,7 +1052,7 @@ func _process(dt: float) -> void:
 	notice_timer = maxf(0.0, notice_timer - visual_dt)
 	trauma = maxf(0.0, trauma - visual_dt * 2.5)
 	if is_instance_valid(ui.toast):
-		ui.toast.text = notice_text if notice_timer > 0.0 else ""
+		ui.toast.text = notice_text if notice_timer > 0.0 and teslop.bluescreen <= 0.0 else ""
 		if not progress.error_message.is_empty():
 			ui.toast.text = progress.error_message
 	ui.update_keys(left_down, right_down)
@@ -1366,6 +1368,30 @@ func _draw_title_art() -> void:
 	if screens.back() != "title":
 		draw_arc(center, 340, 0, TAU, 100, Color(AMBER, 0.035), 1, true)
 		return
+	_draw_title_flyby()
+
+# Every so often a small roadster powerslides across the title screen, behind the artwork.
+func _title_flyby_pose(t: float) -> Array:
+	var from := Vector2(-90, 640)
+	var to := Vector2(1530, 300)
+	var p := from.lerp(to, t) + Vector2(0, -70.0 * sin(t * PI))
+	return [p, (to - from).angle() - 0.95 * sin(t * TAU * 1.5)]
+
+func _draw_title_flyby() -> void:
+	if progress.data.settings.reduced_motion or starfield.is_empty():
+		return
+	var cycle := fposmod(_title_drift - 6.0, 24.0)
+	if _title_drift < 6.0 or cycle > 6.5:
+		return
+	var t := cycle / 6.5
+	for wheel in range(2):
+		var marks := PackedVector2Array()
+		for step in range(22):
+			var pose := _title_flyby_pose(maxf(0.0, t - step * 0.008))
+			marks.append(VectorArt.rear_wheels(pose[0], pose[1], 0.9)[wheel])
+		draw_polyline(marks, Color(MUTED, 0.3), 1.3, true)
+	var now := _title_flyby_pose(t)
+	_draw_rocket(now[0], now[1], 0.62, true, 0, 0.92)
 
 func _draw_world() -> void:
 	var l := world.level
@@ -1540,14 +1566,18 @@ func _draw_ground_marks() -> void:
 		var p := wrecks[i]
 		if not _visible(Rect2(p - Vector2(20, 20), Vector2(40, 40))):
 			continue
-		var tone := Color(MUTED, 0.42)
-		draw_line(p + Vector2(-5, -5), p + Vector2(5, 5), tone, 1.2, true)
-		draw_line(p + Vector2(5, -5), p + Vector2(-5, 5), tone, 1.2, true)
-		draw_arc(p, 9, 0, TAU, 16, Color(MUTED, 0.16), 1, true)
+		var tone := Color(MUTED, 0.6)
+		draw_line(p + Vector2(-6, -6), p + Vector2(6, 6), tone, 1.4, true)
+		draw_line(p + Vector2(6, -6), p + Vector2(-6, 6), tone, 1.4, true)
+		draw_arc(p, 11, 0, TAU, 16, Color(MUTED, 0.25), 1, true)
 		if wrecks.size() - i <= 3:
-			_text(p + Vector2(-9, 22), "#%d" % (i + 1), 10, Color(MUTED, 0.5))
+			_text(p + Vector2(-10, 27), "#%d" % (i + 1), 13, Color(MUTED, 0.65))
 
 func _draw_popups() -> void:
+	# A live drift clock beside the car: the reward starts the moment you go sideways.
+	if style.drifting and world.state == FlightWorld.State.FLYING and screens.back() == "game":
+		var label := "POWERSLIDE %.1f" % style.drift_time if style.slide_time >= 0.8 else "DRIFT %.1f" % style.drift_time
+		_text(world.position + Vector2(34, 40), label, 14, Color(AMBER, 0.6 + 0.4 * minf(1.0, style.drift_time / 1.2)))
 	for popup: Dictionary in popups:
 		var fraction := clampf(float(popup.life) / float(popup.duration), 0.0, 1.0)
 		var alpha := minf(1.0, fraction * 3.0)
@@ -1563,35 +1593,36 @@ func _draw_teslop() -> void:
 	var line := teslop.visible_text()
 	if not line.is_empty():
 		var alpha := teslop.opacity()
-		var origin := Vector2(34, 706)
-		draw_line(origin, origin + Vector2(0, 46), Color(AMBER, alpha * 0.7), 2)
-		_text(origin + Vector2(12, 12), "TESLOP OS 14.2 //", 11, Color(MUTED, alpha))
+		var origin := Vector2(34, 690)
+		draw_line(origin, origin + Vector2(0, 62), Color(AMBER, alpha * 0.7), 2)
+		_text(origin + Vector2(12, 13), "TESLOP OS 14.2 //", 13, Color(MUTED, alpha))
+		line = line.to_upper()
 		var first := line
 		var second := ""
-		if line.length() > 52:
-			var cut := line.rfind(" ", 52)
+		if line.length() > 44:
+			var cut := line.rfind(" ", 44)
 			first = line.substr(0, cut)
 			second = line.substr(cut + 1)
-		_text(origin + Vector2(12, 30), first, 14, Color(AMBER, alpha))
-		_text(origin + Vector2(12, 47), second, 14, Color(AMBER, alpha))
+		_text(origin + Vector2(12, 36), first, 17, Color(AMBER, alpha))
+		_text(origin + Vector2(12, 58), second, 17, Color(AMBER, alpha))
 	if teslop.sticky > 0.0:
 		var alpha := clampf(teslop.sticky * 2.0, 0.0, 1.0) * clampf((5.0 - teslop.sticky) * 6.0, 0.0, 1.0)
-		var box := Rect2(486, 596, 468, 132)
+		var box := Rect2(440, 556, 560, 176)
 		draw_rect(box, Color(INK, alpha * 0.94))
 		draw_rect(box, Color(AMBER, alpha), false, 1.5)
-		draw_rect(Rect2(box.position, Vector2(box.size.x, 24)), Color(AMBER, alpha * 0.22))
-		_text(box.position + Vector2(12, 17), "STICKY KEYS", 13, Color(PHOSPHOR, alpha))
-		_text(box.position + Vector2(box.size.x - 22, 17), "X", 13, Color(PHOSPHOR, alpha))
-		_text(box.position + Vector2(16, 50), "Do you want to turn on Sticky Keys?", 15, Color(PHOSPHOR, alpha))
-		_text(box.position + Vector2(16, 70), "Sticky Keys lets you press SHIFT one key at a time.", 12, Color(MUTED, alpha))
-		_text(box.position + Vector2(16, 86), "This vehicle requires two. Request denied on your behalf.", 12, Color(MUTED, alpha))
+		draw_rect(Rect2(box.position, Vector2(box.size.x, 30)), Color(AMBER, alpha * 0.22))
+		_text(box.position + Vector2(14, 21), "STICKY KEYS", 16, Color(PHOSPHOR, alpha))
+		_text(box.position + Vector2(box.size.x - 26, 21), "X", 16, Color(PHOSPHOR, alpha))
+		_text(box.position + Vector2(18, 62), "DO YOU WANT TO TURN ON STICKY KEYS?", 19, Color(PHOSPHOR, alpha))
+		_text(box.position + Vector2(18, 88), "STICKY KEYS LETS YOU PRESS SHIFT ONE KEY AT A TIME.", 15, Color(MUTED, alpha))
+		_text(box.position + Vector2(18, 109), "THIS VEHICLE REQUIRES TWO. DENIED ON YOUR BEHALF.", 15, Color(MUTED, alpha))
 		var answered := teslop.sticky < 3.4
 		for i in range(2):
-			var button := Rect2(box.position + Vector2(246 + i * 104, 98), Vector2(92, 24))
+			var button := Rect2(box.position + Vector2(292 + i * 128, 128), Vector2(116, 32))
 			if answered and i == 0:
 				draw_rect(button, Color(AMBER, alpha * 0.3))
 			draw_rect(button, Color(AMBER, alpha), false, 1)
-			_text(button.position + Vector2(34 if i == 0 else 16, 17), "NO" if i == 0 else "ALSO NO", 12, Color(PHOSPHOR, alpha))
+			_text(button.position + Vector2(44 if i == 0 else 18, 22), "NO" if i == 0 else "ALSO NO", 16, Color(PHOSPHOR, alpha))
 	if teslop.bluescreen > 0.0 and death_timer < _death_span - 0.55 and death_timer > 0.12:
 		draw_rect(Rect2(0, 0, 1440, 900), INK)
 		draw_rect(Rect2(250, 150, 940, 600), Color(AMBER, 0.06))
@@ -1764,6 +1795,12 @@ func _draw_exit() -> void:
 	for i in range(3):
 		draw_arc(p, (radius + i * 10.0) * pulse, -visual_time * 0.2 + i, -visual_time * 0.2 + i + 4.5,
 			64, Color(color, 0.8 - i * 0.3), 2 if i == 0 else 1, true)
+	# An unlocked exit advertises itself with a slow lighthouse sweep.
+	if color == REWARD and not progress.data.settings.reduced_motion:
+		for i in range(8):
+			var ray := Vector2.from_angle(visual_time * 0.5 + i * TAU / 8.0)
+			draw_line(p + ray * (radius + 30.0), p + ray * (radius + 44.0 + 8.0 * sin(visual_time * 3.0 + i)),
+				Color(color, 0.45), 1.5, true)
 	for i in range(3):
 		var x := p.x - 10 + i * 9
 		draw_polyline(PackedVector2Array([Vector2(x - 4, p.y - 7), Vector2(x + 3, p.y),

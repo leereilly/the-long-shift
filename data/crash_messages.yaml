@@ -1,25 +1,48 @@
 # Supported YAML: top-level condition keys and lists of quoted messages.
 # Use double quotes, or single quotes with doubled apostrophes.
-# Add more list entries to get randomly selected alternatives.
+# The first entry of each condition is its headline: it is used for the first such
+# crash after every launch. Later crashes rotate through the remaining entries.
 repeat_obstacle:
   - "Returning customer! The {obstacle} remembers you."
+  - "The {obstacle} would like to see other people."
+  - "Same {obstacle}. Same result. Bold strategy."
+  - "You and that {obstacle} should exchange insurance details. Again."
 debris:
   - "Join our growing community of space debris."
+  - "You are now part of the problem you were sent to tidy."
 patrol:
   - "Your complaint has been forwarded to the drone you hit."
+  - "The drone was just doing its job. Unlike some of us."
 cargo_lost:
   - "Your package has been delivered in several convenient locations."
+  - "The customer has been notified. The customer is upset."
+  - "Fragile sticker ignored: once by you, once by physics."
 low_speed:
   - "A gentle reminder that walls remain solid at all speeds."
+  - "Totalled at walking pace. Impressive, in a way."
+  - "The airbag would have helped. It was an optional extra."
 narrow_edge:
   - "Almost fits. That's our engineering guarantee."
+  - "Measure twice. Thrust once."
+  - "Technically, half of you made it."
 sideways:
   - "Your rocket was pointing somewhere very convincing."
+  - "Drift successfully completed. Car unsuccessfully retained."
+  - "Sideways is a direction. Just not the one the gap went."
 high_speed_wall:
   - "Closed casket. Open throttle."
+  - "The wall has declined your merge request."
+  - "Speed: excellent. Direction: debatable."
+  - "You have arrived at your destination. All of you."
 out_of_fuel:
   - "You died doing what you loved: ignoring the fuel gauge."
+  - "Range anxiety: resolved."
+  - "The tank is empty. The void is not."
 fast_dock:
   - "Whoah! Slow down there, cowboy!"
 generic:
   - "Your emergency contact has unsubscribed."
+  - "Thank you for flying TESLOP. Please take your debris with you."
+  - "The good news: you found the hazard."
+  - "That will buff out. It will not."
+  - "Lithobraking is not a certified procedure."

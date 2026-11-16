@@ -659,8 +659,15 @@ func update_hud(snapshot: Dictionary) -> void:
 	hud.time.text = "%05.2f" % snapshot.time
 	if hud.has("score"):
 		hud.score.text = "%06d" % int(snapshot.score)
-		hud.streak.text = "x%.1f" % snapshot.streak
-	hud.stars.text = "%d / %d" % [snapshot.stars, snapshot.total_stars]
+		var streak_text := "x%.1f" % snapshot.streak
+		if hud.streak.text != streak_text and float(snapshot.streak) > 1.0 \
+				and int(float(snapshot.streak)) > int(hud.streak.text.trim_prefix("x").to_float()):
+			_pulse(hud.streak)
+		hud.streak.text = streak_text
+	var star_text := "%d / %d" % [snapshot.stars, snapshot.total_stars]
+	if hud.stars.text != star_text and int(snapshot.stars) > 0:
+		_pulse(hud.stars)
+	hud.stars.text = star_text
 	var bars := clampi(ceili(float(snapshot.fuel) / 10.0), 0, 10)
 	hud.fuel.text = "FUEL  [" + "|".repeat(bars) + ".".repeat(10 - bars) + "]  %d%%" % int(snapshot.fuel)
 	if snapshot.unlimited:
@@ -674,6 +681,17 @@ func update_hud(snapshot: Dictionary) -> void:
 		hud.storm.text = "STORM / %d m BEHIND" % maxi(0, roundi(gap))
 		hud.storm.add_theme_color_override("font_color", ORANGE if gap < 650.0 else MUTED)
 	tutorial.text = control_text(snapshot.prompt, touch_controls)
+
+# A brief overbright pop when an instrument changes for a good reason.
+func _pulse(label: Label) -> void:
+	if bool(display.settings.get("reduced_motion", false)) or not label.is_inside_tree():
+		return
+	label.pivot_offset = label.size * 0.5
+	label.scale = Vector2.ONE * 1.45
+	label.modulate = Color(1.6, 1.4, 1.1)
+	var tween := label.create_tween().set_parallel(true)
+	tween.tween_property(label, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(label, "modulate", Color.WHITE, 0.4)
 
 func update_keys(left: bool, right: bool) -> void:
 	if is_instance_valid(thrust_left):
@@ -716,12 +734,15 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 40)
 	column.add_child(row)
-	for item: Array in [["FLIGHT TIME", "%.3fs" % (float(world.ticks) / 120.0) if not is_endless else "%.2fs" % world.elapsed],
+	var figures := [["FLIGHT TIME", "%.3fs" % (float(world.ticks) / 120.0) if not is_endless else "%.2fs" % world.elapsed],
 		["SCORE" if is_endless else "TIME SCORE", "%06d" % roundi(world.points)],
-		["STARS", str(world.collected_count())]]:
+		["STARS", str(world.collected_count())]]
+	if record.has("style"):
+		figures.append(["STYLE", str(record.style.letter)])
+	for item: Array in figures:
 		var group := _vbox(row, 4)
 		group.add_child(_label(item[0], 14, MUTED))
-		group.add_child(_label(item[1], 37))
+		group.add_child(_label(item[1], 37, AMBER if item[0] == "STYLE" else null))
 	if world.practice:
 		column.add_child(_label("PRACTICE FLIGHT / NO RECORDS SAVED", 18, MUTED))
 	elif not is_endless and record.get("new_all_stars_best", false):
@@ -740,12 +761,12 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 		roundi(world.fuel), world.thrust_activations, world.near_misses], 17, MUTED))
 	if record.has("style"):
 		var assessment: Dictionary = record.style
-		var line := "DRIVING ASSESSMENT  %s  /  %d STYLE" % [assessment.letter, int(assessment.points)]
+		var line := "DRIVING ASSESSMENT  /  %d STYLE" % int(assessment.points)
 		if int(assessment.get("best", 0)) > int(assessment.points):
 			line += "  /  BEST %d" % int(assessment.best)
-		column.add_child(_label(line, 17, AMBER))
-		var remark := _label(str(assessment.remark), 14, MUTED)
+		var remark := _label("%s  /  %s" % [line, str(assessment.remark).to_upper()], 14, AMBER)
 		remark.name = "StyleRemark"
+		remark.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		column.add_child(remark)
 	if not is_endless:
 		column.add_child(_label("SPEED FIRST / 216001 MINUS FLIGHT TICKS / NO BONUS POINTS", 14, MUTED))

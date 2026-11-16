@@ -106,6 +106,9 @@ func _run() -> void:
 	game.ui.apply_display_settings(game.progress.data.settings)
 
 	await _shot("01-title", 20)
+	for frame in range(60 * 8 + 20):
+		game._process(1.0 / 60.0)
+	await _shot("01b-title-flyby", 2)
 
 	game._launch(0, false, 1982)
 	await _shot("02-launch-pad", 12)
@@ -157,6 +160,103 @@ func _run() -> void:
 	await _fly(func(w: FlightWorld, _t: int) -> bool: return w.state == FlightWorld.State.COMPLETE)
 	await _shot("08-results", 20)
 
+	await _gags()
+	await _menus()
 	if FileAccess.file_exists(game.progress.save_path):
 		DirAccess.remove_absolute(game.progress.save_path)
 	quit(0)
+
+func _aim(angle: float) -> void:
+	for tick in range(900):
+		var difference := wrapf(angle - game.world.angle, -PI, PI)
+		if absf(difference) < 0.03:
+			break
+		_tick(difference < 0, difference > 0)
+
+func _gags() -> void:
+	# A long powerslide across the first flight: skid marks, callouts, brake lights.
+	_begin(0)
+	game.tutorial_step = 6
+	for tick in range(220):
+		_tick(true, true)
+	_aim(-PI * 0.5)
+	for tick in range(150):
+		_tick(true, true)
+	await _shot("09-powerslide", 2)
+	for tick in range(120):
+		_tick(false, false)
+	_aim(game.world.velocity.angle())
+	for tick in range(40):
+		_tick(false, false)
+	await _shot("10-style-callout", 2)
+
+	# Straight into the first asteroid, twice, to leave wreck markers behind.
+	for attempt in range(2):
+		_begin(0) if attempt == 0 else game._restart_after_death()
+		game.tutorial_step = 6
+		_aim(Vector2(220, 550).angle_to_point(Vector2(1160 + attempt * 60, 250)))
+		for tick in range(3000):
+			_tick(true, true)
+			if game.world.state == FlightWorld.State.DEAD:
+				break
+		for frame in range(14):
+			game._process(1.0 / 60.0)
+		if attempt == 0:
+			await _shot("11-wreck", 2)
+			for frame in range(30):
+				game._process(1.0 / 60.0)
+	game._restart_after_death()
+	_aim(Vector2(220, 550).angle_to_point(Vector2(1000, 420)))
+	for tick in range(330):
+		_tick(true, true)
+	for tick in range(170):
+		_tick(false, false)
+	await _shot("12-crash-sites", 2)
+
+	game.teslop.post(TeslopOS.ADS[0])
+	game.teslop.age = 3.0
+	game.teslop.sticky = 4.2
+	await _shot("13-teslop-os", 2)
+
+	game.teslop.session_deaths = 12
+	game.teslop.sticky = 0.0
+	_aim(-PI * 0.5)
+	for tick in range(3000):
+		_tick(true, true)
+		if game.world.state == FlightWorld.State.DEAD:
+			break
+	for frame in range(120):
+		game._process(1.0 / 60.0)
+	await _shot("14-driver-fault", 1)
+
+	game._launch(0, false, 1982)
+	for frame in range(60 * 14):
+		game._process(1.0 / 60.0)
+	game.visual_time = 0.05
+	await _shot("15-idle-hazards", 1)
+
+func _menus() -> void:
+	game._on_action("title", 0)
+	game._on_action("levels", 0)
+	await _shot("16-flight-log", 6)
+	game._on_action("back", 0)
+	game._on_action("settings", 0)
+	await _shot("17-settings", 6)
+	game._on_action("back", 0)
+	game._on_action("credits", 0)
+	await _shot("18-credits", 6)
+	game._on_action("back", 0)
+	_begin(0)
+	for tick in range(200):
+		_tick(true, true)
+	game._on_action("pause", 0)
+	await _shot("19-pause", 6)
+	game._on_action("title", 0)
+	_begin(0, true)
+	for tick in range(2000):
+		_tick(true, true)
+		if game.world.state == FlightWorld.State.DEAD:
+			break
+	for frame in range(60):
+		game._process(1.0 / 60.0)
+	await _shot("20-endless-results", 8)

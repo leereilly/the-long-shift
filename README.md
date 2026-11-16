@@ -98,6 +98,22 @@ The roadster's onboard software (`scripts/teslop_os.gd`) has opinions. Spoilers:
 - Long, calm coasts occasionally attract service announcements.
 - Crashing repeatedly on one flight, and lifetime wreck milestones, are noticed.
 - The thirteenth wreck of a session produces a driver fault.
+- Leave the title screen alone for a few seconds and someone drives past.
+
+### Smaller touches
+
+- A live **DRIFT** clock runs beside the car while you are sideways.
+- Star pickups show a count (`2 / 3`) at the star and pop the HUD counter; the
+  third announces **EXIT UNLOCKED** and pulses the exit, which then sweeps like
+  a lighthouse.
+- Results show the style grade beside time, score, and stars.
+- Crash quips now have alternatives (see [Crash messages](#crash-messages)).
+- `tools/festival_capture.gd` renders 20+ review screenshots (title, flight,
+  crash, gags, menus) with the real renderer:
+  `godot --path . --script res://tools/festival_capture.gd -- /absolute/output/dir`
+- `tests/festival.gd` (run by `bash tools/check.sh`) covers the style tracker,
+  onboard computer, typeface, asteroid silhouettes, quip rotation, and proves
+  that observing style leaves a flight bit-identical.
 
 ## Story
 
@@ -373,8 +389,10 @@ web
 ### Crash messages
 
 Edit `data/crash_messages.yaml` to change the crash quips. Each condition has a
-list of quoted messages; extra entries are chosen randomly without changing
-gameplay randomness. This dependency-free reader supports only top-level keys
+list of quoted messages. The **first entry is the headline**: it is used for the
+first crash of that kind after every launch. Later crashes of the same kind
+rotate through the remaining entries without repeating the previous line, and
+without changing gameplay randomness. This dependency-free reader supports only top-level keys
 and indented lists of single- or double-quoted strings, plus whole-line comments.
 Double apostrophes inside single quotes; use `\"` inside double quotes.
 Missing/empty conditions fall back to `generic`, then the original flight advice.

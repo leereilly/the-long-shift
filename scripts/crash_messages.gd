@@ -2,6 +2,7 @@ extends RefCounted
 
 var catalog: Dictionary = {}
 var _hits: Dictionary = {}
+var _told: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
 
 func _init(path := "res://data/crash_messages.yaml") -> void:
@@ -51,6 +52,7 @@ static func parse_yaml(text: String) -> Dictionary:
 
 func clear_history() -> void:
 	_hits.clear()
+	_told.clear()
 
 func select(event: Dictionary, near_dock := false, course := "") -> String:
 	var reason: String = event.reason
@@ -92,4 +94,12 @@ func select(event: Dictionary, near_dock := false, course := "") -> String:
 		obstacle = "drone"
 	elif kind == "debris":
 		obstacle = "wreckage"
-	return str(choices[_rng.randi_range(0, choices.size() - 1)]).replace("{obstacle}", obstacle)
+	# The first quip for a condition on each launch is its headline entry; later
+	# ones rotate through the alternatives without repeating the previous line.
+	var pick := 0
+	if _told.has(condition) and choices.size() > 1:
+		pick = _rng.randi_range(0, choices.size() - 2)
+		if pick >= int(_told[condition]):
+			pick += 1
+	_told[condition] = pick
+	return str(choices[pick]).replace("{obstacle}", obstacle)
