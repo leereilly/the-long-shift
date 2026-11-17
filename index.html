@@ -14,14 +14,21 @@
     #loading { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at center, #29180e, #120b08 75%); z-index: 2; }
     #loading::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, transparent 0 2px, #00000014 2px 4px); }
     #loading[hidden] { display: none; }
-    #rotate[hidden], #touch-bar[hidden] { display: none; }
+    #rotate[hidden], #touch-bar[hidden], #touch-name[hidden], #username-editor[hidden] { display: none; }
     #rotate { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; padding: 24px; text-align: center; background: #120b08; }
     #rotate h2 { color: #ffb32e; }
     #touch-bar { position: fixed; inset: auto 0 0; display: flex; align-items: center; gap: 12px; padding: 4px max(12px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); background: #120b08; }
     #touch-help { flex: 1; margin: 0; font-size: 12px; line-height: 1.4; white-space: pre-line; }
-    #touch-back { min-width: 70px; min-height: 44px; padding: 6px 10px; touch-action: manipulation; }
-    body.touch { padding: env(safe-area-inset-top) env(safe-area-inset-right) calc(60px + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
-    body.touch #canvas { width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)) !important; height: calc(100dvh - 60px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important; }
+    #touch-bar button { min-height: 44px; padding: 6px 10px; touch-action: manipulation; }
+    #username-editor { position: fixed; inset: 0; z-index: 4; display: grid; align-content: start; justify-items: center; padding: max(12px, env(safe-area-inset-top)) 12px; overflow: auto; background: #120b08f5; }
+    #username-form { width: min(550px, 100%); }
+    #username-form label { display: block; margin-bottom: 8px; }
+    .username-field { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    #username-prefix { font-size: 20px; }
+    #username-input { flex: 1; min-width: 0; min-height: 48px; border: 1px solid #ffb32e; background: #191109; color: #ffe1a3; padding: 10px; font: inherit; font-size: 20px; }
+    button:disabled { opacity: .5; cursor: default; }
+    body.touch { --touch-bar-height: calc(60px + env(safe-area-inset-bottom)); padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--touch-bar-height) env(safe-area-inset-left); }
+    body.touch #canvas { width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)) !important; height: calc(100dvh - var(--touch-bar-height) - env(safe-area-inset-top)) !important; }
     .panel { width: min(550px, 88vw); }
     .eyebrow { color: #ffb32e; font-size: 12px; letter-spacing: .18em; }
     h1 { font-size: clamp(50px, 10vw, 88px); line-height: .96; margin: 32px 0 20px; letter-spacing: -.06em; text-shadow: 0 0 6px #ffb32e66, 0 0 28px #ff8c2433; }
@@ -71,8 +78,22 @@
   </section>
   <nav id="touch-bar" hidden aria-label="Touch controls">
     <p id="touch-help">Hold left 50% to turn left / right 50% to turn right.<br>Hold both halves to thrust. Release both to coast.</p>
+    <button id="touch-name" type="button" hidden>Enter name</button>
     <button id="touch-back" type="button">Back</button>
+    <button id="touch-fullscreen" type="button" aria-pressed="false">Fullscreen</button>
   </nav>
+  <section id="username-editor" hidden role="dialog" aria-modal="true" aria-labelledby="username-label">
+    <form id="username-form">
+      <label id="username-label" for="username-input">Pilot username</label>
+      <div class="username-field">
+        <span id="username-prefix" aria-hidden="true">@</span>
+        <input id="username-input" type="text" placeholder="github-username"
+          autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done">
+      </div>
+      <button type="submit">Done</button>
+      <p class="hint">Name and avatar lookup are optional. Close this field to choose guest play.</p>
+    </form>
+  </section>
   <p class="sr-only">A two-button arcade game with tappable menus. Losing focus safely pauses play.</p>
   <script>
     window.shiftHappensTouch = navigator.maxTouchPoints > 0 &&
@@ -84,7 +105,90 @@
     const touchBar = document.getElementById('touch-bar');
     const touchHelp = document.getElementById('touch-help');
     const touchBack = document.getElementById('touch-back');
+    const touchName = document.getElementById('touch-name');
+    const touchFullscreen = document.getElementById('touch-fullscreen');
+    const usernameEditor = document.getElementById('username-editor');
+    const usernameInput = document.getElementById('username-input');
     const gameCanvas = document.getElementById('canvas');
+    let usernameEditable = false;
+    function closeUsernameEditor() {
+      usernameInput.blur();
+      usernameEditor.hidden = true;
+    }
+    window.shiftHappensSetUsername = (value, editable) => {
+      if (usernameInput.value !== value) usernameInput.value = value;
+      usernameEditable = editable;
+      touchName.disabled = !editable;
+      if (!editable) closeUsernameEditor();
+    };
+    window.shiftHappensEditUsername = () => {
+      if (!window.shiftHappensTouch || gameScreen !== 'pilot' || !usernameEditable) return;
+      window.shiftHappensClearTouch();
+      rotate.hidden = true;
+      usernameEditor.hidden = false;
+      usernameInput.focus();
+      usernameInput.select();
+    };
+    usernameInput.addEventListener('input', () => {
+      const caret = usernameInput.value.slice(0, usernameInput.selectionStart).replace(/[^a-zA-Z0-9-]/g, '').length;
+      const cleaned = usernameInput.value.replace(/[^a-zA-Z0-9-]/g, '').slice(0, 39);
+      if (usernameInput.value !== cleaned) {
+        usernameInput.value = cleaned;
+        usernameInput.setSelectionRange(Math.min(caret, cleaned.length), Math.min(caret, cleaned.length));
+      }
+      window.shiftHappensUsernameChanged?.(usernameInput.value);
+    });
+    document.getElementById('username-form').addEventListener('submit', event => {
+      event.preventDefault();
+      closeUsernameEditor();
+      window.shiftHappensOrientation();
+      gameCanvas.focus();
+    });
+    usernameInput.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeUsernameEditor();
+        window.shiftHappensOrientation();
+        gameCanvas.focus();
+      }
+    });
+    for (const type of ['keydown', 'keyup']) {
+      usernameEditor.addEventListener(type, event => event.stopPropagation());
+    }
+    touchName.addEventListener('click', window.shiftHappensEditUsername);
+    const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+    const requestFullscreen = document.documentElement.requestFullscreen ||
+      document.documentElement.webkitRequestFullscreen;
+    touchFullscreen.disabled = !requestFullscreen ||
+      (document.fullscreenEnabled ?? document.webkitFullscreenEnabled) === false;
+    if (touchFullscreen.disabled) {
+      touchFullscreen.textContent = 'No fullscreen';
+      touchFullscreen.title = 'Fullscreen is unavailable in this browser or embed. Play in landscape without it.';
+    }
+    touchFullscreen.addEventListener('click', async () => {
+      try {
+        window.shiftHappensClearTouch();
+        if (fullscreenElement()) {
+          await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+        } else {
+          await (document.documentElement.requestFullscreen ||
+            document.documentElement.webkitRequestFullscreen).call(document.documentElement);
+        }
+      } catch {
+        if (!touchHelp.textContent.includes('Fullscreen unavailable')) {
+          touchHelp.textContent += '\nFullscreen unavailable. Landscape play still works.';
+        }
+      }
+    });
+    const updateFullscreen = () => {
+      const active = !!fullscreenElement();
+      touchFullscreen.textContent = active ? 'Exit full' : 'Fullscreen';
+      touchFullscreen.setAttribute('aria-pressed', String(active));
+      window.shiftHappensOrientation();
+    };
+    document.addEventListener('fullscreenchange', updateFullscreen);
+    document.addEventListener('webkitfullscreenchange', updateFullscreen);
     const flightHelp = 'Hold left 50% to turn left / right 50% to turn right.\nHold both halves to thrust. Release both to coast.';
     function updateTouchButtons() {
       for (let side = 0; side < 2; side++) {
@@ -102,14 +206,19 @@
     window.shiftHappensSetScreen = screen => {
       gameScreen = screen;
       window.shiftHappensClearTouch();
+      touchName.hidden = screen !== 'pilot';
+      if (screen !== 'pilot') closeUsernameEditor();
       touchHelp.textContent = screen === 'game' ? flightHelp :
         screen === 'startup' ? 'Hold both halves to skip one scene. Release before skipping again.' :
+        screen === 'finale' ? 'Hold the left / right half to lean the rocket. Land it straight.' :
         screen === 'attract' ? 'Tap the left / right half to browse flights.' :
+        screen === 'pilot' ? 'Tap username / Enter name to type.\nName and avatar are optional.' :
         'Optimized for desktop; mobile is playable. Tap menu buttons. Tap Back to return.';
-      touchBack.textContent = screen === 'game' ? 'Pause' : screen === 'startup' ? 'Skip' : 'Back';
+      touchBack.textContent = screen === 'game' ? 'Pause' : screen === 'startup' || screen === 'finale' ? 'Skip' : 'Back';
     };
     window.shiftHappensOrientation = () => {
-      const portrait = window.shiftHappensTouch && matchMedia('(orientation: portrait)').matches;
+      const portrait = window.shiftHappensTouch && usernameEditor.hidden &&
+        matchMedia('(orientation: portrait)').matches;
       rotate.hidden = !portrait;
       if (portrait) {
         window.shiftHappensClearTouch();
@@ -121,7 +230,12 @@
       document.body.classList.add('touch');
       touchBar.hidden = false;
       document.getElementById('control-hint').textContent = flightHelp;
+      document.getElementById('device-hint').textContent =
+        'Optimized for desktop; mobile is playable in landscape. Fullscreen is optional and depends on your browser / embed. Progress stays in this browser.';
       gameCanvas.setAttribute('aria-label', 'SHIFT HAPPENS game. Hold the left 50% of the screen to turn left, the right 50% to turn right, both halves to thrust. Release both to coast. Tap menu buttons. Use Pause or Back below the game.');
+      new ResizeObserver(() => {
+        document.body.style.setProperty('--touch-bar-height', `${touchBar.getBoundingClientRect().height}px`);
+      }).observe(touchBar);
     }
     const sideAt = event => event.clientX < innerWidth / 2 ? 0 : 1;
     gameCanvas.addEventListener('pointerdown', event => {
@@ -162,7 +276,7 @@
   </script>
   <script src="index.js"></script>
   <script>
-    const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":15120308,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+    const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":15226452,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
     const engine = new Engine(config);
     const loading = document.getElementById('loading');
     const status = document.getElementById('status');
