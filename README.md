@@ -344,6 +344,8 @@ Endless, Flight Log, Settings, High Scores, Credits, and Exit Game. High Scores
 opens the existing per-flight top-ten carousel immediately; Left/Right Shift
 or arrow keys browse flights, and Esc (or any other non-browsing key) returns
 to the same menu selection. The carousel still opens after ten idle seconds.
+All leaderboard headings and score rows are top-aligned, keeping each rank at
+the same height across flights regardless of how many scores a table contains.
 Credits has a Back to Flight Deck button and supports Esc to return. Headers,
 slogans, story captions, online-loading status, and everything below Exit
 (statistics, control hints, footer, and version label) are removed. CRT burn-in
@@ -352,6 +354,10 @@ does not reintroduce ghost text on this screen.
 **Credits:** Created for GitHub Game Off 2026.
 Vibing: @leereilly. Testing: @callumreilly.
 Crafting: GitHub Copilot CLI, ChatGPT Sol 6.1.
+
+All characters and companies in this game are fictional. Any resemblance to
+actual persons, living or dead, to great, world-changing companies, or to actual
+events is purely coincidental.
 
 ## Flight-by-flight: flow-1 map pass
 

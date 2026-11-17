@@ -335,6 +335,9 @@ func credits_view() -> void:
 		var credit := _label(line, 24)
 		credit.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		column.add_child(credit)
+	var disclaimer := _label("All characters and companies in this game are fictional. Any resemblance to actual persons, living or dead, to great, world-changing companies, or to actual events is purely coincidental.", 18, MUTED)
+	disclaimer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(disclaimer)
 	_button(column, "BACK TO FLIGHT DECK", "back")
 	_footer()
 	_focus_first()
@@ -811,7 +814,7 @@ func update_online_status() -> void:
 func scores_view(index: int) -> void:
 	clear("scores")
 	_overlay()
-	var column := _center_column(900)
+	var column := _score_column(900)
 	column.add_theme_constant_override("separation", 12)
 	var board := CampaignScoreProtocol.board_at(index)
 	column.add_child(_label("TOP 10 / " + str(board.get("display_name", "CAMPAIGN")), 30, AMBER))
@@ -843,7 +846,7 @@ func scores_view(index: int) -> void:
 func attract_scores_view(index: int) -> void:
 	clear("attract")
 	_topline("HIGH SCORE HONOURS  /  FLIGHT %02d OF %02d" % [index + 1, Campaign.LEVEL_COUNT])
-	var column := _center_column(1040)
+	var column := _score_column(1040)
 	column.add_theme_constant_override("separation", 8)
 	var heading := _label("HIGH SCORES", 48, AMBER)
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -884,9 +887,7 @@ func attract_scores_view(index: int) -> void:
 
 func _attract_message(column: VBoxContainer, text: String) -> void:
 	var message := _label(text, 22, MUTED)
-	message.custom_minimum_size.y = 460
 	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	column.add_child(message)
 
 func _attract_score_row(column: VBoxContainer, entry: Dictionary) -> void:
@@ -943,6 +944,14 @@ func _overlay() -> void:
 	shade.color = Color(INK, 0.96)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(shade)
+
+func _score_column(width: int) -> VBoxContainer:
+	var margin := _margin(root, 64, 80, 64, 80)
+	var column := _vbox(margin)
+	column.custom_minimum_size.x = width
+	column.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	column.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	return column
 
 func _center_column(width: int) -> VBoxContainer:
 	var center := CenterContainer.new()

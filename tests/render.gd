@@ -674,13 +674,20 @@ func _test_menu_information(display: CRTDisplay, game: Node) -> void:
 				break
 		await _frames(display, 3)
 		check(game.ui.screen == "credits", "the menu Credits button opens its own screen")
+		var disclaimer: Label
 		for label: Node in game.ui.root.find_children("*", "Label", true, false):
 			var credit := label as Label
+			if credit.text.begins_with("All characters and companies"):
+				disclaimer = credit
 			check(bounds.encloses(credit.get_global_rect()),
 				"credits text fits at %s: %s" % [viewport_size, credit.text])
 			if credit.text.begins_with("Crafting:"):
 				check(_has_color(display.source.get_texture(), credit.get_global_rect(), game.ui.TEXT),
 					"the crafting credit renders visible themed text")
+		check(disclaimer != null, "credits end with the fictional characters and companies disclaimer")
+		if disclaimer != null:
+			check(disclaimer.get_global_rect().end.y <= game.ui.buttons[0].global_position.y,
+				"the wrapped disclaimer stays above the Back button at %s" % viewport_size)
 		check(game.ui.buttons[0].has_focus() and bounds.encloses(game.ui.buttons[0].get_global_rect()),
 			"credits provide a visible focused Back button")
 		check(root.get_texture().get_image().save_png(

@@ -405,6 +405,32 @@ func _test_score_avatars() -> void:
 		and client._avatar_lookups.is_empty(), "failed avatars retain initials and are not requested every ten seconds")
 	client.free()
 
+func _test_score_alignment(game: Node, rows: Array) -> void:
+	for attract: bool in [true, false]:
+		var reference: Dictionary = {}
+		for count: int in [10, 3, 1, 0]:
+			game.scores.tables[1] = rows.slice(0, count)
+			if attract:
+				game.ui.attract_scores_view(1)
+			else:
+				game.ui.scores_view(1)
+			await process_frame
+			await process_frame
+			for node: Node in game.ui.root.find_children("*", "Label", true, false):
+				var label := node as Label
+				if not label.get_parent() is Container:
+					continue
+				if count == 10:
+					reference[label.text] = label.global_position.y
+				elif reference.has(label.text):
+					check(is_equal_approx(label.global_position.y, reference[label.text]),
+						"%s stays at the same height with %d scores (attract=%s)" % [
+							label.text, count, attract])
+	game.scores.tables[1] = rows
+	game.ui.attract_scores_view(1)
+	await process_frame
+	await process_frame
+
 func _test_attract() -> void:
 	ProjectSettings.set_setting("scores/environment", "offline")
 	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate()
@@ -496,6 +522,7 @@ func _test_attract() -> void:
 		"the full top ten shows usernames, scores and the name-only notice")
 	var avatars: Array[Node] = game.ui.root.find_children("ScoreAvatar*", "TextureRect", true, false)
 	check(avatars.size() == 10 and avatars[9].texture != null, "all ten ranks display cached avatars")
+	await _test_score_alignment(game, rows)
 	game._score_table_updated(0)
 	check(game._attract_track == 1, "late data from another track cannot switch the page")
 	_attract_key(game, KEY_ESCAPE)
