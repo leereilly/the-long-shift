@@ -12,7 +12,7 @@
 
 A single-player, amber-CRT vector momentum arcade game made in **Godot 4.7.2**.
 Twenty-two handcrafted flights and a procedural expedition across five worlds,
-plus seeded endless survival.
+a rocket-landing finale, plus seeded endless survival.
 Gameplay graphics, particles, and arcade sounds are generated at runtime; the
 title artwork and endless-mode soundtrack are bundled with the game.
 No account, network, or backend is required to play.
@@ -123,6 +123,57 @@ The roadster's onboard software (`scripts/teslop_os.gd`) has opinions. Spoilers:
 - `tests/festival.gd` (run by `bash tools/check.sh`) covers the style tracker,
   onboard computer, typeface, asteroid silhouettes, quip rotation, and proves
   that observing style leaves a flight bit-identical.
+
+## Finale: the ride home
+
+Finishing the final flight (**23. Uncharted shift**) no longer drops straight to
+the results. The run is saved and submitted first, exactly as before, and then
+the end sequence plays (`scripts/reentry.gd`):
+
+1. **Docking.** The roadster eases alongside the **TESLOP STARSLIP** and is
+   secured to the hull with one (1) bungee cord.
+2. **One lap of honour.** A letterboxed cinematic: the rocket climbs over the
+   Earth's limb into orbit, coasts, turns around, and lights its deorbit burn.
+3. **The landing.** You now fly the rocket down to the catch tower. It takes
+   about 38 seconds and always ends inside **45**.
+4. **The verdict**, then the usual campaign results with the landing noted.
+
+| Physical keys | Landing |
+| --- | --- |
+| Left Shift | Lean left (counterclockwise) |
+| Right Shift | Lean right (clockwise) |
+| Both | Steady the spin without leaning |
+| Neither | Let the wind have it |
+| Esc | Skip the finale and go to the results |
+
+The wind sweeps through **every direction** during one descent and gusts between
+3 and 30 m/s. The dial at top right shows where it is pushing and how hard;
+sideways wind shoves the rocket off the catch axis and tips it over, updrafts
+and downdrafts stretch or shorten the fall slightly, and the tower's lee calms
+things in the last 350 m. Leaning steers: the rocket slides toward the side it
+leans to, so lean into the wind, then stand it back up before the arms close.
+The rocket is top-heavy and will not stay upright on its own.
+
+| Arrival | Result |
+| --- | --- |
+| Within 2 degrees of vertical and 12 m of the axis | **Caught. Dead straight.** |
+| Within 12 degrees and 30 m | Caught, at a jaunty angle or by a fingertip |
+| Leaning further, off to either side, or past 75 degrees in mid-air | Rapid unscheduled disassembly |
+
+Every outcome completes the campaign; the landing never changes time scores,
+medals, unlocks, or ranked submissions. TESLOP OS interrupts the descent with
+self-dismissing dialogs (they never block the controls). Hold both Shift keys to
+skip a cinematic scene; the landing pauses if the window loses focus and resumes
+on the next Shift press. The final results screen adds **FLY THE LANDING AGAIN**.
+On mobile, hold the left or right half to lean; **Skip** leaves the finale.
+Reduced motion removes the shake and most particles.
+
+The landing is a separate deterministic simulation (`scripts/reentry_descent.gd`)
+with a fresh wind seed each time. `tests/reentry.gd` (run by `bash tools/check.sh`)
+checks that a precise two-button pilot lands dead straight in every tested wind,
+that letting go wrecks it, that every descent ends within 45 seconds, and that
+the game enters and leaves the finale correctly. Review screenshots:
+`godot --path . --script res://tools/finale_capture.gd -- /absolute/output/dir`
 
 ## Story
 
@@ -331,7 +382,7 @@ speed; delivery bays show the crate's speed.
 | 20. Shift happens | Orbital tow, machinery, recovery, a genuine route choice, delivery, and precision landing form the finale. A flight-specific fuel allowance supports the longer safe route. |
 | 21. Down is the long way up | The station is 22% shorter vertically. The descent, sump, coast climb, crow's nest, and alternating star chambers retain distinct landmarks and safe braking space. |
 | 22. Coil me maybe | A 20% smaller spiral progresses from long outer legs into staggered middle baffles and tighter inner preparation. A marked cross-coil opening after star one reaches star two without the long outer return. |
-| 23. Uncharted shift | A more compact 30-room expedition adds three connecting loops and runway, chicane, turn-bay, recovery, and star-room roles. Required routes include real staggered baffles rather than only empty rooms. |
+| 23. Uncharted shift | A more compact 30-room expedition adds three connecting loops and runway, chicane, turn-bay, recovery, and star-room roles. Required routes include real staggered baffles rather than only empty rooms. Reaching the exit starts [the finale](#finale-the-ride-home): dock with the rocket, ride it to orbit, and land it on the tower in shifting wind. |
 
 Flights **7, 10, 12, 15, 18, and 20** have complete all-star routes on both
 branches. Their shutters open for six seconds in a nine-second cycle, with

@@ -208,10 +208,11 @@
       if (screen !== 'pilot') closeUsernameEditor();
       touchHelp.textContent = screen === 'game' ? flightHelp :
         screen === 'startup' ? 'Hold both halves to skip one scene. Release before skipping again.' :
+        screen === 'finale' ? 'Hold the left / right half to lean the rocket. Land it straight.' :
         screen === 'attract' ? 'Tap the left / right half to browse flights.' :
         screen === 'pilot' ? 'Tap username / Enter name to type.\nName and avatar are optional.' :
         'Optimized for desktop; mobile is playable. Tap menu buttons. Tap Back to return.';
-      touchBack.textContent = screen === 'game' ? 'Pause' : screen === 'startup' ? 'Skip' : 'Back';
+      touchBack.textContent = screen === 'game' ? 'Pause' : screen === 'startup' || screen === 'finale' ? 'Skip' : 'Back';
     };
     window.shiftHappensOrientation = () => {
       const portrait = window.shiftHappensTouch && usernameEditor.hidden &&

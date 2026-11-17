@@ -264,6 +264,18 @@ func startup_view() -> FlightStartup:
 	root.add_child(startup)
 	return startup
 
+func finale_view(seed_value: int, audio: FlightSynth) -> FlightReentry:
+	clear("finale")
+	var view := FlightReentry.new()
+	view.course_seed = seed_value
+	view.audio = audio
+	view.touch_controls = touch_controls
+	view.apply_palette(palette)
+	view.reduced_motion = bool(display.settings.get("reduced_motion", false))
+	view.shake_scale = float(display.settings.get("shake", 1.0))
+	root.add_child(view)
+	return view
+
 func pilot_view() -> CampaignPilotPrompt:
 	clear("pilot")
 	var prompt := CampaignPilotPrompt.new()
@@ -739,6 +751,8 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 		var group := _vbox(row, 4)
 		group.add_child(_label(item[0], 14, MUTED))
 		group.add_child(_label(item[1], 37, AMBER if item[0] == "STYLE" else null))
+	if record.has("landing"):
+		column.add_child(_label(str(record.landing), 16, AMBER))
 	if world.practice:
 		column.add_child(_label("PRACTICE FLIGHT / NO RECORDS SAVED", 18, MUTED))
 	elif not is_endless and record.get("new_all_stars_best", false):
@@ -770,6 +784,8 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 		_button(column, "NEW MAZE / NEW SEED", "new_maze")
 	if is_endless:
 		_button(column, "NEW COURSE / NORMAL", "new_course")
+	elif index == Campaign.LEVEL_COUNT - 1:
+		_button(column, "FLY THE LANDING AGAIN", "finale")
 	_button(column, "BACK TO FLIGHT DECK", "title")
 	_footer()
 	_focus_first()

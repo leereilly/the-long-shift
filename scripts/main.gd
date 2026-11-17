@@ -84,6 +84,7 @@ var _skid_last := PackedVector2Array()
 var _exit_unlocked := false
 var _title_drift := 0.0
 var _death_span := 0.53
+var finale: FlightReentry
 
 func _ready() -> void:
 	_title_art = Sprite2D.new()
@@ -238,6 +239,7 @@ func _input(event: InputEvent) -> void:
 		if event.pressed and not event.echo:
 			match screens.back():
 				"startup": _finish_startup()
+				"finale": _finish_finale()
 				"game": _on_action("pause", 0)
 				"pause": _on_action("resume", 0)
 				"pilot": (ui.root.get_child(0) as CampaignPilotPrompt)._cancel()
@@ -375,6 +377,8 @@ func _lose_focus() -> void:
 	_konami_keys.clear()
 	if screens.back() == "startup":
 		(ui.root.get_child(0) as FlightStartup).release_keys()
+	if screens.back() == "finale" and is_instance_valid(finale):
+		finale.release_keys()
 	left_down = false
 	right_down = false
 	input_armed = false
@@ -402,6 +406,15 @@ func _key_changed(side: int, down: bool) -> void:
 		else:
 			right_down = down
 		(ui.root.get_child(0) as FlightStartup).shift_changed(side, down)
+		return
+	if screens.back() == "finale":
+		audio.unlock()
+		if side == 0:
+			left_down = down
+		else:
+			right_down = down
+		if is_instance_valid(finale):
+			finale.shift_changed(side, down)
 		return
 	audio.unlock()
 	var was_down := left_down if side == 0 else right_down
@@ -450,6 +463,9 @@ func _on_action(action: String, value: int) -> void:
 			_stop_breath()
 		"replay_intro":
 			_start_intro()
+		"finale":
+			if screens.back() == "results" and _has_finale():
+				_start_finale()
 		"exit":
 			if screens.back() == "title":
 				screens.append("exit")
@@ -851,12 +867,43 @@ func _feedback(event: Dictionary) -> void:
 			record.style = style.summary()
 			if not world.practice:
 				record.style.best = progress.record_style(level_index, int(record.style.points))
-			screens.append("results")
 			record.next_unlocked = progress.is_unlocked(level_index + 1)
 			_result_record = record.duplicate(true)
 			_score_submission_id = scores.submit_run(_score_context, world)
-			ui.results(world, record, false, level_index)
-			_score_result_updated(_score_submission_id)
+			if _has_finale():
+				# The run is already saved and submitted; the results wait until the rocket is down.
+				_start_finale()
+			else:
+				screens.append("results")
+				ui.results(world, record, false, level_index)
+				_score_result_updated(_score_submission_id)
+
+func _has_finale() -> bool:
+	return not world.endless and level_index == levels.size() - 1
+
+# Campaign finale: dock with the rocket, ride it to orbit, then land it on the tower.
+func _start_finale() -> void:
+	left_down = false
+	right_down = false
+	if screens.back() == "results":
+		screens.pop_back()
+	screens.append("finale")
+	finale = ui.finale_view(_fresh_seed(), audio)
+	finale.finished.connect(_finish_finale)
+
+func _finish_finale() -> void:
+	if screens.back() != "finale":
+		return
+	left_down = false
+	right_down = false
+	var landing := finale.verdict() if is_instance_valid(finale) else ""
+	finale = null
+	if not landing.is_empty():
+		_result_record.landing = landing
+	screens.pop_back()
+	screens.append("results")
+	ui.results(world, _result_record, false, level_index)
+	_score_result_updated(_score_submission_id)
 
 func _show_breath() -> void:
 	if is_instance_valid(breath_overlay):
@@ -1037,8 +1084,12 @@ func _process(dt: float) -> void:
 	var live: bool = is_game and not _closing and world.state == FlightWorld.State.FLYING and input_armed
 	var has_power: bool = world.fuel > 0.0 or world.practice or world.endless
 	var audible_power: bool = has_power or not (left_down and right_down)
-	audio.update_flight(live and audible_power and left_down, live and audible_power and right_down,
-		clampf(world.velocity.length() / FlightWorld.MAX_SPEED, 0.0, 1.0))
+	if screens.back() == "finale" and is_instance_valid(finale):
+		var jets := finale.thrusters()
+		audio.update_flight(bool(jets[0]), bool(jets[1]), float(jets[2]))
+	else:
+		audio.update_flight(live and audible_power and left_down, live and audible_power and right_down,
+			clampf(world.velocity.length() / FlightWorld.MAX_SPEED, 0.0, 1.0))
 	teslop.update(visual_dt, is_game and not flight_started and world.state == FlightWorld.State.FLYING,
 		live and flight_started and not world.thrusting and world.coast_time > 1.0)
 	_title_drift += visual_dt
@@ -1246,7 +1297,7 @@ func _draw() -> void:
 		ui.display.effects_canvas.queue_redraw()
 	draw_rect(Rect2(0, 0, 1440, 900), INK)
 	var screen: String = screens.back()
-	if screen in ["startup", "pilot"]:
+	if screen in ["startup", "pilot", "finale"]:
 		return
 	_draw_stars()
 	if screen == "attract":

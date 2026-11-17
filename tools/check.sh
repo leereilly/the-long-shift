@@ -28,3 +28,8 @@ cat build/festival-tests.log
 if grep -E 'SCRIPT ERROR:|^ERROR:' build/festival-tests.log; then
   exit 1
 fi
+"$GODOT_BIN" --headless --path . --script res://tests/reentry.gd > build/reentry-tests.log 2>&1
+cat build/reentry-tests.log
+if grep -E 'SCRIPT ERROR:|^ERROR:' build/reentry-tests.log; then
+  exit 1
+fi
