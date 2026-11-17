@@ -138,6 +138,10 @@ the end sequence plays (`scripts/reentry.gd`):
    about 38 seconds and always ends inside **45**.
 4. **The verdict**, then the usual campaign results with the landing noted.
 
+Type **ROCKETMAN** on the main title screen to jump straight into the full
+story and playable landing. This cheat returns to the title afterward (or on
+Esc), without changing progress, records, settings, or online scores.
+
 | Physical keys | Landing |
 | --- | --- |
 | Left Shift | Lean left (counterclockwise) |

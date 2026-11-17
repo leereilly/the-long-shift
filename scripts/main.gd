@@ -14,6 +14,7 @@ var REWARD := Color("#ffb32e")
 var STARLIGHT := Color("#ffe1a3")
 const TITLE_ART := preload("res://assets/title/orbital-roadster.svg")
 const KONAMI_CODE := [KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_RIGHT, KEY_B, KEY_A]
+const ROCKETMAN_CODE := [KEY_R, KEY_O, KEY_C, KEY_K, KEY_E, KEY_T, KEY_M, KEY_A, KEY_N]
 const ATTRACT_SECONDS := 10.0
 
 var world := FlightWorld.new()
@@ -62,7 +63,7 @@ var _web_callback: JavaScriptObject
 var _save_warning_shown := false
 var _closing := false
 var _intro_level := -1
-var _konami_keys: Array[int] = []
+var _title_cheat_keys: Array[int] = []
 var _attract_clock := 0.0
 var _attract_track := 0
 var _attract_selection := 0
@@ -85,6 +86,7 @@ var _exit_unlocked := false
 var _title_drift := 0.0
 var _death_span := 0.53
 var finale: FlightReentry
+var _finale_from_title := false
 
 func _ready() -> void:
 	_title_art = Sprite2D.new()
@@ -232,7 +234,7 @@ func _input(event: InputEvent) -> void:
 		_honk()
 		get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and _konami_key(event):
+	if event is InputEventKey and _title_cheat_key(event):
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and (event.physical_keycode == KEY_ESCAPE or event.keycode == KEY_ESCAPE):
@@ -304,7 +306,7 @@ func _advance_attract(dt: float) -> void:
 
 func _enter_attract() -> void:
 	_attract_selection = ui.selected
-	_konami_keys.clear()
+	_title_cheat_keys.clear()
 	screens.append("attract")
 	_attract_track = 0
 	_show_attract_track()
@@ -327,23 +329,29 @@ func _leave_attract() -> void:
 	ui.title(progress)
 	ui.focus_option(_attract_selection)
 
-func _konami_key(event: InputEventKey) -> bool:
+func _title_cheat_key(event: InputEventKey) -> bool:
 	if screens.back() != "title":
-		_konami_keys.clear()
+		_title_cheat_keys.clear()
 		return false
 	if not event.pressed or event.echo:
 		return false
 	var key := int(event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode)
-	_konami_keys.append(key)
-	if _konami_keys.size() > KONAMI_CODE.size():
-		_konami_keys.pop_front()
-	if _konami_keys == KONAMI_CODE:
-		_konami_keys.clear()
+	_title_cheat_keys.append(key)
+	if _title_cheat_keys.size() > maxi(KONAMI_CODE.size(), ROCKETMAN_CODE.size()):
+		_title_cheat_keys.pop_front()
+	if _title_cheat_keys == KONAMI_CODE:
+		_title_cheat_keys.clear()
 		progress.unlock_all()
 		audio.unlock()
 		audio.play_event("record")
 		ui.title(progress)
-	return KONAMI_CODE.has(key)
+	elif _title_cheat_keys.slice(-ROCKETMAN_CODE.size()) == ROCKETMAN_CODE:
+		_title_cheat_keys.clear()
+		audio.unlock()
+		audio.set_paused(false)
+		_finale_from_title = true
+		_start_finale()
+	return KONAMI_CODE.has(key) or ROCKETMAN_CODE.has(key)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and is_instance_valid(ui):
@@ -374,7 +382,7 @@ func _close_cabinet() -> void:
 func _lose_focus() -> void:
 	_attract_focused = false
 	_attract_clock = 0.0
-	_konami_keys.clear()
+	_title_cheat_keys.clear()
 	if screens.back() == "startup":
 		(ui.root.get_child(0) as FlightStartup).release_keys()
 	if screens.back() == "finale" and is_instance_valid(finale):
@@ -445,7 +453,7 @@ func _key_changed(side: int, down: bool) -> void:
 
 func _on_action(action: String, value: int) -> void:
 	_attract_clock = 0.0
-	_konami_keys.clear()
+	_title_cheat_keys.clear()
 	audio.unlock()
 	if action in ["pause", "title", "levels", "settings", "replay_intro"]:
 		world.breath.fail("Emergency propulsion cancelled.")
@@ -898,6 +906,10 @@ func _finish_finale() -> void:
 	right_down = false
 	var landing := finale.verdict() if is_instance_valid(finale) else ""
 	finale = null
+	if _finale_from_title:
+		_finale_from_title = false
+		_on_action("title", 0)
+		return
 	if not landing.is_empty():
 		_result_record.landing = landing
 	screens.pop_back()

@@ -42,6 +42,7 @@ func _run() -> void:
 	_test_wind()
 	_test_view()
 	await _test_game()
+	await _test_rocketman()
 	print("Reentry tests: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -242,3 +243,90 @@ func _test_game() -> void:
 	check(shown, "the landing verdict is shown on the results screen")
 	display.queue_free()
 	await process_frame
+
+func _type_code(display: CRTDisplay, text: String, repeats := false, physical := false) -> void:
+	for letter in text:
+		var event := InputEventKey.new()
+		if physical:
+			event.physical_keycode = letter.to_upper().unicode_at(0)
+		else:
+			event.keycode = letter.to_upper().unicode_at(0)
+		event.pressed = true
+		display._input(event)
+		if repeats:
+			event.echo = true
+			display._input(event)
+			event.echo = false
+		event.pressed = false
+		display._input(event)
+
+func _test_rocketman() -> void:
+	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate() as CRTDisplay
+	var game := display.get_node("Source/Game")
+	var save_path := "user://rocketman-test-%d.json" % Time.get_ticks_usec()
+	game.progress.save_path = save_path
+	root.add_child(display)
+	await process_frame
+	game.set_process(false)
+	game.set_physics_process(false)
+	var before: Dictionary = game.progress.data.duplicate(true)
+
+	_type_code(display, "ROCKET")
+	game._lose_focus()
+	_type_code(display, "MAN")
+	check(game.screens == ["title"], "focus loss cancels a partial ROCKETMAN code")
+	_type_code(display, "ROCKET")
+	game._on_action("settings", 0)
+	_type_code(display, "ROCKETMAN")
+	check(game.screens.back() == "settings", "ROCKETMAN does not activate in settings")
+	game._on_action("back", 0)
+	_type_code(display, "MAN")
+	check(game.screens == ["title"], "leaving the title cancels a partial ROCKETMAN code")
+	_type_code(display, "ROCKET")
+	game._enter_attract()
+	game._leave_attract()
+	_type_code(display, "MAN")
+	check(game.screens == ["title"], "attract mode cancels a partial ROCKETMAN code")
+	_type_code(display, "ROCKETXMAN")
+	check(game.screens == ["title"], "a mistyped ROCKETMAN code does not start the finale")
+	_type_code(display, "rocketma", true)
+	check(game.screens == ["title"], "repeats and releases cannot complete a partial ROCKETMAN code")
+	_type_code(display, "n", true)
+	check(game.screens == ["title", "finale"] and game.ui.screen == "finale" and is_instance_valid(game.finale),
+		"typing ROCKETMAN on a fresh title screen immediately starts the finale")
+	if is_instance_valid(game.finale):
+		check(not game.audio._paused, "the cheat resumes finale audio after returning from a menu")
+		var view: FlightReentry = game.finale
+		view.set_process(false)
+		view.set_physics_process(false)
+		check(view.stage == "dock", "ROCKETMAN starts with the story, not just the descent")
+		game._key_changed(0, true)
+		game._key_changed(1, true)
+		view.advance(FlightReentry.SKIP_HOLD + 0.05)
+		game._key_changed(0, false)
+		game._key_changed(1, false)
+		view.advance(FlightReentry.ORBIT_SECONDS + 0.1)
+		check(view.stage == "descent" and view.sim.falling(),
+			"the ROCKETMAN story hands over to the playable landing")
+		view.advance(ReentryDescent.TIME_LIMIT + 1.0)
+		while view.stage == "descent":
+			view.tick(DT)
+		view.advance(FlightReentry.OUTCOME_MIN + 0.1)
+		game._key_changed(1, true)
+		check(game.screens == ["title"] and game.ui.screen == "title" and game.finale == null,
+			"finishing the cheat finale returns safely to the title without fabricated flight results")
+		_type_code(display, "ROCKETMAN", false, true)
+		check(game.screens.back() == "finale" and not game.audio._paused,
+			"physical keycodes can start the cheat again with audio resumed")
+		var escape := InputEventKey.new()
+		escape.physical_keycode = KEY_ESCAPE
+		escape.pressed = true
+		display._input(escape)
+		check(game.screens == ["title"] and game.ui.screen == "title" and game.finale == null,
+			"Esc safely exits a repeat cheat finale to the title")
+	check(game.progress.data == before and game._score_context.is_empty() and game._score_submission_id.is_empty(),
+		"ROCKETMAN changes no progress, settings, records, or online submissions")
+	display.queue_free()
+	await process_frame
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(save_path)
