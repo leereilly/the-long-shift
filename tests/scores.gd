@@ -355,16 +355,66 @@ func _test_game_hooks() -> void:
 	await process_frame
 	check(game.ui.screen == "scores", "results have a separate top-10 table surface")
 	check(_buttons_fit(game.ui), "all ten scores and navigation fit on the leaderboard screen")
+	for label: Node in game.ui.root.find_children("*", "Label", true, false):
+		check(not (label as Label).text.contains(CampaignScoreProtocol.NOTICE),
+			"top-10 table omits the community-score disclaimer")
 	game._prompt_campaign(0)
 	var prompt := game.ui.root.get_child(0) as CampaignPilotPrompt
+	prompt._dismiss_security_notice()
 	prompt.username.text = "Pilot_7"
 	prompt._use_name()
 	check(game.pilot.login == "Pilot_7" and not game._score_context.is_empty(),
 		"a name without any GitHub lookup can launch a ranked campaign")
+	await _test_record_celebration(game.ui)
 	var save_path: String = game.progress.save_path
 	display.free()
 	if FileAccess.file_exists(save_path):
 		DirAccess.remove_absolute(save_path)
+
+func _test_record_celebration(ui: FlightInterface) -> void:
+	var settings := ui.display.settings.duplicate()
+	var world := FlightWorld.new()
+	world.reset(Campaign.all()[0])
+	world.state = FlightWorld.State.COMPLETE
+	ui.display.settings.reduced_motion = false
+	for record: Dictionary in [{"new_best": true}, {"new_all_stars_best": true}]:
+		ui.results(world, record, false, 0)
+		await process_frame
+		var effect := ui.root.find_child("HighScoreCelebration", true, false) as Control
+		var banner := ui.root.find_child("HighScoreBanner", true, false) as Label
+		check(effect != null and banner != null and banner.text == "NEW HIGH SCORE!",
+			"new campaign records get a prominent high-score banner and celebration")
+		if effect != null:
+			check(effect.mouse_filter == Control.MOUSE_FILTER_IGNORE and effect.focus_mode == Control.FOCUS_NONE,
+				"record effects never block result navigation")
+			effect.set_process(false)
+			effect._process(10.0)
+			check(not effect.is_processing() and (effect.get("particles") as Array).is_empty()
+				and banner.modulate == Color.WHITE and banner.scale == Vector2.ONE,
+				"record animation finishes cleanly with a steady, readable banner")
+	ui.results(world, {}, false, 0)
+	check(ui.root.find_child("HighScoreCelebration", true, false) == null,
+		"an ordinary finish does not falsely celebrate a record")
+	world.practice = true
+	ui.results(world, {"new_best": true}, false, 0)
+	check(ui.root.find_child("HighScoreCelebration", true, false) == null,
+		"practice cannot trigger a high-score celebration")
+	world.practice = false
+	world.endless = true
+	ui.results(world, {"new_best": true}, true, 0)
+	check(ui.root.find_child("HighScoreCelebration", true, false) != null,
+		"an Endless personal best also celebrates")
+	ui.display.settings.reduced_motion = true
+	ui.results(world, {"new_best": true}, true, 0)
+	var quiet := ui.root.find_child("HighScoreCelebration", true, false) as Control
+	check(quiet != null, "reduced motion retains the high-score recognition")
+	if quiet != null:
+		check(not quiet.is_processing() and (quiet.get("particles") as Array).is_empty(),
+			"reduced motion suppresses flashing, sweeping light and moving confetti")
+	ui.clear("title")
+	check(ui.root.find_child("HighScoreCelebration", true, false) == null,
+		"leaving results removes the celebration immediately")
+	ui.display.settings = settings
 
 func _buttons_fit(ui: FlightInterface) -> bool:
 	var bounds := Rect2(0, 0, 1440, 900)
@@ -518,8 +568,28 @@ func _test_attract() -> void:
 		captions += (label as Label).text + "\n"
 		check(bounds.encloses((label as Label).get_global_rect()), "attract text fits the viewport")
 	check(captions.contains("Pilot_09") and captions.contains("004991")
-		and captions.contains(CampaignScoreProtocol.NOTICE),
-		"the full top ten shows usernames, scores and the name-only notice")
+		and not captions.contains(CampaignScoreProtocol.NOTICE),
+		"the full top ten shows usernames and scores without the community-score disclaimer")
+	check(captions.contains("BROWSE MAPS") and not captions.contains("10s")
+		and not captions.contains("AUTO ADVANCE"),
+		"high scores omit the automatic-advance message")
+	var browse := game.ui.root.find_child("ScoreBrowseKeys", true, false) as HBoxContainer
+	check(browse != null, "high scores have a dedicated keycap browsing hint")
+	if browse != null:
+		check(is_equal_approx(browse.get_global_rect().get_center().x, bounds.get_center().x),
+			"score browsing hint is horizontally centered")
+		var keys: Array[String] = []
+		for panel: Node in browse.find_children("*", "PanelContainer", true, false):
+			var style := (panel as PanelContainer).get_theme_stylebox("panel") as StyleBoxFlat
+			check(style != null and style.border_width_left > 0 and style.border_width_top > 0
+				and style.border_width_right > 0 and style.border_width_bottom > 0,
+				"each browsing keycap has a visible border")
+			check((panel as Control).mouse_filter == Control.MOUSE_FILTER_IGNORE
+				and (panel as Control).focus_mode == Control.FOCUS_NONE,
+				"browsing keycaps never intercept input")
+			keys.append((panel.get_child(0) as Label).text)
+		check(keys == ["LEFT SHIFT", "<-", "->", "RIGHT SHIFT"],
+			"both directions show Shift and arrow alternatives, not a simultaneous chord")
 	var avatars: Array[Node] = game.ui.root.find_children("ScoreAvatar*", "TextureRect", true, false)
 	check(avatars.size() == 10 and avatars[9].texture != null, "all ten ranks display cached avatars")
 	await _test_score_alignment(game, rows)

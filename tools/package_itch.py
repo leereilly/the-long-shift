@@ -14,12 +14,12 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
-    "windows": ("itch Windows", "SHIFT HAPPENS.exe", "shift-happens-windows-x86_64.zip"),
-    "macos": ("itch macOS", "SHIFT HAPPENS.zip", "shift-happens-macos-universal.zip"),
+    "windows": ("itch Windows", "THE LONG SHIFT.exe", "shift-happens-windows-x86_64.zip"),
+    "macos": ("itch macOS", "THE LONG SHIFT.zip", "shift-happens-macos-universal.zip"),
     "linux": ("itch Linux", "shift-happens.x86_64", "shift-happens-linux-x86_64.zip"),
     "web": ("Web", "index.html", "shift-happens-web.zip"),
 }
-CONTROLS = """SHIFT HAPPENS
+CONTROLS = """THE LONG SHIFT
 Two keys. One rocket. Zero brakes.
 
 Desktop keyboard required.
@@ -36,12 +36,12 @@ Endless music: Pondering the Cosmos by Ruskerdax (CC0), OpenGameArt.org.
 Powered by Godot Engine (MIT): https://godotengine.org/license/
 """
 INSTALL = {
-    "windows": """Extract the entire ZIP into a folder, then run SHIFT HAPPENS.exe.
+    "windows": """Extract the entire ZIP into a folder, then run THE LONG SHIFT.exe.
 Keep its .pck and any bundled DLLs alongside the executable.
 Windows x86-64. This release is not publisher-signed; Windows may warn.
 Only run a download whose source you trust.
 """,
-    "macos": """Extract the ZIP, then move SHIFT HAPPENS.app into Applications and open it.
+    "macos": """Extract the ZIP, then move THE LONG SHIFT.app into Applications and open it.
 Universal binary: Apple Silicon and Intel.
 The app is ad-hoc signed, not Apple Developer ID signed or notarized.
 macOS may block a downloaded app. If you trust this download, use Apple's
@@ -61,14 +61,14 @@ Open http://localhost:8765 in a current browser with WebGL 2.
 Optimized for desktop; mobile is playable in landscape.
 Hold the left 50% to turn left, right 50% to turn right, both halves to thrust.
 Release both to coast. Tap menu buttons; use the Pause/Back toolbar.
-Tap the username field or Enter name for the phone keyboard; Done returns to
-the optional avatar/name/guest choices. Fullscreen is optional and browser-dependent.
+Tap the username field or Enter name for the phone keyboard; submit with Play
+or choose Play as Guest. Fullscreen is optional and browser-dependent.
 This build is single-threaded; SharedArrayBuffer and COOP/COEP are not required.
 Click or tap the game to focus it; audio starts after your first interaction.
 Browser progress is stored separately from desktop progress.
 """,
 }
-UPLOAD = """SHIFT HAPPENS / itch.io upload instructions
+UPLOAD = """THE LONG SHIFT / itch.io upload instructions
 
 These are release exports, not source archives. No upload has been performed.
 
@@ -134,13 +134,13 @@ def validate_zip(path, target):
         if target == "web":
             required = {"index.html", "index.js", "index.wasm", "index.pck"}
         elif target == "windows":
-            required = {"SHIFT HAPPENS.exe", "SHIFT HAPPENS.pck"}
+            required = {"THE LONG SHIFT.exe", "THE LONG SHIFT.pck"}
         elif target == "linux":
             required = {"shift-happens.x86_64", "shift-happens.pck"}
             if not archive.getinfo("shift-happens.x86_64").external_attr >> 16 & 0o111:
                 raise RuntimeError("Linux executable permissions are missing")
         else:
-            required = {"SHIFT HAPPENS.app/Contents/Info.plist"}
+            required = {"THE LONG SHIFT.app/Contents/Info.plist"}
             executables = [
                 info for info in archive.infolist()
                 if "/Contents/MacOS/" in info.filename and not info.is_dir()

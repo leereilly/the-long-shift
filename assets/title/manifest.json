@@ -1,5 +1,5 @@
 {
-  "purpose": "SHIFT HAPPENS title screen, 1440x900 logical canvas",
+  "purpose": "THE LONG SHIFT title screen, 1440x900 logical canvas",
   "direction": "Amber vector spacecraft monitor; illuminated crescent Earth at upper left, wordmark at upper right, head-on roadster and astronaut emerging from the lower edge. Menu remains in the dark left column.",
   "palette": ["#120b08", "#452b15", "#85501f", "#d69037", "#ffc15a", "#ffd28a"],
   "assets": [
@@ -13,7 +13,7 @@
     {
       "path": "wordmark.svg",
       "size": [540, 202],
-      "source": "Original geometric vector lettering created with Copilot; not TESLA.ttf and contains no font outlines.",
+      "source": "Original geometric vector lettering created with Copilot, relettered as THE LONG SHIFT; not TESLA.ttf and contains no font outlines.",
       "rights": "Project-authored artwork; no external asset or font dependency.",
       "role": "Scalable two-line title, kept separate from native interactive menu text."
     }

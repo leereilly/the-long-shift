@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#120b08">
   <meta name="description" content="Two keys. One rocket. Zero brakes. An amber CRT momentum arcade game, built in Godot. Play 20 campaign flights and endless survival.">
-  <title>SHIFT HAPPENS — Two keys. One rocket. Zero brakes.</title>
+  <title>THE LONG SHIFT — Two keys. One rocket. Zero brakes.</title>
   <style>
     :root { color-scheme: dark; font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; background: #120b08; color: #ffe1a3; }
     * { box-sizing: border-box; }
@@ -52,7 +52,7 @@
   $GODOT_HEAD_INCLUDE
 </head>
 <body>
-  <canvas id="canvas" tabindex="0" aria-label="SHIFT HAPPENS game. Hold both Shift keys to skip to the next story cutscene, then release both before skipping again. Campaign starts prompt for a GitHub username and avatar; use Tab and Enter or play as a guest. In flight, Left Shift rotates left, Right Shift rotates right, both Shift keys thrust. In menus, Left Shift selects and Right Shift confirms.">
+  <canvas id="canvas" tabindex="0" aria-label="THE LONG SHIFT game. Hold both Shift keys to skip to the next story cutscene, then release both before skipping again. Campaign starts prompt for an optional GitHub username; press Enter to play or choose Play as guest. In flight, Left Shift rotates left, Right Shift rotates right, both Shift keys thrust. In menus, Left Shift selects and Right Shift confirms.">
     Your browser needs HTML canvas and WebGL 2 to fly this rocket.
   </canvas>
   <section id="loading" aria-live="polite">
@@ -86,9 +86,9 @@
       <div class="username-field">
         <span id="username-prefix" aria-hidden="true">@</span>
         <input id="username-input" type="text" placeholder="github-username"
-          autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done">
+          autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go">
       </div>
-      <button type="submit">Done</button>
+      <button type="submit">Play</button>
       <p class="hint">Name and avatar lookup are optional. Close this field to choose guest play.</p>
     </form>
   </section>
@@ -141,6 +141,7 @@
       closeUsernameEditor();
       window.shiftHappensOrientation();
       gameCanvas.focus();
+      window.shiftHappensUsernameChanged?.(usernameInput.value, true);
     });
     usernameInput.addEventListener('keydown', event => {
       if (event.key === 'Escape') {
@@ -210,7 +211,7 @@
         screen === 'startup' ? 'Hold both halves to skip one scene. Release before skipping again.' :
         screen === 'finale' ? 'Hold the left / right half to lean the rocket. Land it straight.' :
         screen === 'attract' ? 'Tap the left / right half to browse flights.' :
-        screen === 'pilot' ? 'Tap username / Enter name to type.\nName and avatar are optional.' :
+        screen === 'pilot' ? 'Enter a username to play, or choose Play as guest.' :
         'Optimized for desktop; mobile is playable. Tap menu buttons. Tap Back to return.';
       touchBack.textContent = screen === 'game' ? 'Pause' : screen === 'startup' || screen === 'finale' ? 'Skip' : 'Back';
     };
@@ -230,7 +231,7 @@
       document.getElementById('control-hint').textContent = flightHelp;
       document.getElementById('device-hint').textContent =
         'Optimized for desktop; mobile is playable in landscape. Fullscreen is optional and depends on your browser / embed. Progress stays in this browser.';
-      gameCanvas.setAttribute('aria-label', 'SHIFT HAPPENS game. Hold the left 50% of the screen to turn left, the right 50% to turn right, both halves to thrust. Release both to coast. Tap menu buttons. Use Pause or Back below the game.');
+      gameCanvas.setAttribute('aria-label', 'THE LONG SHIFT game. Hold the left 50% of the screen to turn left, the right 50% to turn right, both halves to thrust. Release both to coast. Tap menu buttons. Use Pause or Back below the game.');
       new ResizeObserver(() => {
         document.body.style.setProperty('--touch-bar-height', `${touchBar.getBoundingClientRect().height}px`);
       }).observe(touchBar);

@@ -493,6 +493,16 @@ func _test_saves() -> void:
 	loaded.load_save()
 	check(int(loaded.data.unlocked) == 2 and int(loaded.data.records["0"].score) == 214561, "save survives a fresh instance")
 	check(loaded.data.records["0"].all_stars_ghost.size() == 1, "compact all-stars ghost persists")
+	var renamed := FlightProgress.new()
+	renamed.save_path = temporary_save + "-renamed"
+	renamed._load_save_file(temporary_save)
+	var migrated := FlightProgress.new()
+	migrated.save_path = renamed.save_path
+	migrated.load_save()
+	check(FileAccess.file_exists(temporary_save) and int(migrated.data.unlocked) == 2
+		and migrated.data.records["0"].all_stars_ghost.size() == 1,
+		"renaming the game copies existing progress without removing the original save")
+	DirAccess.remove_absolute(renamed.save_path)
 	w.elapsed = 20
 	w.ticks = 2400
 	w.points = 3000
@@ -1103,6 +1113,22 @@ func _test_campaign_prompt() -> void:
 	prompt.pilot = pilot
 	prompt.reduced_motion = true
 	root.add_child(prompt)
+	var security_notice := prompt.find_child("SecurityNotice", true, false) as Control
+	check(security_notice != null and security_notice.is_visible_in_tree()
+		and pilot.requested_username.is_empty(),
+		"name entry first shows a security notice without contacting GitHub")
+	if security_notice != null:
+		var notice_text := ""
+		for label: Node in security_notice.find_children("*", "Label", true, false):
+			notice_text += (label as Label).text
+		check(notice_text == "Security notice: Enter your GitHub username to show your avatar on the high score table. No need to actually log in.",
+			"the security dialog contains only the requested explanation")
+		prompt.username.text_submitted.emit(prompt.username.text)
+		check(prompt.stage == "identify", "the security dialog prevents starting the campaign behind it")
+		prompt._cancel()
+		check(not is_instance_valid(prompt.find_child("SecurityNotice", true, false))
+			and prompt.username.has_focus() and prompt.stage == "identify",
+			"Escape dismisses only the notice and returns focus to username entry")
 	check(FlightProgress.default_settings().color_scheme == "solarflare",
 		"new pilots start with Solar Flare")
 	var solar := FlightPalette.new("solarflare")
@@ -1119,10 +1145,20 @@ func _test_campaign_prompt() -> void:
 	prompt._web_username_changed(["@" + "a".repeat(39) + "!"])
 	check(prompt.username.text == "a".repeat(39),
 		"browser paste sanitizes before limiting the GitHub handle to 39 characters")
-	var identity_heading := prompt.find_child("PilotHeading", true, false) as Label
-	check(identity_heading != null and identity_heading.text.contains("Starman")
-		and pilot.requested_username.is_empty(),
-		"the awakened pilot's identity prompt does not start a GitHub request without consent")
+	check(pilot.requested_username.is_empty(),
+		"username entry does not wait for a GitHub request")
+	var prompt_text := ""
+	for label: Node in prompt.find_children("*", "Label", true, false):
+		prompt_text += (label as Label).text + "\n"
+	check(not prompt_text.contains(CampaignScoreProtocol.NOTICE)
+		and not prompt_text.contains("GitHub handles:") and not prompt_text.contains("ENTER confirms")
+		and not prompt_text.contains("Online scores require"),
+		"pilot entry omits the disclaimer and blocks of instructions")
+	var entry_buttons := prompt.find_children("*", "Button", true, false)
+	check(entry_buttons.size() == 1 and (entry_buttons[0] as Button).text == "PLAY AS GUEST"
+		and prompt.find_child("PilotHeading", true, false) == null
+		and prompt.username.placeholder_text.to_upper().contains("ENTER"),
+		"pilot entry offers only a username with an Enter hint and Play as Guest")
 	for handle: String in ["@elonmusk", "@ELONMUSK", " ElonMusk "]:
 		prompt.username.text = handle
 		prompt.username.text_changed.emit(handle)
@@ -1131,35 +1167,59 @@ func _test_campaign_prompt() -> void:
 	prompt.username.text = "@notelonmusk"
 	prompt.username.text_changed.emit(prompt.username.text)
 	check(not prompt.fan.visible, "other usernames do not trigger the Elon greeting")
-	prompt.username.text = "bad--handle"
-	prompt.submit()
-	check(prompt.stage == "error" and prompt.username.editable and prompt.continue_button.disabled,
-		"invalid campaign handles offer retry or guest play instead of starting a flight")
-	prompt.username.text = "@ELONMUSK"
-	prompt.submit()
-	check(pilot.requested_username == "ELONMUSK" and prompt.stage == "checking" and prompt.fan.visible,
-		"campaign profile lookup removes @ without losing the special greeting")
-	pilot._profile_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(),
-		JSON.stringify({"login": "elonmusk", "id": 123}).to_utf8_buffer())
-	var portrait := Image.create(8, 8, false, Image.FORMAT_RGBA8)
-	portrait.fill(Color.WHITE)
-	pilot._avatar_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), portrait.save_png_to_buffer())
-	check(prompt.stage == "verified" and prompt.avatar.texture == pilot.avatar and not prompt.continue_button.disabled,
-		"campaign identity confirmation displays the fetched avatar before launch")
+	prompt.username.text = "ab"
+	prompt.username.text_submitted.emit(prompt.username.text)
+	check(prompt.stage == "error" and prompt.username.editable and prompt.status.visible,
+		"an invalid name shows an inline error without leaving username entry")
+	prompt.username.text = "elonmusk"
+	prompt.username.text_changed.emit(prompt.username.text)
+	check(prompt.stage == "identify" and not prompt.status.visible and prompt.fan.visible,
+		"editing an invalid name clears the error and retains the special greeting")
 	var completion := {"count": 0}
 	prompt.finished.connect(func() -> void: completion.count += 1)
-	prompt._finish()
-	prompt._finish()
+	prompt.username.text_submitted.emit(prompt.username.text)
+	prompt.username.text_submitted.emit(prompt.username.text)
 	check(completion.count == 1 and pilot.login == "elonmusk",
-		"confirmed campaign launch retains its handle and cannot fire twice")
+		"Enter retains the username and repeated submission cannot launch twice")
 	prompt.free()
 	prompt = CampaignPilotPrompt.new()
 	prompt.pilot = pilot
 	root.add_child(prompt)
-	check(prompt.username.text == "elonmusk" and prompt.continue_button.disabled,
-		"starting another campaign prompts again with the previous handle prefilled")
-	prompt._guest()
+	check(prompt.username.text == "elonmusk",
+		"starting another campaign can immediately reuse the prefilled name")
+	prompt._dismiss_security_notice()
+	(prompt.find_children("*", "Button", true, false)[0] as Button).pressed.emit()
 	check(not pilot.eligible and pilot.avatar == null, "campaign guest play clears the previous avatar and remains offline")
+	prompt.free()
+	prompt = CampaignPilotPrompt.new()
+	prompt.pilot = pilot
+	root.add_child(prompt)
+	completion.count = 0
+	prompt.finished.connect(func() -> void: completion.count += 1)
+	pilot.requested_username = ""
+	prompt._dismiss_security_notice()
+	prompt.username.text = "Pilot-7"
+	prompt.username.text_submitted.emit(prompt.username.text)
+	prompt.username.text_submitted.emit(prompt.username.text)
+	check(completion.count == 1 and pilot.login == "Pilot-7" and pilot.requested_username.is_empty(),
+		"Enter plays with a name in one step, without a lookup or duplicate launch")
+	prompt.free()
+	prompt = CampaignPilotPrompt.new()
+	prompt.pilot = pilot
+	root.add_child(prompt)
+	prompt._dismiss_security_notice()
+	prompt.username.text = ""
+	prompt.username.text_submitted.emit(prompt.username.text)
+	check(prompt.stage == "complete" and not pilot.eligible and pilot.display_name == "Starman",
+		"Enter with a blank name starts as the offline guest")
+	prompt.free()
+	prompt = CampaignPilotPrompt.new()
+	prompt.pilot = pilot
+	root.add_child(prompt)
+	prompt._dismiss_security_notice()
+	prompt._web_username_changed(["MobilePilot", true])
+	check(prompt.stage == "complete" and pilot.login == "MobilePilot",
+		"submitting the native browser editor starts the named campaign without another button")
 	prompt.free()
 	pilot.free()
 	await process_frame
@@ -1963,9 +2023,11 @@ func _test_interface_and_focus() -> void:
 		"CRT output fills the display even when moved accidentally in the editor")
 	check(display.effects_enabled and game.ui.crt.mouse_filter == Control.MOUSE_FILTER_IGNORE,
 		"CRT finish is enabled and the output does not consume GUI events")
-	check(game.ui.root.find_children("*", "Label", true, false).is_empty()
+	var title_labels: Array[Node] = game.ui.root.find_children("*", "Label", true, false)
+	check(title_labels.size() == 1
+		and (title_labels[0] as Label).text == "A SOAP (Space Opera and Parody)"
 		and game.ui.buttons.size() == 7 and game.ui.buttons.back().text == "07    EXIT GAME",
-		"the main menu offers seven actions without slogans, status, or text below Exit")
+		"the main menu offers seven actions and only the SOAP subtitle, with no text below Exit")
 	var credits_option: Button
 	for button: Button in game.ui.buttons:
 		if button.text.ends_with("CREDITS"):
@@ -2020,6 +2082,7 @@ func _test_interface_and_focus() -> void:
 	game._on_action("level", 0)
 	game._finish_startup()
 	check(game.screens.back() == "pilot", "selecting a campaign flight prompts again")
+	(game.ui.root.get_child(0) as CampaignPilotPrompt)._dismiss_security_notice()
 	(game.ui.root.get_child(0) as CampaignPilotPrompt)._cancel()
 	check(game.screens.back() == "levels", "cancelling username entry returns to the flight selector")
 	game._on_action("back", 0)
@@ -2420,6 +2483,10 @@ func _test_escape_navigation(game: Node, display: CRTDisplay) -> void:
 	game._on_action("levels", 0)
 	game._on_action("level", 1)
 	display._input(escape)
+	check(game.ui.screen == "pilot"
+		and not is_instance_valid((game.ui.root.get_child(0) as CampaignPilotPrompt).security_notice),
+		"Escape dismisses the security notice without leaving username entry")
+	display._input(escape)
 	check(game.screens == ["title", "levels"] and game.ui.screen == "levels",
 		"Escape cancels username entry and returns to the flight selector")
 	display._input(escape)
@@ -2528,6 +2595,7 @@ func _test_campaign_story_flow() -> void:
 	game.ui.buttons[0].pressed.emit()
 	check(game.ui.screen == "startup", "Continue Campaign at level one replays the introduction even after it was seen")
 	game._finish_startup()
+	(game.ui.root.get_child(0) as CampaignPilotPrompt)._dismiss_security_notice()
 	(game.ui.root.get_child(0) as CampaignPilotPrompt)._cancel()
 	game._on_action("levels", 0)
 	game._on_action("level", 0)
@@ -2546,6 +2614,7 @@ func _test_campaign_story_flow() -> void:
 	game.ui.title(game.progress)
 	game.ui.buttons[0].pressed.emit()
 	check(game.ui.screen == "pilot", "Continue Campaign at later levels still bypasses the already-seen introduction")
+	(game.ui.root.get_child(0) as CampaignPilotPrompt)._dismiss_security_notice()
 	(game.ui.root.get_child(0) as CampaignPilotPrompt)._cancel()
 	game._on_action("levels", 0)
 	game.ui.buttons[-2].pressed.emit()

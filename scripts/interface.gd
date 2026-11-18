@@ -10,6 +10,11 @@ var TEXT := Color("#ffe1a3")
 var MUTED := Color("#c6945d")
 var ORANGE := Color("#ff8c24")
 const WORDMARK := preload("res://assets/title/wordmark.svg")
+const PARODY_LOGOS := [
+	["TESLOP", preload("res://assets/logos/teslop-logo.svg"), 76.0],
+	["SPACEFLEX", preload("res://assets/logos/spaceflex-logo.svg"), 180.0],
+	["STARLEAK", preload("res://assets/logos/starleak-logo.svg"), 128.0],
+]
 
 var root: Control
 var buttons: Array[Button] = []
@@ -236,6 +241,43 @@ func _footer(text := "LEFT SHIFT   select     /     RIGHT SHIFT   confirm     / 
 	label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	margin.add_child(label)
 
+func _score_browse_footer() -> void:
+	var margin := _margin(root, 64, 0, 64, 112)
+	var row := HBoxContainer.new()
+	row.name = "ScoreBrowseKeys"
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	row.size_flags_vertical = Control.SIZE_SHRINK_END
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 12)
+	margin.add_child(row)
+	if touch_controls:
+		row.add_child(_label("TAP LEFT / RIGHT HALF TO BROWSE MAPS", 16, MUTED))
+		return
+	_score_keycap(row, "LEFT SHIFT")
+	row.add_child(_label("OR", 16, MUTED))
+	_score_keycap(row, "<-")
+	row.add_child(_label("  BROWSE MAPS  ", 16, MUTED))
+	_score_keycap(row, "->")
+	row.add_child(_label("OR", 16, MUTED))
+	_score_keycap(row, "RIGHT SHIFT")
+
+func _score_keycap(parent: HBoxContainer, text: String) -> void:
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = INK
+	style.border_color = MUTED
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(2)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 6
+	style.content_margin_bottom = 6
+	panel.add_theme_stylebox_override("panel", style)
+	panel.add_child(_label(text, 16, MUTED))
+	parent.add_child(panel)
+
 func _topline(right_text: String) -> void:
 	var margin := _margin(root, 64, 26, 64, 0)
 	var row := HBoxContainer.new()
@@ -298,8 +340,13 @@ func title(progress: FlightProgress) -> void:
 	wordmark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	wordmark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	wordmark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wordmark.accessibility_name = "SHIFT HAPPENS"
+	wordmark.accessibility_name = "THE LONG SHIFT"
 	brand.add_child(wordmark)
+	var subtitle := _label("A SOAP (Space Opera and Parody)", 16, MUTED)
+	subtitle.name = "TitleSubtitle"
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	brand.add_child(subtitle)
+	_title_logos()
 	var menu_margin := _margin(root, 80, 460, 0, 35)
 	menu_margin.anchor_right = 0.37
 	var box := _vbox(menu_margin, 8)
@@ -322,6 +369,34 @@ func title(progress: FlightProgress) -> void:
 			style.content_margin_left = 18
 			button.add_theme_stylebox_override(state_name, style)
 	_focus_first()
+
+func _title_logos() -> void:
+	var margin := _margin(root, 0, 0, 80, 65)
+	var row := HBoxContainer.new()
+	row.name = "ParodyLogos"
+	row.size_flags_horizontal = Control.SIZE_SHRINK_END
+	row.size_flags_vertical = Control.SIZE_SHRINK_END
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 22)
+	margin.add_child(row)
+	for entry: Array in PARODY_LOGOS:
+		var source: Texture2D = entry[1]
+		var cropped := AtlasTexture.new()
+		cropped.atlas = source
+		# The supplied SVGs have different transparent margins; align the visible marks.
+		cropped.region = Rect2(source.get_image().get_used_rect())
+		cropped.filter_clip = true
+		var logo := TextureRect.new()
+		logo.name = entry[0]
+		logo.texture = cropped
+		logo.material = palette.artwork_material()
+		logo.custom_minimum_size = Vector2(entry[2], 64)
+		logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		logo.self_modulate = Color(1, 1, 1, 0.62)
+		logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		logo.accessibility_name = entry[0]
+		row.add_child(logo)
 
 func credits_view() -> void:
 	clear("credits")
@@ -730,13 +805,29 @@ func results(world: FlightWorld, record: Dictionary, is_endless: bool, index: in
 	var column := _center_column(670)
 	column.add_theme_constant_override("separation", 10)
 	var heading := "SHIFT ENDED." if is_endless else "CAMPAIGN COMPLETE." if index == Campaign.LEVEL_COUNT - 1 else "NICELY SHIFTED."
+	var new_record := not world.practice and (
+		bool(record.get("new_best", false)) or bool(record.get("new_all_stars_best", false)))
 	if world.breath.state == BreathRescue.State.WON:
 		heading = "YOU BLEW IT!"
-	var celebration := _label(heading, 49, AMBER)
+	var celebration := _label("NEW HIGH SCORE!" if new_record else heading, 49, AMBER)
 	column.add_child(celebration)
+	if new_record:
+		celebration.name = "HighScoreBanner"
+		var effect := RecordCelebration.new()
+		effect.name = "HighScoreCelebration"
+		effect.banner = celebration
+		effect.palette = palette
+		effect.reduced_motion = bool(display.settings.get("reduced_motion", false)) \
+			or bool(display.settings.get("contrast", false))
+		effect.glow_enabled = bool(display.settings.get("glow_enabled", true)) \
+			and not bool(display.settings.get("contrast", false))
+		root.add_child(effect)
+		root.move_child(effect, 1)
 	if world.breath.state == BreathRescue.State.WON:
+		if new_record:
+			column.add_child(_label(heading, 25, AMBER))
 		column.add_child(_label("And somehow, that's a good thing.", 19, AMBER))
-		if not bool(display.settings.get("reduced_motion", false)):
+		if not new_record and not bool(display.settings.get("reduced_motion", false)):
 			celebration.modulate.a = 0.55
 			celebration.create_tween().tween_property(celebration, "modulate:a", 1.0, 0.35)
 	var medal_text := "NO MEDAL" if world.medal() == "NO MEDAL" else world.medal() + " MEDAL"
@@ -818,7 +909,6 @@ func scores_view(index: int) -> void:
 	column.add_theme_constant_override("separation", 12)
 	var board := CampaignScoreProtocol.board_at(index)
 	column.add_child(_label("TOP 10 / " + str(board.get("display_name", "CAMPAIGN")), 30, AMBER))
-	column.add_child(_label(CampaignScoreProtocol.NOTICE, 18, MUTED))
 	column.add_child(_label("TIME-ONLY RANKING / FASTER FINISHES SCORE HIGHER", 16, AMBER))
 	var environment := scores.environment if scores != null else "offline"
 	column.add_child(_label("ENVIRONMENT / " + environment.to_upper(), 16, MUTED))
@@ -855,9 +945,6 @@ func attract_scores_view(index: int) -> void:
 	var flight := _label("%02d / %s" % [index + 1, str(board.get("display_name", "CAMPAIGN")).to_upper()], 28, ORANGE)
 	flight.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(flight)
-	var notice := _label(CampaignScoreProtocol.NOTICE, 16, MUTED)
-	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(notice)
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 18)
 	column.add_child(header)
@@ -883,7 +970,7 @@ func attract_scores_view(index: int) -> void:
 		_attract_message(column, "LEADERBOARD UNAVAILABLE / FLIGHT RECORDS WILL RETURN")
 	else:
 		_attract_message(column, "CONNECTING TO FLIGHT RECORDS / LOADING TOP 10...")
-	_footer("LEFT / RIGHT ARROW OR SHIFT   browse flights     /     ANY OTHER KEY   main menu     /     AUTO ADVANCE   10s")
+	_score_browse_footer()
 
 func _attract_message(column: VBoxContainer, text: String) -> void:
 	var message := _label(text, 22, MUTED)

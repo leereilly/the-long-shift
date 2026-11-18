@@ -6,7 +6,7 @@ their own licenses and permissions.
 
 ## Godot Engine
 
-Shift Happens is made with Godot Engine, released under the MIT license.
+The Long Shift is made with Godot Engine, released under the MIT license.
 Godot's license does not require the original game code or assets to be
 released under MIT.
 
@@ -64,7 +64,7 @@ The author's notice, recorded in `assets/audio/manifest.json`, states:
 > credited and notified if you use this music for something, however you are not
 > required to do so.
 
-This track is not subject to Shift Happens' proprietary restrictions. The
+This track is not subject to The Long Shift's proprietary restrictions. The
 game's license does not remove the permissions provided by CC0.
 
 ## Release review

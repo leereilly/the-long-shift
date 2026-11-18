@@ -1,10 +1,15 @@
 <p align="center">
-    <img src="marketing/logo-thrusters-loop-1920.webp" width="50%" alt="Shift Happens logo" />
+    <img src="assets/title/wordmark.svg" width="50%" alt="The Long Shift logo" />
 </p>
 
-<!-- Logo: tools/animate_marketing_logo.py regenerates the seamless thruster loop
-     with an irregular, feathered dark backdrop and transparent star pinholes
-     for readability in both light and dark themes. -->
+# THE LONG SHIFT
+
+*A SOAP (Space Opera and Parody)*
+
+The opening screen and README share the same original, two-line vector wordmark.
+Existing desktop progress is copied from the former SHIFT HAPPENS save directory
+on first launch when no new save exists; the original save is left untouched.
+The browser URL and save filename remain unchanged for continuity.
 
 **Two keys. One rocket. Zero brakes.**
 
@@ -72,6 +77,9 @@ Everything below is drawn, heard, or judged on top of the existing simulation.
   fall back to the engine font.
 - Multi-line flight briefings now stack upward from the bottom of the screen
   instead of running off the glass.
+- The title screen pairs TESLOP, SPACEFLEX, and STARLEAK logos in a muted
+  bottom-right row, with cropped, aspect-preserving artwork that follows the
+  selected palette and stays secondary to The Long Shift wordmark.
 
 ### Driving assessment (style)
 
@@ -113,9 +121,18 @@ The roadster's onboard software (`scripts/teslop_os.gd`) has opinions. Spoilers:
   third announces **EXIT UNLOCKED** and pulses the exit, which then sweeps like
   a lighthouse.
 - Results show the style grade beside time, score, and stars.
+- New campaign and Endless personal bests get a prominent **NEW HIGH SCORE!**
+  banner: a springy entrance, gentle flashing, sweeping light, and twin bursts
+  of palette-matched confetti. The animation settles after 4.8 seconds and never
+  delays retry or navigation. Reduced motion and high contrast keep a static
+  banner; light effects follow the existing glow setting. Scoring is unchanged.
 - Compact results omit mastery/target breakdowns, driving commentary, detailed
   fuel/thrust/near-miss telemetry, and the per-track Top 10 button. Leaderboards
   remain accessible from the flight deck; scoring and progression are unchanged.
+- High scores omit the community-score disclaimer. A centered, bordered keycap
+  hint shows Left Shift or Left Arrow and Right Arrow or Right Shift to browse
+  maps, without displaying the unchanged automatic-advance timer. The hint is
+  inset above the bottom edge so CRT overscan and rotation do not cut off keys.
 - Crash quips now have alternatives (see [Crash messages](#crash-messages)).
 - `tools/festival_capture.gd` renders 20+ review screenshots (title, flight,
   crash, gags, menus) with the real renderer:
@@ -195,8 +212,13 @@ Return postage not included.
 
 The opening follows the drifting car, viral news broadcast, Starman's awakening,
 and a fake firmware installer that teaches rotation, thrust, coasting and
-counter-thrust braking. The pilot-identity screen then lets you use an optional
-GitHub handle/avatar or **stay Starman and play as a guest**. The download is
+counter-thrust braking. The pilot screen contains only a username field
+(**Enter to play**) and **PLAY AS GUEST**. Enter plays with the typed name,
+or as Starman when left blank, without requiring a lookup. Esc returns to the
+previous screen. A dismissible security notice explains that a GitHub username can
+show an avatar on the high score table, with no actual login required.
+The disclaimer and instruction paragraphs have been removed from the form.
+The download is
 fictional, not a real software update. Hold both Shift keys to skip one scene;
 release them before skipping again, or press Esc to leave the story.
 Username entry displays a fixed `@` to the left of the field and accepts only
@@ -213,7 +235,7 @@ placeholders pending replacement artwork.
 
 Copyright (c) 2026 Lee Reilly. All rights reserved.
 
-Shift Happens is proprietary software, not open source. Its covered original
+The Long Shift is proprietary software, not open source. Its covered original
 source code, artwork, and other original materials may not be copied, modified,
 redistributed, or commercially reused without prior written permission, except
 as permitted by the [license](LICENSE), [End User License Agreement](EULA.md),
@@ -300,8 +322,8 @@ screen** to rotate left and the **right 50%** to rotate right. Hold both halves
 with two fingers to thrust; release both to coast. Tap menu buttons directly.
 The touch toolbar provides Pause/Back and persistent control instructions.
 On the pilot screen, tap the username field or **Enter name** to open a native
-text field with the phone keyboard, then tap **Done** to return to the avatar,
-name-only, or guest choices. No account or username is required.
+text field with the phone keyboard, then submit with **Play**, or choose
+**PLAY AS GUEST**. No account or username is required.
 **Fullscreen** is opt-in; **Exit full** returns to the embedded view. The whole
 page enters fullscreen so touch controls remain available. Browsers or embeds
 that do not allow fullscreen can still play in landscape, including iPhones

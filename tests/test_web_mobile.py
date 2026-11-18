@@ -123,7 +123,11 @@ class WebMobileTests(unittest.TestCase):
     def test_native_username_editor_and_screen_cleanup(self):
         self.page.evaluate("""() => {
             window.names = [];
-            window.shiftHappensUsernameChanged = value => names.push(value);
+            window.submissions = [];
+            window.shiftHappensUsernameChanged = (value, submit = false) => {
+                names.push(value);
+                if (submit) submissions.push(value);
+            };
             window.shiftHappensSetScreen('pilot');
             window.shiftHappensSetUsername('PreviousPilot', true);
         }""")
@@ -132,16 +136,21 @@ class WebMobileTests(unittest.TestCase):
         field.tap()
         field.fill("MobilePilot")
         self.assertEqual(self.page.evaluate("names"), ["MobilePilot"])
-        self.page.get_by_role("button", name="Done", exact=True).tap()
+        self.page.get_by_role("button", name="Play", exact=True).tap()
         self.assertFalse(field.is_visible())
+        self.assertEqual(self.page.evaluate("submissions"), ["MobilePilot"])
         self.page.locator("#touch-name").tap()
         self.assertEqual(field.input_value(), "MobilePilot")
+        field.press("Escape")
+        self.assertFalse(field.is_visible())
+        self.assertEqual(self.page.evaluate("submissions"), ["MobilePilot"])
+        self.page.locator("#touch-name").tap()
         self.page.evaluate("shiftHappensSetScreen('game')")
         self.assertFalse(field.is_visible())
         self.assertFalse(self.page.locator("#touch-name").is_visible())
         self.assertEqual(self.page.evaluate("events"), [])
 
-    def test_username_editor_disabled_during_lookup(self):
+    def test_username_editor_disabled_while_security_notice_is_open(self):
         self.page.evaluate("""() => {
             window.shiftHappensSetScreen('pilot');
             window.shiftHappensSetUsername('MobilePilot', false);
@@ -247,6 +256,8 @@ class WebMobileTests(unittest.TestCase):
             self.page.wait_for_function("document.querySelector('#touch-back').textContent === 'Skip'")
             self.page.locator("#touch-back").tap()
             self.page.wait_for_function("document.querySelector('#touch-back').textContent === 'Back'")
+            self.page.locator("#touch-back").tap()
+            self.page.wait_for_function("!document.querySelector('#touch-name').disabled")
             self.page.evaluate("""() => {
                 window.syncedNames = [];
                 const original = window.shiftHappensSetUsername;
@@ -255,19 +266,15 @@ class WebMobileTests(unittest.TestCase):
                     original(value, editable);
                 };
             }""")
-            self.page.touchscreen.tap(left + width * 0.5, box["height"] * 0.365)
+            self.page.locator("#touch-name").tap()
             field = self.page.get_by_role("textbox", name="Pilot username")
             field.wait_for(state="visible")
             field.tap()
             self.page.keyboard.type("MobilePilot")
             self.assertEqual(field.input_value(), "MobilePilot")
             self.assertEqual(self.page.evaluate("syncedNames.at(-1)"), ["MobilePilot", True])
-            self.page.get_by_role("button", name="Done", exact=True).tap()
-            self.page.locator("#touch-name").tap()
-            self.assertEqual(field.input_value(), "MobilePilot")
             self.page.keyboard.press("Enter")
             field.wait_for(state="hidden")
-            self.page.touchscreen.tap(left + width * 0.5, box["height"] * 0.625)
             self.page.wait_for_function("document.querySelector('#touch-back').textContent === 'Pause'")
             self.assertFalse(self.page.locator("#touch-name").is_visible())
             self.assertFalse(field.is_visible())

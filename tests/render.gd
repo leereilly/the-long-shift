@@ -374,10 +374,10 @@ func _test_monochrome_title(display: CRTDisplay, game: Node) -> void:
 			_check_palette_frame(display, game, "story cutscene %d" % stage)
 		game.screens.assign(["title", "pilot"])
 		var prompt: CampaignPilotPrompt = game.ui.pilot_view()
-		prompt.avatar.texture = avatar
+		prompt._dismiss_security_notice()
 		game.queue_redraw()
 		await _frames(display, 3)
-		_check_palette_frame(display, game, "pilot prompt and avatar")
+		_check_palette_frame(display, game, "pilot prompt")
 	game.scores.tables = saved_tables
 	game.scores.avatars.erase("palettepilot")
 	game.screens.assign(["title"])
@@ -725,7 +725,184 @@ func _test_menu_information(display: CRTDisplay, game: Node) -> void:
 	root.size = original_size
 	await _frames(display, 2)
 
+func _test_record_results(display: CRTDisplay, game: Node) -> void:
+	var original_size := root.size
+	var settings := display.settings.duplicate()
+	game.screens.assign(["title"])
+	game.ui.title(game.progress)
+	game.queue_redraw()
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		await _frames(display, 3)
+		var subtitle := game.ui.root.find_child("TitleSubtitle", true, false) as Label
+		var wordmark := game.ui.root.find_child("TitleWordmark", true, false) as Control
+		check(subtitle != null, "title includes the SOAP subtitle at %s" % viewport_size)
+		if subtitle != null:
+			check(subtitle.text == "A SOAP (Space Opera and Parody)"
+				and subtitle.get_global_rect().position.y >= wordmark.get_global_rect().end.y
+				and is_equal_approx(subtitle.get_global_rect().get_center().x, wordmark.get_global_rect().get_center().x)
+				and subtitle.size.y < wordmark.size.y * 0.2
+				and Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(subtitle.get_global_rect()),
+				"the small SOAP subtitle fits centered below the title at %s" % viewport_size)
+	check(root.get_texture().get_image().save_png("res://build/qa/title-soap-subtitle.png") == OK,
+		"capture the subtitle beneath The Long Shift")
+	root.size = Vector2i(1280, 800)
+	game._launch(0, false)
+	game.world.state = FlightWorld.State.COMPLETE
+	game.world.stars_taken.fill(true)
+	game.world.ticks = 720
+	game.world.points = FlightWorld.campaign_score(game.world.ticks)
+	game.screens.assign(["game", "results"])
+	var record := {"new_best": true, "new_all_stars_best": true, "next_unlocked": true,
+		"previous_time": 12.0, "style": {"letter": "A"}}
+	game.ui.results(game.world, record, false, 0)
+	game.queue_redraw()
+	var effect := game.ui.root.find_child("HighScoreCelebration", true, false) as RecordCelebration
+	check(effect != null, "a real results screen owns the high-score celebration")
+	if effect == null:
+		return
+	effect.set_process(false)
+	effect._process(0.55)
+	await _frames(display, 3)
+	var with_confetti := display.source.get_texture().get_image()
+	effect.hide()
+	await _frames(display, 2)
+	var without_confetti := display.source.get_texture().get_image()
+	for region: Rect2 in [Rect2(100, 30, 230, 650), Rect2(1110, 30, 230, 650)]:
+		var scale := Vector2(with_confetti.get_size()) / CRTDisplay.CONTENT_SIZE
+		var pixels := Rect2i(Vector2i(region.position * scale), Vector2i(region.size * scale))
+		check(with_confetti.get_region(pixels).get_data() != without_confetti.get_region(pixels).get_data(),
+			"confetti is visible above the results overlay on both sides: %s" % region)
+	effect.show()
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		await _frames(display, 3)
+		var fits := true
+		for control: Node in game.ui.root.find_children("*", "Control", true, false):
+			if (control is Label or control is Button) and (control as Control).is_visible_in_tree():
+				fits = fits and Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(
+					(control as Control).get_global_rect())
+		check(fits and Rect2(Vector2(24, 24), CRTDisplay.CONTENT_SIZE - Vector2(48, 48)).encloses(
+			effect.banner.get_global_rect())
+			and game.ui.buttons.back().get_global_rect().end.y < CRTDisplay.CONTENT_SIZE.y - 55,
+			"celebration, results and immediate navigation fit at %s" % viewport_size)
+	check(root.get_texture().get_image().save_png("res://build/qa/record-celebration.png") == OK,
+		"capture the glowing high-score banner and twin confetti bursts")
+	root.size = Vector2i(960, 600)
+	effect.elapsed = 0.0
+	for frame in range(30):
+		effect._process(0.1)
+		await _frames(display, 1)
+		check(root.get_texture().get_image().save_png(
+			"res://build/qa/record-celebration-%02d.png" % frame) == OK,
+			"capture record celebration animation frame %02d" % frame)
+	effect._process(10.0)
+	await _frames(display, 2)
+	check(effect.particles.is_empty() and not effect.is_processing() and effect.banner.modulate == Color.WHITE,
+		"the live celebration settles without a lingering flash or confetti")
+	var quiet_settings := settings.duplicate()
+	quiet_settings.reduced_motion = true
+	display.apply_settings(quiet_settings)
+	game.ui.results(game.world, record, false, 0)
+	await _frames(display, 5)
+	var quiet := game.ui.root.find_child("HighScoreCelebration", true, false) as RecordCelebration
+	check(quiet != null and not quiet.is_processing() and quiet.particles.is_empty(),
+		"reduced motion presents the record without animation")
+	check(root.get_texture().get_image().save_png("res://build/qa/record-celebration-reduced-motion.png") == OK,
+		"capture the static accessible high-score banner")
+	var with_border := display.source.get_texture().get_image()
+	var border_area := Rect2(quiet.banner.get_global_rect().position.x - 20,
+		quiet.banner.get_global_rect().end.y + 6, quiet.banner.size.x + 40, 5)
+	var border_scale := Vector2(with_border.get_size()) / CRTDisplay.CONTENT_SIZE
+	var border_pixels := Rect2i(Vector2i(border_area.position * border_scale),
+		Vector2i(border_area.size * border_scale))
+	quiet.hide()
+	await _frames(display, 2)
+	check(with_border.get_region(border_pixels).get_data()
+		!= display.source.get_texture().get_image().get_region(border_pixels).get_data(),
+		"the static record border follows the laid-out banner rather than the top of the screen")
+	game._on_action("retry", 0)
+	check(game.ui.screen == "game" and game.ui.root.find_child("HighScoreCelebration", true, false) == null,
+		"retry starts immediately and removes every result effect")
+	display.apply_settings(settings)
+	root.size = original_size
+	await _frames(display, 2)
+
+func _test_pilot_entry(display: CRTDisplay, game: Node) -> void:
+	var original_size := root.size
+	game.screens.assign(["title"])
+	game._prompt_campaign(0)
+	game.queue_redraw()
+	var prompt := game.ui.root.get_child(0) as CampaignPilotPrompt
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		await _frames(display, 3)
+		var fits := true
+		if not is_instance_valid(prompt.security_notice):
+			check(false, "security notice remains open until acknowledged")
+			return
+		for control: Node in prompt.security_notice.find_children("*", "Control", true, false):
+			if (control is Label or control is Button) and (control as Control).is_visible_in_tree():
+				fits = fits and Rect2(Vector2(32, 32),
+					CRTDisplay.CONTENT_SIZE - Vector2(64, 64)).encloses((control as Control).get_global_rect())
+		check(fits, "security notice text and OK button fit at %s" % viewport_size)
+	check(prompt.security_notice.is_ancestor_of(prompt.get_viewport().gui_get_focus_owner()),
+		"the security notice owns keyboard focus before name entry")
+	for code: Key in [KEY_TAB, KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
+		var key := InputEventKey.new()
+		key.keycode = code
+		key.physical_keycode = code
+		key.pressed = true
+		root.push_input(key, true)
+		key.pressed = false
+		root.push_input(key, true)
+		check(prompt.security_notice.is_ancestor_of(prompt.get_viewport().gui_get_focus_owner()),
+			"keyboard navigation keeps focus inside the security notice: %s" % OS.get_keycode_string(code))
+	check(root.get_texture().get_image().save_png("res://build/qa/pilot-security-notice.png") == OK,
+		"capture the security notice over the simplified pilot form")
+	var enter := InputEventKey.new()
+	enter.keycode = KEY_ENTER
+	enter.physical_keycode = KEY_ENTER
+	enter.pressed = true
+	root.push_input(enter, true)
+	enter.pressed = false
+	root.push_input(enter, true)
+	await _frames(display, 2)
+	check(not is_instance_valid(prompt.security_notice) and prompt.username.has_focus()
+		and game.ui.screen == "pilot",
+		"Enter dismisses the notice and focuses the name field without starting the game")
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		await _frames(display, 3)
+		var fits := true
+		for control: Node in prompt.find_children("*", "Control", true, false):
+			if (control is Label or control is Button or control is LineEdit) and (control as Control).is_visible_in_tree():
+				fits = fits and Rect2(Vector2(32, 32),
+					CRTDisplay.CONTENT_SIZE - Vector2(64, 64)).encloses((control as Control).get_global_rect())
+		var buttons := prompt.find_children("*", "Button", true, false)
+		check(fits and buttons.size() == 1 and (buttons[0] as Button).text == "PLAY AS GUEST",
+			"only username entry and Play as Guest are visible and fit at %s" % viewport_size)
+	check(root.get_texture().get_image().save_png("res://build/qa/pilot-entry-simple.png") == OK,
+		"capture username entry and the single guest-play control")
+	prompt.username.text = ""
+	for character: String in "Pilot-7":
+		var key := InputEventKey.new()
+		key.pressed = true
+		key.unicode = character.unicode_at(0)
+		root.push_input(key, true)
+	check(prompt.username.text == "Pilot-7", "native typing reaches name entry after dismissing the notice")
+	enter.pressed = true
+	root.push_input(enter, true)
+	enter.pressed = false
+	root.push_input(enter, true)
+	await _frames(display, 2)
+	check(game.ui.screen == "game" and game.pilot.login == "Pilot-7",
+		"Enter starts a named campaign without a separate lookup or confirmation step")
+	root.size = original_size
+	await _frames(display, 2)
+
 func _test_attract_scores(display: CRTDisplay, game: Node) -> void:
+	var original_settings := display.settings.duplicate()
 	var rows: Array = []
 	var portrait := Image.create(4, 4, false, Image.FORMAT_RGBA8)
 	portrait.fill(Color.WHITE)
@@ -750,6 +927,40 @@ func _test_attract_scores(display: CRTDisplay, game: Node) -> void:
 		for label: Node in game.ui.root.find_children("*", "Label", true, false):
 			fits = fits and Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses((label as Label).get_global_rect())
 		check(fits, "all ten scores, flight title and controls fit at %dx%d" % [viewport_size.x, viewport_size.y])
+		var browse := game.ui.root.find_child("ScoreBrowseKeys", true, false) as Control
+		check(browse != null and is_equal_approx(browse.get_global_rect().get_center().x,
+			CRTDisplay.CONTENT_SIZE.x * 0.5)
+			and Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(browse.get_global_rect()),
+			"bordered score browsing keys stay centered and fit at %s" % viewport_size)
+		if browse != null:
+			var last_row := avatars[9].get_parent().get_parent() as Control
+			check(browse.get_global_rect().position.y >= last_row.get_global_rect().end.y + 16,
+				"score browsing keys stay below the tenth rank at %s" % viewport_size)
+			for rotation: float in [-3.0, 0.0, 3.0]:
+				var calibrated := original_settings.duplicate()
+				if not is_zero_approx(rotation):
+					calibrated.merge({"overscan": 0.1, "scale_y": 1.05,
+						"offset_y": 0.025, "image_rotation": rotation}, true)
+				display.apply_settings(calibrated)
+				await _frames(display, 2)
+				for keycap: Node in browse.find_children("*", "PanelContainer", true, false):
+					var area := (keycap as Control).get_global_rect()
+					var visible := true
+					for corner: Vector2 in [area.position, area.end,
+						Vector2(area.position.x, area.end.y), Vector2(area.end.x, area.position.y)]:
+						var point := corner / CRTDisplay.CONTENT_SIZE * display.size
+						for step in range(32):
+							point += (corner - display.display_to_content(point)) \
+								/ CRTDisplay.CONTENT_SIZE * display.size * 0.65
+						visible = visible and Rect2(Vector2(4, 4), display.size - Vector2(8, 8)).has_point(point)
+					check(visible, "%s keycap stays fully on the CRT at %s with rotation %.1f" % [
+						(keycap.get_child(0) as Label).text, viewport_size, rotation])
+			if viewport_size == Vector2i(1280, 800):
+				check(root.get_texture().get_image().save_png(
+					"res://build/qa/attract-scores-calibrated.png") == OK,
+					"capture score keycaps with overscan, vertical offset and rotation")
+			display.apply_settings(original_settings)
+			await _frames(display, 2)
 	check(root.get_texture().get_image().save_png("res://build/qa/attract-scores.png") == OK,
 		"capture full ten-rank CRT leaderboard with avatars and fallback initials")
 	var right := InputEventKey.new()
@@ -777,9 +988,9 @@ func _test_attract_scores(display: CRTDisplay, game: Node) -> void:
 
 func _test_map_overviews(display: CRTDisplay, game: Node) -> void:
 	DirAccess.make_dir_recursive_absolute("res://build/maps")
-	var html := "<!doctype html><meta charset=\"utf-8\"><title>SHIFT HAPPENS / flow map review</title>"
+	var html := "<!doctype html><meta charset=\"utf-8\"><title>THE LONG SHIFT / flow map review</title>"
 	html += "<style>body{background:#120b08;color:#ffe1a3;font:16px monospace;margin:2em}figure{margin:2em 0}img{width:100%;max-width:1440px}a{color:#ffb32e}figcaption{max-width:90em}</style>"
-	html += "<h1>SHIFT HAPPENS / FLOW-1 MAP REVIEW</h1><p>Seed 0. Normal game renderer, overview zoom. Play the flights to judge movement and timing.</p>"
+	html += "<h1>THE LONG SHIFT / FLOW-1 MAP REVIEW</h1><p>Seed 0. Normal game renderer, overview zoom. Play the flights to judge movement and timing.</p>"
 	game.ui.root.hide()
 	for index in range(game.levels.size()):
 		game._launch(index, false, 0)
@@ -889,6 +1100,51 @@ func _test_breath_overlay(display: CRTDisplay, game: Node) -> void:
 	check(game.world.breath.state == BreathRescue.State.FAILED and mic.stops > stops_before \
 		and game.breath_overlay == null, "pause cancels emergency input without leaving an orphaned panel")
 
+func _test_title_logos(display: CRTDisplay, game: Node) -> void:
+	var original_size := root.size
+	game.screens.assign(["title"])
+	game.ui.title(game.progress)
+	game.queue_redraw()
+	var logos := game.ui.root.find_child("ParodyLogos", true, false) as HBoxContainer
+	check(logos != null, "title includes the three secondary parody logos")
+	if logos == null:
+		return
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		await _frames(display, 3)
+		if not is_instance_valid(logos):
+			check(false, "title logo layout was unexpectedly replaced by " + game.ui.screen)
+			return
+		var area := logos.get_global_rect()
+		check(Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(area)
+			and area.position.x > CRTDisplay.CONTENT_SIZE.x * 0.37
+			and area.position.y > CRTDisplay.CONTENT_SIZE.y * 0.75,
+			"parody logos sit safely in the bottom-right at %s" % viewport_size)
+		check(logos.get_child_count() == 3, "all three parody logos appear at %s" % viewport_size)
+		for logo: TextureRect in logos.get_children():
+			check(logo.texture != null and logo.texture is AtlasTexture
+				and logo.texture.region.size.x > 0 and logo.texture.region.size.y > 0
+				and logo.mouse_filter == Control.MOUSE_FILTER_IGNORE
+				and logo.focus_mode == Control.FOCUS_NONE,
+				"%s has tightly cropped artwork and never intercepts menu input" % logo.name)
+			var expected_width: float = {"TESLOP": 152.0, "SPACEFLEX": 360.0, "STARLEAK": 256.0}[str(logo.name)]
+			check(logo.size.is_equal_approx(Vector2(expected_width, 128)),
+				"%s renders at twice its original dimensions" % logo.name)
+			check(logo.texture.atlas.get_image().has_mipmaps(),
+				"%s uses mipmaps to smooth downscaled edges" % logo.name)
+			check(logo.self_modulate.a < 0.8 and logo.size.y < 150,
+				"%s stays visually secondary to the title" % logo.name)
+			for button: Button in game.ui.buttons:
+				check(not button.get_global_rect().intersects(logo.get_global_rect()),
+					"%s never overlaps a menu button at %s" % [logo.name, viewport_size])
+		check(root.get_texture().get_image().save_png(
+			"res://build/qa/title-logos-%dx%d.png" % [viewport_size.x, viewport_size.y]) == OK,
+			"capture title logo layout at %s" % viewport_size)
+	root.size = original_size
+	game._launch(0, false)
+	check(game.ui.root.find_child("ParodyLogos", true, false) == null,
+		"title branding is removed during gameplay")
+
 func _run() -> void:
 	ProjectSettings.set_setting("scores/environment", "offline")
 	if DisplayServer.get_name() == "headless":
@@ -917,6 +1173,38 @@ func _run() -> void:
 	game.set_process(false)
 	game.set_physics_process(false)
 	DirAccess.make_dir_recursive_absolute("res://build/qa")
+	if "--records-only" in OS.get_cmdline_user_args():
+		await _test_record_results(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Record celebration render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--pilot-only" in OS.get_cmdline_user_args():
+		await _test_pilot_entry(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Pilot entry render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--scores-only" in OS.get_cmdline_user_args():
+		await _test_attract_scores(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Score menu render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	await _test_title_logos(display, game)
+	if "--title-logos-only" in OS.get_cmdline_user_args():
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Title logo render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
 	await _test_clean_flight(display, game)
 	if "--presentation-only" in OS.get_cmdline_user_args():
 		game._launch(0, false)
@@ -1044,6 +1332,7 @@ func _run() -> void:
 	if game.ui.screen == "startup":
 		game._finish_startup()
 	var pilot_prompt := game.ui.root.get_child(0) as CampaignPilotPrompt
+	pilot_prompt._dismiss_security_notice()
 	pilot_prompt.reduced_motion = true
 	pilot_prompt.username.text = "@ELONMUSK"
 	pilot_prompt.username.text_changed.emit(pilot_prompt.username.text)

@@ -1,8 +1,8 @@
-# Shift Happens End User License Agreement
+# The Long Shift End User License Agreement
 
 Copyright (c) 2026 Lee Reilly. All rights reserved.
 
-These terms govern use of authorized releases of Shift Happens (the "Game").
+These terms govern use of authorized releases of The Long Shift (the "Game").
 The Game is licensed, not sold. Lee Reilly retains copyright in the original
 materials he owns. These terms do not grant rights in third-party materials
 beyond their separate licenses.

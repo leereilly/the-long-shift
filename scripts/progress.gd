@@ -19,9 +19,16 @@ static func default_settings() -> Dictionary:
 	return settings
 
 func load_save() -> void:
-	if not FileAccess.file_exists(save_path):
+	var source_path := save_path
+	if save_path == SAVE_PATH and not OS.has_feature("web") and not FileAccess.file_exists(save_path):
+		source_path = ProjectSettings.globalize_path("user://").trim_suffix("/").get_base_dir() \
+			.path_join("SHIFT HAPPENS").path_join(SAVE_PATH.get_file())
+	_load_save_file(source_path)
+
+func _load_save_file(source_path: String) -> void:
+	if not FileAccess.file_exists(source_path):
 		return
-	var file := FileAccess.open(save_path, FileAccess.READ)
+	var file := FileAccess.open(source_path, FileAccess.READ)
 	if file == null:
 		_fail("Could not open saved progress: %s" % error_string(FileAccess.get_open_error()))
 		return
@@ -64,7 +71,7 @@ func load_save() -> void:
 			_archive_record(key, record)
 			data.records.erase(key)
 			archived = true
-	if removed_legacy_ghost or migrated_scores or archived:
+	if source_path != save_path or removed_legacy_ghost or migrated_scores or archived:
 		save()
 
 func _archive_record(key: String, record: Dictionary) -> void:

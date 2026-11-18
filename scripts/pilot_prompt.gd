@@ -5,24 +5,21 @@ signal finished()
 signal cancelled()
 
 const FAN_MESSAGE := "Big fan, Elon. Hope you like. Don't sue plz."
+const SECURITY_NOTICE := "Security notice: Enter your GitHub username to show your avatar on the high score table. No need to actually log in."
 
 var pilot: GitHubPilot
 var palette := FlightPalette.new()
 var reduced_motion := false
 var username: LineEdit
 var status: Label
-var avatar: TextureRect
 var fan: Label
-var continue_button: Button
-var lookup_button: Button
+var security_notice: ColorRect
 var stage := "identify"
 var _fan_tween: Tween
 var _web_username_callback: JavaScriptObject
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	pilot.resolved.connect(_resolved)
-	pilot.avatar_updated.connect(_update_avatar)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
@@ -41,11 +38,6 @@ func _ready() -> void:
 	var form := VBoxContainer.new()
 	form.add_theme_constant_override("separation", 18)
 	panel.add_child(form)
-	form.add_child(_label("TESLOP / PILOT IDENTITY RECOVERY", 16))
-	var heading := _label("Starman is awake. Who's at the wheel?", 32)
-	heading.name = "PilotHeading"
-	form.add_child(heading)
-	form.add_child(_label("Restore your pilot identity with a GitHub handle, or stay Starman.", 20))
 	var handle_row := HBoxContainer.new()
 	handle_row.add_theme_constant_override("separation", 10)
 	form.add_child(handle_row)
@@ -54,53 +46,74 @@ func _ready() -> void:
 	prefix.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	handle_row.add_child(prefix)
 	username = LineEdit.new()
-	username.placeholder_text = "github-username"
+	username.placeholder_text = "username / Enter to play"
 	username.accessibility_name = "GitHub username"
 	username.text = _clean_username(pilot.login).left(39)
 	username.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	username.custom_minimum_size.y = 58
 	username.add_theme_font_size_override("font_size", 26)
-	username.text_submitted.connect(func(_value: String) -> void: submit())
+	username.text_submitted.connect(func(_value: String) -> void: _play())
 	username.text_changed.connect(_edited)
 	handle_row.add_child(username)
 	fan = _label(FAN_MESSAGE, 25)
 	fan.add_theme_color_override("font_color", palette.primary)
 	fan.hide()
 	form.add_child(fan)
-	var profile := HBoxContainer.new()
-	profile.add_theme_constant_override("separation", 18)
-	form.add_child(profile)
-	avatar = TextureRect.new()
-	avatar.material = palette.artwork_material()
-	avatar.custom_minimum_size = Vector2(80, 80)
-	avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	profile.add_child(avatar)
-	status = _label("Optional public-profile lookup. No sign-in, password, or token.", 18)
+	status = _label("", 18)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	profile.add_child(status)
-	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 16)
-	form.add_child(buttons)
-	lookup_button = _button(buttons, "LOOK UP AVATAR", submit)
-	continue_button = _button(buttons, "START CAMPAIGN", _finish)
-	continue_button.disabled = true
-	_button(buttons, "STAY STARMAN / GUEST", _guest)
-	_button(buttons, "BACK", _cancel)
-	_button(form, "USE NAME WITHOUT GITHUB LOOKUP", _use_name)
-	form.add_child(_label(CampaignScoreProtocol.NOTICE, 16))
-	form.add_child(_label("GitHub handles: letters, digits and hyphens, up to 39 characters.\nOnline scores require 3-24 characters. Guest stays offline.", 14))
-	form.add_child(_label("ENTER confirms / TAB moves focus / Online names and scores are public.", 14))
+	status.hide()
+	form.add_child(status)
+	_button(form, "PLAY AS GUEST", _guest)
 	_update_fan(username.text)
 	username.grab_focus()
 	username.select_all()
+	_show_security_notice(style)
 	if OS.has_feature("web") and bool(JavaScriptBridge.eval("window.shiftHappensTouch === true")):
 		username.virtual_keyboard_enabled = false
 		_web_username_callback = JavaScriptBridge.create_callback(_web_username_changed)
 		JavaScriptBridge.get_interface("window").shiftHappensUsernameChanged = _web_username_callback
 		username.gui_input.connect(_username_input)
 		_sync_web_username()
+
+func _show_security_notice(style: StyleBoxFlat) -> void:
+	security_notice = ColorRect.new()
+	security_notice.name = "SecurityNotice"
+	security_notice.color = Color(palette.background, 0.85)
+	security_notice.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(security_notice)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	security_notice.add_child(center)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size.x = 760
+	panel.add_theme_stylebox_override("panel", style.duplicate())
+	center.add_child(panel)
+	var form := VBoxContainer.new()
+	form.add_theme_constant_override("separation", 24)
+	panel.add_child(form)
+	var message := _label(SECURITY_NOTICE, 22)
+	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	form.add_child(message)
+	var dismiss := _button(form, "OK", _dismiss_security_notice)
+	dismiss.focus_next = dismiss.get_path()
+	dismiss.focus_previous = dismiss.get_path()
+	dismiss.focus_neighbor_left = dismiss.get_path()
+	dismiss.focus_neighbor_right = dismiss.get_path()
+	dismiss.focus_neighbor_top = dismiss.get_path()
+	dismiss.focus_neighbor_bottom = dismiss.get_path()
+	dismiss.grab_focus()
+
+func _dismiss_security_notice() -> void:
+	if not is_instance_valid(security_notice):
+		return
+	remove_child(security_notice)
+	security_notice.queue_free()
+	security_notice = null
+	username.grab_focus()
+	username.select_all()
+	_sync_web_username()
 
 func _exit_tree() -> void:
 	if _web_username_callback != null:
@@ -117,18 +130,21 @@ func _username_input(event: InputEvent) -> void:
 			window.shiftHappensEditUsername()
 
 func _web_username_changed(arguments: Array) -> void:
-	if arguments.is_empty() or not username.editable or stage == "complete":
+	if arguments.is_empty() or not username.editable or stage == "complete" or is_instance_valid(security_notice):
 		return
 	username.text = str(arguments[0])
 	username.caret_column = username.text.length()
 	_edited(username.text)
+	if arguments.size() > 1 and arguments[1] == true:
+		_play()
 
 func _sync_web_username() -> void:
 	if _web_username_callback == null:
 		return
 	var window := JavaScriptBridge.get_interface("window")
 	if window.shiftHappensSetUsername != null:
-		window.shiftHappensSetUsername(username.text, username.editable and stage != "complete")
+		window.shiftHappensSetUsername(username.text,
+			username.editable and stage != "complete" and not is_instance_valid(security_notice))
 
 func _label(value: String, font_size: int) -> Label:
 	var label := Label.new()
@@ -151,11 +167,10 @@ func _edited(value: String) -> void:
 	if username.text != cleaned:
 		username.text = cleaned
 		username.caret_column = mini(caret, cleaned.length())
-	if stage == "verified":
+	if stage == "error":
 		stage = "identify"
-		continue_button.disabled = true
-		avatar.texture = null
-		status.text = "Look up this handle to use its avatar."
+		status.text = ""
+		status.hide()
 	_update_fan(cleaned)
 	_sync_web_username()
 
@@ -182,42 +197,6 @@ func _update_fan(value: String) -> void:
 		fan.hide()
 		fan.modulate.a = 1.0
 
-func submit() -> void:
-	if stage not in ["identify", "error"]:
-		return
-	_edited(username.text)
-	if username.text.is_empty():
-		_guest()
-		return
-	_update_fan(username.text)
-	stage = "checking"
-	username.editable = false
-	_sync_web_username()
-	lookup_button.disabled = true
-	status.text = "Looking up GitHub profile and avatar..."
-	pilot.lookup(username.text)
-
-func _resolved(outcome: String, message: String) -> void:
-	if stage != "checking":
-		return
-	username.editable = true
-	_sync_web_username()
-	lookup_button.disabled = false
-	if outcome == "valid":
-		stage = "verified"
-		continue_button.disabled = false
-		_update_avatar()
-		continue_button.grab_focus()
-	else:
-		stage = "error"
-		status.text = "GitHub username not found. Try another or play as a guest." if outcome == "invalid" else message
-		username.grab_focus()
-
-func _update_avatar() -> void:
-	if stage == "verified":
-		avatar.texture = pilot.avatar
-		status.text = "@" + pilot.login + "\n" + ("Avatar ready." if pilot.avatar != null else pilot.avatar_status)
-
 func _guest() -> void:
 	if stage == "complete":
 		return
@@ -225,24 +204,33 @@ func _guest() -> void:
 	stage = "complete"
 	finished.emit()
 
-func _finish() -> void:
-	if stage != "verified":
+func _play() -> void:
+	if stage == "complete" or is_instance_valid(security_notice):
 		return
-	stage = "complete"
-	finished.emit()
+	if username.text.is_empty():
+		_guest()
+	else:
+		_use_name()
 
 func _use_name() -> void:
+	if stage == "complete":
+		return
 	var value := username.text.strip_edges().trim_prefix("@")
 	if not CampaignScoreProtocol.valid_username(value):
-		status.text = "Online names need 3-24 ASCII letters/digits/_/-, starting with a letter/digit. Reserved names are unavailable."
+		stage = "error"
+		status.text = "Choose a name with 3-24 letters or numbers, with optional hyphens."
+		status.show()
 		return
 	pilot.guest()
 	pilot.login = value
 	pilot.display_name = value
-	stage = "verified"
-	_finish()
+	stage = "complete"
+	finished.emit()
 
 func _cancel() -> void:
+	if is_instance_valid(security_notice):
+		_dismiss_security_notice()
+		return
 	if stage == "complete":
 		return
 	pilot.guest("Starman")

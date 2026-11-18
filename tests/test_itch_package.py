@@ -13,6 +13,19 @@ SPEC.loader.exec_module(packaging)
 
 
 class ItchPackageTests(unittest.TestCase):
+    def test_windows_archive_uses_renamed_executable_and_pack(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            folder = root / "windows"
+            folder.mkdir()
+            (folder / "THE LONG SHIFT.exe").write_bytes(b"executable")
+            (folder / "THE LONG SHIFT.pck").write_bytes(b"pack")
+            archive = root / "windows.zip"
+            packaging.make_zip(folder, archive, packaging.INSTALL["windows"])
+            packaging.validate_zip(archive, "windows")
+            with zipfile.ZipFile(archive) as result:
+                self.assertIn("THE LONG SHIFT.exe", result.read("INSTALL.txt").decode())
+
     def test_linux_archive_retains_executable_permissions_and_omits_import_junk(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
