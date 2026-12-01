@@ -22,8 +22,8 @@
       "frames": 64,
       "seconds": 3.2,
       "loop": 0,
-      "bytes": 145740,
-      "sha256": "efa9dd9134ca85855072f85e6ea6c22378eaea182f7090ef392d139f48b626c9"
+      "bytes": 292975,
+      "sha256": "f5bbd0562c7330a09f3690868eda88bad23d90b1cc522237c8c1d75d4a45aa3d"
     },
     {
       "key": "ghost",
@@ -37,8 +37,8 @@
       "frames": 64,
       "seconds": 3.2,
       "loop": 0,
-      "bytes": 158787,
-      "sha256": "af18afb88194d6e5253f82fe7295e49efb233f223733c3032786b3fc32e4522c"
+      "bytes": 101886,
+      "sha256": "ff30bdec071409524538fc5e7f110c17dcd8737fb34a5cb45df2e4bab583a742"
     },
     {
       "key": "asteroid",
@@ -49,11 +49,11 @@
       "sheet": "asteroid-sheet.png",
       "width": 320,
       "height": 200,
-      "frames": 60,
+      "frames": 64,
       "seconds": 3.2,
       "loop": 0,
-      "bytes": 220621,
-      "sha256": "99e9caf74899b6ea93315d46d4bd876ffa46c2cd7947076ed17c66f730029ac9"
+      "bytes": 321718,
+      "sha256": "9387f77479f3d7ce822f1fd48430d62ddb27670b138bcaa86b8cf9d96e97c570"
     },
     {
       "key": "drifting-asteroid",
@@ -67,8 +67,8 @@
       "frames": 64,
       "seconds": 3.2,
       "loop": 0,
-      "bytes": 224236,
-      "sha256": "3138d64e0078c150dccee11792e8173914128d667e2fd70461476a84e94895d7"
+      "bytes": 244910,
+      "sha256": "2e8cc62713f6790c1e77e0b7d33bb0384d4161ea946dcecfd5b74fd40eb36b03"
     },
     {
       "key": "sliding-asteroid",
@@ -82,8 +82,8 @@
       "frames": 64,
       "seconds": 3.2,
       "loop": 0,
-      "bytes": 213532,
-      "sha256": "1715e9302e8ba8b2f797ea41f4aef5c2277d9a609fb23ea1641aed3f666deb40"
+      "bytes": 252668,
+      "sha256": "685f08d94926ce88f0aee1688e2bee288c2e4292b3f94efd52a187851c18a925"
     },
     {
       "key": "debris",
@@ -154,11 +154,11 @@
       "sheet": "wall-sheet.png",
       "width": 320,
       "height": 200,
-      "frames": 58,
+      "frames": 56,
       "seconds": 3.2,
       "loop": 0,
-      "bytes": 108336,
-      "sha256": "fb091b46b051c9df67ac3f15ae6b88896787c944af9a1931c6b1a19aae574f99"
+      "bytes": 124928,
+      "sha256": "47027604f225c80d61d9f420e93c3743645b7313fdc7f351e4bfca47643c2cb0"
     },
     {
       "key": "satellite",
@@ -202,8 +202,8 @@
       "frames": 22,
       "seconds": 3.2,
       "loop": 0,
-      "bytes": 28980,
-      "sha256": "8c51134fc3a7dd295e0aab34ec5a3423e54a9d5a4e9ce15e6684545a5324f2cd"
+      "bytes": 30956,
+      "sha256": "03829a7ab0b0a410c95aa6590cbd5c24da1c3b38fc631f547a6bd4f91e1ce3dd"
     },
     {
       "key": "gravity-well",
@@ -217,8 +217,8 @@
       "frames": 64,
       "seconds": 3.2,
       "loop": 0,
-      "bytes": 236719,
-      "sha256": "e3092499e91ce6ac8fc79819cd008d4d5182a3eadf82bd643972a7c274ea666f"
+      "bytes": 267958,
+      "sha256": "dea72c722366ec2c70024ac54a5b25c32ef12ab5a88d2c140ea80dcae7dd6562"
     },
     {
       "key": "storm",
@@ -277,8 +277,8 @@
       "frames": 64,
       "seconds": 3.2,
       "loop": 0,
-      "bytes": 141488,
-      "sha256": "6870057988b64aed13f155f3813277eeb10c049e3a633ca9bfefa0e58e6f69eb"
+      "bytes": 256877,
+      "sha256": "9758a5409e62d77b2cedbd86f9a36bfc1b4d9baa53ce2bae3d41f5fea5e53107"
     },
     {
       "key": "launch",
@@ -337,8 +337,8 @@
       "frames": 64,
       "seconds": 3.2,
       "loop": 0,
-      "bytes": 207472,
-      "sha256": "4819c73dfe0a23a2488ddf0e1d559a8d6209c44457d4992614d785a37e322050"
+      "bytes": 160096,
+      "sha256": "5f561d3bf70c8294a7a6ca25cb6a35686f11b65f5a5d2aa9aa46f0fce553e9fc"
     }
   ]
 }

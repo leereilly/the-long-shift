@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Original hand-drawn Atlantic-facing globe. Grayscale is tinted by the active CRT palette. -->
+  <defs>
+    <clipPath id="globe"><circle cx="256" cy="256" r="250"/></clipPath>
+    <radialGradient id="ocean" cx="35%" cy="25%" r="80%">
+      <stop stop-color="#414141"/>
+      <stop offset=".65" stop-color="#222222"/>
+      <stop offset="1" stop-color="#080808"/>
+    </radialGradient>
+    <linearGradient id="night" x1="0" x2="1" y1="0" y2=".6">
+      <stop offset=".35" stop-color="#000" stop-opacity="0"/>
+      <stop offset=".74" stop-color="#000" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#000" stop-opacity=".85"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#globe)">
+    <circle cx="256" cy="256" r="250" fill="url(#ocean)"/>
+    <g fill="#858585" stroke="#a0a0a0" stroke-width="1.4" stroke-linejoin="round">
+      <!-- North America, Gulf of Mexico and Central America. -->
+      <path d="M22 142 47 108 77 83 98 80 108 65 129 71 141 61 159 69 172 61
+        182 80 202 87 211 102 230 109 235 125 220 142 214 158 198 172 190 191
+        177 208 171 229 159 245 160 260 150 248 147 230 136 224 122 228
+        121 241 111 239 116 256 135 270 149 271 160 287 154 296 138 288
+        127 276 112 270 100 254 85 244 78 225 65 213 58 193 41 181 37 159Z"/>
+      <!-- Greenland. -->
+      <path d="M206 47 232 29 265 24 281 36 273 52 262 61 257 83 244 102
+        234 93 230 73 216 67Z"/>
+      <!-- South America. -->
+      <path d="M159 291 178 279 196 289 208 286 222 302 249 313 260 329
+        249 348 242 369 223 388 216 410 203 422 201 443 184 467 174 469
+        176 452 168 438 166 415 154 391 149 365 135 343 136 320 146 310Z"/>
+      <!-- Europe and Scandinavia, continuing into Asia at the limb. -->
+      <path d="M309 169 321 155 336 152 345 138 354 137 351 124 357 107
+        376 85 390 82 383 104 370 123 373 144 385 149 400 139 411 122
+        439 129 462 142 488 163 499 207 480 215 459 206 443 215 424 203
+        404 191 389 183 381 193 370 186 365 175 351 178 345 169 334 177
+        323 174 321 189 308 188 300 181Z"/>
+      <path d="M308 138 313 128 319 134 319 148 328 158 324 166 315 161Z"/>
+      <path d="M300 149 306 145 308 158 301 164 296 160Z"/>
+      <path d="M350 184 358 185 362 198 370 202 369 209 359 202Z"/>
+      <!-- Africa and Madagascar. -->
+      <path d="M314 202 336 193 353 198 368 196 384 207 392 226 408 245
+        425 245 415 263 403 277 398 305 384 324 376 345 360 354 348 342
+        343 320 331 299 332 280 319 266 300 265 285 254 282 236 297 216Z"/>
+      <path d="M407 316 414 304 417 318 409 341 403 340Z"/>
+      <path d="M164 268 178 266 190 272 187 277 172 275Z"/>
+      <path d="M197 279 210 282 214 287 202 287Z"/>
+    </g>
+    <!-- Broken cloud fronts follow the curvature rather than latitude grid lines. -->
+    <g fill="none" stroke="#dedede" stroke-linecap="round" opacity=".58">
+      <path d="M49 154 Q77 120 111 130 T166 132" stroke-width="8"/>
+      <path d="M165 151 Q189 155 205 143" stroke-width="4"/>
+      <path d="M220 200 Q248 169 279 181 T330 172" stroke-width="7"/>
+      <path d="M233 217 Q256 197 278 202" stroke-width="3"/>
+      <path d="M338 111 Q385 96 425 122" stroke-width="6"/>
+      <path d="M56 300 Q85 283 109 302" stroke-width="9"/>
+      <path d="M202 361 Q230 340 260 355 T308 357" stroke-width="8"/>
+      <path d="M308 399 Q358 414 397 386" stroke-width="6"/>
+      <path d="M130 464 Q239 493 335 466" stroke-width="11"/>
+    </g>
+    <circle cx="256" cy="256" r="250" fill="url(#night)"/>
+  </g>
+</svg>

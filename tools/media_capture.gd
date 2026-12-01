@@ -1,6 +1,9 @@
 extends SceneTree
 
 const STEP := 1.0 / 120.0
+const STORY_TIMEOUT := FlightStartup.LAUNCH_NEWS_DURATION + FlightStartup.ADRIFT_DURATION \
+	+ FlightStartup.RETURN_NEWS_DURATION + FlightStartup.ELIGIBLE_DURATION + FlightStartup.UPDATE_DURATION \
+	+ FlightStartup.MISSION_READY + 20.0
 const SEED := 1982
 const ORBIT_CENTER := Vector2(1300, 700)
 const ORBIT_RADIUS := 300.0
@@ -22,10 +25,6 @@ class CaptureGame:
 	func _draw_navigation() -> void:
 		if not clean_capture:
 			super._draw_navigation()
-
-	func _draw_radar() -> void:
-		if not clean_capture:
-			super._draw_radar()
 
 	func _lose_focus() -> void:
 		# Offline Movie Maker input belongs to the harness, not the desktop keyboard.
@@ -124,7 +123,7 @@ func _run() -> void:
 		goal_ticks = roundi(seconds / STEP)
 		startup.hide()
 		loading = Label.new()
-		loading.text = "SH / FLIGHT SYSTEMS\n\nINITIALIZING AMBER DISPLAY..."
+		loading.text = "INITIALIZING AMBER DISPLAY..."
 		loading.position = Vector2(300, 370)
 		loading.add_theme_font_size_override("font_size", 26)
 		loading.add_theme_color_override("font_color", Color("#ffb32e"))
@@ -342,9 +341,12 @@ func _process(dt: float) -> bool:
 				_next("story")
 		"story":
 			startup._process(dt)
+			# The opening runs on its own; answer the optional identity prompt as a guest.
+			if startup.editing_identity():
+				startup.identity_prompt._guest()
 			if game.screens.back() == "title":
 				_next("title")
-			elif phase_time > FlightStartup.SPACE_DURATION + FlightStartup.NEWS_DURATION + FlightStartup.UPDATE_DURATION + FlightStartup.INSTALL_DURATION + 5.0:
+			elif phase_time > STORY_TIMEOUT:
 				_fail("Story sequence did not reach the menu.")
 		"title":
 			if phase_time >= 2.5:

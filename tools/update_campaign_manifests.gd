@@ -3,7 +3,9 @@ extends SceneTree
 func _initialize() -> void:
 	var levels := Campaign.all()
 	var sources := ""
-	for name: String in DirAccess.get_files_at("res://scripts"):
+	var names := DirAccess.get_files_at("res://scripts")
+	names.sort()
+	for name: String in names:
 		if name.ends_with(".gd") and name != "score_boards.gd":
 			sources += name + ":" + FileAccess.get_sha256("res://scripts/" + name) + "\n"
 	var fingerprint := sources.sha256_text()
@@ -14,8 +16,7 @@ func _initialize() -> void:
 		var board: Dictionary = CampaignScoreBoards.BOARDS[index].duplicate(true)
 		board.ruleset_id = FlightWorld.CAMPAIGN_RULESET
 		board.layout_revision = Campaign.LAYOUT_REVISION
-		board.layout_hash = "sha256:" + JSON.stringify(
-			CampaignScoreProtocol.canonical_layout(world.level), "", true, true).sha256_text()
+		board.layout_hash = CampaignScoreProtocol.layout_hash_of(world.level)
 		board.scoring_revision = "sha256:" + FileAccess.get_sha256("res://scripts/flight.gd")
 		board.client_builds = ["source-" + fingerprint]
 		if world.level.get("procedural", false):
@@ -36,7 +37,8 @@ func _initialize() -> void:
 	manifest.store_string(json + "\n")
 	script.close()
 	manifest.close()
-	_write_level_sheet(levels)
+	if "--manifests-only" not in OS.get_cmdline_user_args():
+		_write_level_sheet(levels)
 	print("Updated %d campaign manifests for %s." % [boards.size(), FlightWorld.CAMPAIGN_RULESET])
 	quit(0)
 
@@ -47,8 +49,7 @@ func _write_level_sheet(levels: Array[Dictionary]) -> void:
 		"gravity_wells_included", "drifting_asteroids_included", "tumbling_debris_included",
 		"patrol_drones_included", "salvage_rival_included", "interceptors_included",
 		"timed_shutters_included", "cargo_delivery_required", "precision_landing_required",
-		"orbiting_stars_included", "procedural_maze", "bronze_time_seconds", "silver_time_seconds",
-		"gold_time_seconds", "notes"]))
+		"orbiting_stars_included", "procedural_maze", "par_time_seconds", "notes"]))
 	for index in range(levels.size()):
 		var level: Dictionary = levels[index]
 		var kinds: Array = level.hazards.map(func(actor: Dictionary) -> String: return actor.kind)
@@ -61,9 +62,8 @@ func _write_level_sheet(levels: Array[Dictionary]) -> void:
 			kinds.has("rival"), kinds.has("interceptor"), not level.get("shutters", []).is_empty(),
 			level.has("cargo"), level.precision, not level.get("star_orbits", {}).is_empty(), level.get("procedural", false)]:
 			row.append("Yes" if included else "No")
-		for tier: String in ["bronze", "silver", "gold"]:
-			row.append(str(int(level.medal_times[tier])))
+		row.append(str(int(level.par)))
 		row.append(str(level.get("flow_goal", "30 rooms; three loops; role-based chicanes; seed-zero example"))
-			+ ". Provisional medal targets; human playtest calibration pending.")
+			+ ". Reference par time; human playtest calibration pending.")
 		sheet.store_csv_line(row)
 	sheet.close()

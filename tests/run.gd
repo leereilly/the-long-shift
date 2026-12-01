@@ -43,19 +43,74 @@ func _room() -> Dictionary:
 
 func _run() -> void:
 	ProjectSettings.set_setting("scores/environment", "offline")
+	if "--boot-only" in OS.get_cmdline_user_args():
+		await _test_boot_loader()
+		await _test_cabinet_boot()
+		print("Cabinet boot checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--campaign-access-only" in OS.get_cmdline_user_args():
+		await _test_campaign_access()
+		await _test_lockandload_completed_campaign()
+		print("Campaign access checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--settings-only" in OS.get_cmdline_user_args():
+		await _test_settings_categories()
+		await _test_controls_settings()
+		if FileAccess.file_exists(temporary_save):
+			DirAccess.remove_absolute(temporary_save)
+		print("Settings checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--controls-only" in OS.get_cmdline_user_args():
+		await _test_controls_settings()
+		await _test_web_input_notice()
+		await _test_alt_steering()
+		if FileAccess.file_exists(temporary_save):
+			DirAccess.remove_absolute(temporary_save)
+		print("Controls settings checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--gameplay-hints-only" in OS.get_cmdline_user_args():
+		await _test_gameplay_hints_hidden()
+		if FileAccess.file_exists(temporary_save):
+			DirAccess.remove_absolute(temporary_save)
+		print("Gameplay hint checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--menu-input-only" in OS.get_cmdline_user_args():
+		await _test_menu_arrow_navigation()
+		print("Menu input checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--cutscenes-only" in OS.get_cmdline_user_args():
+		await _test_startup()
+		_test_cutscene_controls()
+		await _test_scene_arrow_navigation()
+		await _test_campaign_story_flow()
+		print("Cutscene checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
 	_test_flight()
-	_test_breath_rescue()
+	_test_empty_fuel_near_exit()
 	_test_collision_and_gravity()
 	_test_required_stars_and_orbits()
+	_test_satellite_support()
 	_test_cargo_and_checkpoints()
 	_test_saves()
-	_test_medal_progression()
+	_test_completion_progression()
 	_test_hdr_style_migration()
 	_test_all_stars_ghost_saves()
 	_test_mastery_and_courses()
 	_test_crt_profile()
 	_test_audio()
+	await _test_boot_loader()
+	await _test_cabinet_boot()
 	await _test_startup()
+	_test_cutscene_controls()
+	await _test_scene_arrow_navigation()
+	await _test_inline_installation_identity()
 	await _test_campaign_prompt()
 	_test_endless()
 	_test_campaign_hazards()
@@ -64,19 +119,281 @@ func _run() -> void:
 	_test_flow_records()
 	await _test_open_flight_log()
 	await _test_campaign_access()
+	await _test_lockandload_completed_campaign()
 	_test_spiral_route()
 	_test_procedural_course()
 	_test_campaign()
 	_test_opening_routes()
 	await _test_interface_and_focus()
+	await _test_menu_arrow_navigation()
+	await _test_settings_categories()
+	await _test_controls_settings()
 	await _test_exit_confirmation()
+	await _test_web_input_notice()
+	await _test_alt_steering()
 	await _test_campaign_story_flow()
 	if FileAccess.file_exists(temporary_save):
 		DirAccess.remove_absolute(temporary_save)
 	print("Results: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
-func _breath_room() -> FlightWorld:
+func _test_boot_loader() -> void:
+	check(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/loader.tscn"
+		and not ProjectSettings.get_setting("application/boot_splash/show_image"),
+		"the game boots into the loading screen without Godot's splash image")
+	var loader := (load("res://scenes/loader.tscn") as PackedScene).instantiate() as BootLoader
+	loader.switch_scene = false
+	root.add_child(loader)
+	loader.set_process(false)
+	var percentage := loader.get_node_or_null("LoadingPercentage") as Label
+	check(percentage != null and percentage.is_visible_in_tree() and percentage.text == "0%",
+		"native loading starts with a visible 0% below the roadster")
+	var emitted: Array[PackedScene] = []
+	var percent_at_emit := [-1]
+	var displayed_at_emit := [""]
+	loader.loaded.connect(func(scene: PackedScene) -> void:
+		emitted.append(scene)
+		percent_at_emit[0] = loader.percent()
+		if percentage != null:
+			displayed_at_emit[0] = percentage.text)
+	var elapsed := 0.0
+	var previous := 0
+	var monotonic := true
+	var early_finish := false
+	var displayed_matches := percentage != null
+	while emitted.is_empty() and elapsed < 60.0:
+		loader._process(0.05)
+		elapsed += 0.05
+		monotonic = monotonic and loader.percent() >= previous
+		previous = loader.percent()
+		early_finish = early_finish or (loader.percent() == 100 and loader.loaded_scene == null)
+		if percentage != null:
+			displayed_matches = displayed_matches and percentage.text == "%d%%" % loader.percent()
+		await process_frame
+	check(emitted.size() == 1 and emitted[0].resource_path == BootLoader.TARGET,
+		"the loading screen hands over the loaded game scene once")
+	check(monotonic and not early_finish and percent_at_emit[0] == 100,
+		"loading percent only rises and reaches 100% only once the game scene is loaded")
+	check(displayed_matches and displayed_at_emit[0] == "100%",
+		"the visible native percentage tracks the car and displays 100% before the scene changes")
+	check(elapsed >= BootLoader.MIN_CROSSING, "the roadster visibly boosts across even when loading is instant")
+	loader.free()
+
+func _test_cabinet_boot() -> void:
+	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate() as CRTDisplay
+	var game := display.get_node("Source/Game")
+	game.progress.save_path = temporary_save + "-boot"
+	root.add_child(display)
+	game.set_process(false)
+	game.set_physics_process(false)
+	var version := display.find_child("BuildVersion", true, false) as Label
+	var revision: String = preload("res://scripts/build_version.gd").revision()
+	check(version != null and revision != "unknown" and version.text.contains(revision)
+		and version.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+		"the current build SHA is a persistent non-interactive display overlay")
+	check(game.has_method("_start_boot"), "the application has a separate cabinet boot sequence")
+	if not game.has_method("_start_boot"):
+		display.free()
+		return
+	var saved_intro: bool = game.progress.data.campaign_intro_seen
+	game._start_boot()
+	var boot: Control = game._boot
+	boot.set_process(false)
+	var cues: Array[String] = []
+	boot.cue_requested.connect(func(effect: String) -> void: cues.append(effect))
+	check(game.screens == ["boot"] and game.ui.buttons.is_empty(), "boot precedes the title without active menu buttons")
+	check(not version.visible, "the logo sequence hides the build number")
+	boot._process(0.3)
+	check(boot.cards[0].visible and not boot.cards[1].visible, "Godot is the first readable logo card")
+	boot._process(1.8)
+	check(boot.cards[1].visible and not boot.cards[0].visible, "Game Off follows Godot without overlapping logos")
+	boot._process(1.8)
+	check(boot.cards[2].visible and not boot.cards[1].visible, "the production logo precedes the collaborator credit")
+	boot._process(2.3)
+	check(boot.cards.size() == 4 and boot.cards[3].visible and not boot.cards[2].visible,
+		"GitHub Copilot follows Panda and Tuna Productions")
+	var made := boot.find_child("PersistentMade", false, false) as Label
+	check(made != null, "MADE is a shared heading, not recreated inside each fading card")
+	if made != null:
+		var made_position := made.position
+		for time: float in [0.6, 2.05, 2.1, 2.2, 3.9, 6.2, 6.4, 8.0]:
+			boot.elapsed = time
+			boot._update_visuals()
+			check(made.visible and is_equal_approx(made.modulate.a, 1.0) and made.position == made_position,
+				"MADE stays stationary and fully visible through credit transitions at %.2f" % time)
+	boot.settings = boot.settings.duplicate(true)
+	boot.settings.tear_enabled = false
+	boot.settings.noise_enabled = false
+	boot.elapsed = 2.17
+	boot._update_visuals()
+	var interference := boot.get_node_or_null("CreditGlitch") as Control
+	check(interference != null and not interference.visible,
+		"disabling tearing and electronic noise also disables credit interference")
+	boot.elapsed = 6.2
+	boot._process(1.9)
+	boot._process(0.4)
+	check(game.ui.screen == "title" and game._boot != null and game.audio._boot_music_target == 1.0,
+		"the final half-second reveals the title and brings its music in")
+	check(version.visible, "the build number returns with the main menu")
+	check(made != null and not made.is_visible_in_tree(),
+		"MADE is hidden as soon as the main menu starts appearing")
+	boot._process(0.5)
+	check(game._boot == null and game.screens == ["title"] and cues == ["boot_godot", "boot_static", "boot_static", "boot_static", "boot_launch"],
+		"each logo change plays a burst of static, and the sequence finishes on the title")
+	check(game.progress.data.campaign_intro_seen == saved_intro and game._intro_level == -1,
+		"cabinet credits never mark campaign preflight as seen or launch a flight")
+	game._on_action("title", 0)
+	check(game._boot == null, "returning to the title does not replay cabinet credits")
+	game.ui.startup_view(game.audio)
+	check(not version.visible, "the opening story hides the build number")
+	game.ui.title(game.progress)
+	check(version.visible, "leaving the opening story restores the build number")
+	game._start_boot()
+	boot = game._boot
+	boot.set_process(false)
+	for kind: String in ["key", "mouse", "touch", "shift", "native_shift", "escape"]:
+		if kind == "shift":
+			game._key_changed(0, true)
+			game._key_changed(0, true)
+			game._key_changed(1, true)
+			game._key_changed(0, false)
+			game._key_changed(1, false)
+		elif kind == "native_shift":
+			var shift := InputEventKey.new()
+			shift.physical_keycode = KEY_SHIFT
+			shift.location = KEY_LOCATION_LEFT
+			shift.pressed = true
+			game._input(shift)
+		else:
+			var event: InputEvent
+			if kind in ["key", "escape"]:
+				var key := InputEventKey.new()
+				key.physical_keycode = KEY_ESCAPE if kind == "escape" else KEY_ENTER
+				key.pressed = true
+				event = key
+			elif kind == "mouse":
+				var mouse := InputEventMouseButton.new()
+				mouse.button_index = MOUSE_BUTTON_LEFT
+				mouse.pressed = true
+				event = mouse
+			else:
+				var touch := InputEventScreenTouch.new()
+				touch.pressed = true
+				event = touch
+			game._input(event)
+		check(game._boot == boot and game.screens == ["boot"] and not game.left_down and not game.right_down,
+			"%s input cannot dismiss the opening or start a menu/flight action" % kind)
+	game._reveal_boot_title()
+	var transition_enter := InputEventKey.new()
+	transition_enter.physical_keycode = KEY_ENTER
+	transition_enter.pressed = true
+	game._input(transition_enter)
+	check(game._boot == boot and game.screens == ["title"] and game.ui.screen == "title",
+		"input during the title crossfade cannot skip the remaining opening transition")
+	boot._process(CabinetBoot.DURATION)
+	check(game._boot == null and game.screens == ["title"], "the opening completes after all input is ignored")
+	game._start_boot()
+	boot = game._boot
+	boot.set_process(false)
+	game._lose_focus()
+	check(game.screens == ["boot"] and not game.left_down and not game.right_down, "focus loss during boot cannot pause or start a flight")
+	boot._process(20.0)
+	check(game._boot == null and game.screens == ["title"], "a delayed browser frame finishes boot without blocking the game")
+	game._start_boot()
+	boot = game._boot
+	boot.set_process(false)
+	boot._process(0.5)
+	_scene_key(game, KEY_LEFT)
+	check(boot.cards[0].visible, "left at the first boot card stays on the first card")
+	_scene_key(game, KEY_RIGHT)
+	check(boot.cards[1].visible, "right advances to the next boot card")
+	_scene_key(game, KEY_RIGHT, true)
+	check(boot.cards[1].visible, "repeated arrow events cannot skip a boot card")
+	_scene_key(game, KEY_RIGHT)
+	check(boot.cards[2].visible, "another right arrow advances to the studio card")
+	_scene_key(game, KEY_LEFT)
+	check(boot.cards[1].visible, "left returns to the preceding boot card")
+	boot._process(CabinetBoot.TITLE_TIME - boot.elapsed)
+	_scene_key(game, KEY_LEFT)
+	check(game.screens == ["boot"] and boot.cards.size() == 4 and boot.cards[3].visible,
+		"left during the title transition returns to the last boot card")
+	_scene_key(game, KEY_RIGHT)
+	check(game.screens == ["title"], "right from the last boot card reveals the title")
+	game._finish_boot()
+	display.free()
+	await process_frame
+	if FileAccess.file_exists(temporary_save + "-boot"):
+		DirAccess.remove_absolute(temporary_save + "-boot")
+
+func _support_arc(w: FlightWorld, center: Vector2, from: float, to: float, steps: int) -> int:
+	var found := 0
+	for tick in range(steps + 1):
+		var target := center + Vector2.from_angle(lerpf(from, to, float(tick) / steps)) * 110.0
+		w.velocity = (target - w.position) / DT * exp(FlightWorld.DRAG * DT)
+		w.step(DT, false, false)
+		for event: Dictionary in w.events:
+			if event.type == "satellite_support":
+				found += 1
+	return found
+
+func _support_orbit(w: FlightWorld, center: Vector2, direction: int) -> int:
+	return _support_arc(w, center, 0.0, direction * TAU, 480)
+
+func _test_satellite_support() -> void:
+	var level := Campaign.all()[1]
+	check(level.has("support_satellite"), "campaign contains an orbitable support satellite")
+	if not level.has("support_satellite"):
+		return
+	var center: Vector2 = level.support_satellite
+	var w := FlightWorld.new()
+	w.reset(level)
+	var clear := true
+	for i in range(72):
+		clear = clear and w.clearance(center + Vector2.from_angle(TAU * i / 72.0) * 110.0, FlightWorld.RADIUS, 0.0, false) > 0.0
+	check(clear, "a complete support satellite orbit stays clear of level geometry")
+	check(w.clearance(center, FlightWorld.RADIUS, 0.0, false) > 0.0,
+		"the support satellite is decorative rather than a collision obstacle")
+	w.position = center + Vector2.RIGHT * 110.0
+	for tick in range(480):
+		w.step(DT, false, false)
+	check(not w.events.any(func(e: Dictionary) -> bool: return e.type == "satellite_support"),
+		"waiting beside the satellite does not count as an orbit")
+	var before_stars := w.stars_taken.duplicate()
+	check(_support_orbit(w, center, 1) == 1, "one full orbit calls satellite support")
+	check(w.points == 0.0 and w.stars_taken == before_stars and w.state == FlightWorld.State.FLYING,
+		"customer support leaves scoring, stars and completion unchanged")
+	check(_support_orbit(w, center, -1) == 0, "support triggers only once per flight")
+	w.reset(level)
+	w.position = center + Vector2.RIGHT * 110.0
+	check(_support_orbit(w, center, -1) == 1, "retry resets support and either orbit direction works")
+	w.reset(level)
+	w.position = center + Vector2.RIGHT * 110.0
+	var partial := _support_arc(w, center, 0.0, PI, 240)
+	partial += _support_arc(w, center, PI, 0.0, 240)
+	check(partial == 0, "reversing a half-orbit does not count as a full orbit")
+	_support_arc(w, center, 0.0, PI, 240)
+	w.position = center + Vector2.RIGHT * 250.0
+	w.velocity = Vector2.ZERO
+	w.step(DT, false, false)
+	w.position = center + Vector2.LEFT * 110.0
+	check(_support_arc(w, center, PI, TAU, 240) == 0,
+		"leaving the orbit resets accumulated progress")
+	w.reset(level)
+	w.position = center + Vector2.RIGHT * 130.0
+	w.velocity = Vector2(0, 140)
+	w.angle = PI
+	var called := false
+	for tick in range(1200):
+		var offset: Vector2 = w.position - center
+		var desired := offset.angle() + PI
+		var error := wrapf(desired - w.angle, -PI, PI)
+		w.step(DT, error < -0.07 or absf(error) <= 0.07, error > 0.07 or absf(error) <= 0.07)
+		if w.events.any(func(e: Dictionary) -> bool: return e.type == "satellite_support"):
+			called = true
+			break
+	check(called, "a real two-key trajectory can orbit the satellite and call support")
+
+func _test_empty_fuel_near_exit() -> void:
 	var level := _room()
 	level.exit = level.start + Vector2(80, 0)
 	level.stars = [level.start, level.start, level.start]
@@ -84,123 +401,16 @@ func _breath_room() -> FlightWorld:
 	w.reset(level)
 	w.stars_taken.fill(true)
 	w.fuel = 0
-	return w
-
-func _test_breath_rescue() -> void:
-	var approach := FlightWorld.new()
-	approach.reset(Campaign.all()[1])
-	approach.stars_taken.fill(true)
-	approach.position = approach.level.exit - Vector2(91, 0)
-	approach.velocity = Vector2(30, 0)
-	approach.fuel = 0.001
-	approach.step(DT, true, true)
-	check(approach.fuel == 0 and not approach.breath.triggered,
-		"flight 02 can run dry just outside the rescue distance")
-	for tick in range(12):
-		approach.step(DT, false, false)
-		if approach.breath.state == BreathRescue.State.OFFER:
+	var reason := ""
+	for i in range(int(5.2 / DT)):
+		w.step(DT, true, true)
+		for event: Dictionary in w.events:
+			if event.type == "death":
+				reason = str(event.reason)
+		if w.state != FlightWorld.State.FLYING:
 			break
-	check(approach.breath.state == BreathRescue.State.OFFER \
-		and approach.events.any(func(event: Dictionary) -> bool: return event.type == "breath_offer"),
-		"flight 02 offers the microphone when an empty-fuel ship coasts into exit range")
-	var far := _breath_room()
-	far.position.x -= 500
-	far.step(DT, false, false)
-	check(not far.breath.triggered, "empty fuel far from the exit cannot request a microphone")
-	for tick in range(601):
-		far.step(DT, false, false)
-	check(far.state == FlightWorld.State.DEAD, "far empty-fuel flight retains its normal finishing coast and death")
-	var locked := _breath_room()
-	locked.stars_taken[0] = false
-	locked.step(DT, false, false)
-	check(not locked.breath.triggered, "missing required stars keeps the microphone Easter egg locked")
-	var cargo := _breath_room()
-	cargo.cargo_delivered = false
-	cargo.step(DT, false, false)
-	check(not cargo.breath.triggered, "undelivered cargo cannot unlock emergency propulsion")
-	var w := _breath_room()
-	w.step(DT, false, false)
-	check(w.breath.state == BreathRescue.State.OFFER and w.breath.triggered,
-		"empty fuel within three ship lengths of an unlocked exit offers one last chance")
-	for tick in range(1800):
-		w.step(DT, false, false)
-	check(w.ticks == 0 and w.breath.remaining == 0, "permission and calibration waits consume neither countdown nor flight ticks")
-	check(w.breath.request() and not w.breath.request(), "one attempt cannot request the microphone twice")
-	w.breath.activate()
-	check(w.breath.remaining == 10, "the full ten seconds begin only when the microphone is calibrated")
-	w.angle = PI * 0.5
-	w.breath.strength = 0.5
-	w.step(DT, true, true)
-	check(w.velocity.y > 0 and absf(w.velocity.x) < 0.001 and w.fuel == 0 and not w.thrusting,
-		"breath pushes along the nose without restoring fuel or regular thrust")
-	w.fuel = 8.0
-	w.step(DT, true, true)
-	check(not w.thrusting and w.fuel == 8.0,
-		"salvage fuel cannot restore normal thrust during the emergency challenge")
-	var timeout := _breath_room()
-	timeout.step(DT, false, false)
-	timeout.breath.request()
-	timeout.breath.activate()
-	for tick in range(1201):
-		timeout.step(DT, false, false)
-	check(timeout.state == FlightWorld.State.DEAD and timeout.breath.remaining == 0,
-		"a silent microphone challenge ends after ten seconds without extending the timer")
-	var denied := _breath_room()
-	denied.step(DT, false, false)
-	denied.breath.fail("Permission denied.")
-	denied.step(DT, false, false)
-	check(denied.state == FlightWorld.State.DEAD, "denied or lost microphones return to normal death")
-	var hit := _breath_room()
-	hit.step(DT, false, false)
-	hit.breath.request()
-	hit.breath.activate()
-	hit.level.walls.append(Rect2(hit.position + Vector2(12, -50), Vector2(20, 100)))
-	hit.breath.strength = 1
-	for tick in range(120):
-		hit.step(DT, false, false)
-	check(hit.state == FlightWorld.State.DEAD, "breath propulsion still collides with normal wall geometry")
-	var win := _breath_room()
-	win.step(DT, false, false)
-	win.breath.request()
-	win.breath.activate()
-	win.breath.strength = 1
-	for tick in range(240):
-		win.step(DT, false, false)
-	check(win.state == FlightWorld.State.COMPLETE and win.breath.state == BreathRescue.State.WON \
-		and win.points == FlightWorld.campaign_score(win.ticks),
-		"a breath finish uses ordinary completion and time scoring with a special victory flag")
-	win.reset(_room())
-	check(not win.breath.triggered and win.breath.state == BreathRescue.State.IDLE,
-		"retry resets the last-chance trigger without leaving an active challenge")
-	var detector := BreathDetector.new()
-	for frame in range(60):
-		detector.feed({"rms": 0.005, "tonality": 0.1, "low_ratio": 0.3}, 1.0 / 60)
-	for frame in range(60):
-		detector.feed({"rms": 0.15, "tonality": 0.95, "low_ratio": 0.3}, 1.0 / 60)
-	check(detector.ready and detector.strength < 0.001, "calibration rejects sustained tonal speech or music above the noise floor")
-	detector.feed({"rms": 0.15, "tonality": 0.1, "low_ratio": 0.3}, 0.05)
-	check(detector.strength < 0.001, "brief broadband noises cannot propel the ship")
-	for frame in range(60):
-		detector.feed({"rms": 0.15, "tonality": 0.1, "low_ratio": 0.3}, 1.0 / 60)
-	check(detector.strength > 0.9, "sustained broadband blowing produces smoothed emergency propulsion")
-	var microphone := BreathMicrophone.new()
-	var silent := PackedVector2Array()
-	silent.resize(2048)
-	silent.fill(Vector2.ZERO)
-	check(microphone._native_sample(silent, 60).status == "requesting",
-		"silent native output-bus buffers cannot start calibration before permission is confirmed")
-	microphone.elapsed = 61
-	check(microphone._native_sample(silent, 60).status == "error",
-		"native permission denial or unavailable input times out gracefully")
-	var signal_frames := silent.duplicate()
-	for index in range(signal_frames.size()):
-		signal_frames[index] = Vector2.ONE * sin(index * 0.03) * 0.02
-	check(microphone._native_sample(signal_frames, 60).status == "live",
-		"real nonzero native input makes capture available for calibration")
-	microphone.sample_wait = 0.8
-	check(microphone._native_sample(silent, 60).status == "error",
-		"lost or muted native input cannot retain stale breath propulsion")
-	microphone.free()
+	check(w.state == FlightWorld.State.DEAD and reason == "OUT OF FUEL" and w.ticks > 0,
+		"an empty ship near the exit runs out of fuel with no emergency propulsion")
 
 func _test_all_stars_ghost_saves() -> void:
 	var store := FlightProgress.new()
@@ -211,7 +421,7 @@ func _test_all_stars_ghost_saves() -> void:
 	w.elapsed = 10.0
 	w.trajectory = [[0.05, 100.0, 500.0, 0.0]]
 	store.finish(0, w)
-	check(store.data.records["0"].get("all_stars_ghost", []).is_empty()
+	check(store.pilot_record(0).get("all_stars_ghost", []).is_empty()
 		and not store.data.records["0"].has("ghost"),
 		"a star-skipping fastest run cannot create any ghost")
 	w.elapsed = 15.0
@@ -223,7 +433,7 @@ func _test_all_stars_ghost_saves() -> void:
 	loaded.load_save()
 	var record: Dictionary = loaded.data.records["0"]
 	check(float(record.get("all_stars_time", 0)) == 15.0
-		and record.get("all_stars_ghost", []) == w.trajectory and not record.has("ghost")
+		and loaded.pilot_record(0).get("all_stars_ghost", []) == w.trajectory and not record.has("ghost")
 		and result.get("new_all_stars_best", false) and not result.new_best,
 		"first all-stars ghost persists and is announced even with a faster star-skipping time")
 	w.elapsed = 8.0
@@ -237,9 +447,9 @@ func _test_all_stars_ghost_saves() -> void:
 	record = loaded.data.records["0"]
 	check(record.time == 8.0 and not record.has("ghost")
 		and record.get("all_stars_time", 0) == 12.0
-		and record.get("all_stars_ghost", []) == w.trajectory,
+		and loaded.pilot_record(0).get("all_stars_ghost", []) == w.trajectory,
 		"only a faster all-stars finish replaces the single ghost")
-	var retained := record.duplicate(true)
+	var retained := loaded.pilot_record(0).duplicate(true)
 	for elapsed: float in [12.0, 18.0]:
 		w.elapsed = elapsed
 		w.trajectory = [[0.05, 999.0, 500.0, 0.0]]
@@ -253,14 +463,14 @@ func _test_all_stars_ghost_saves() -> void:
 	w.state = FlightWorld.State.COMPLETE
 	w.endless = true
 	loaded.finish(0, w)
-	check(loaded.data.records["0"] == retained,
+	check(loaded.pilot_record(0) == retained,
 		"ties, slower runs, practice, deaths and endless cannot replace the all-stars ghost")
 	w.endless = false
 	w.elapsed = 6.0
 	loaded.finish(0, w)
 	record = loaded.data.records["0"]
 	check(record.time == 6.0 and record.get("all_stars_time", 0) == 6.0
-		and record.get("all_stars_ghost", []) == w.trajectory and not record.has("ghost"),
+		and loaded.pilot_record(0).get("all_stars_ghost", []) == w.trajectory and not record.has("ghost"),
 		"a fastest all-stars run still stores only one replay")
 	var dual := loaded.data.duplicate(true)
 	dual.records["0"]["ghost"] = [[0.05, 123.0, 500.0, 0.0]]
@@ -269,11 +479,12 @@ func _test_all_stars_ghost_saves() -> void:
 	file.close()
 	loaded.load_save()
 	check(not loaded.data.records["0"].has("ghost")
-		and loaded.data.records["0"].all_stars_ghost == w.trajectory,
+		and loaded.pilot_record(0).all_stars_ghost == w.trajectory,
 		"loading a dual-ghost save removes the fastest-only replay and retains all-stars")
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(store.save_path))
 	check(not saved.records["0"].has("ghost"), "ghost migration also removes the obsolete replay on disk")
 	var legacy := loaded.data.duplicate(true)
+	legacy.erase("pilot_bests")
 	legacy.records["0"].erase("all_stars_time")
 	legacy.records["0"].erase("all_stars_ghost")
 	legacy.records["0"]["ghost"] = [[0.05, 123.0, 500.0, 0.0]]
@@ -283,7 +494,7 @@ func _test_all_stars_ghost_saves() -> void:
 	file.close()
 	loaded.load_save()
 	check(not loaded.data.records["0"].has("ghost")
-		and loaded.data.records["0"].get("all_stars_ghost", []).is_empty()
+		and loaded.pilot_record(0).get("all_stars_ghost", []).is_empty()
 		and loaded.data.records["0"].time == 6.0 and loaded.data.records["0"].stars == 3,
 		"legacy independent time and star records cannot qualify an unproven all-stars replay")
 	for invalid: Variant in [-1, "fast", INF]:
@@ -294,6 +505,52 @@ func _test_all_stars_ghost_saves() -> void:
 		var malformed := loaded.data.duplicate(true)
 		malformed.records["0"]["all_stars_ghost"] = invalid
 		check(not loaded._valid_save(malformed), "malformed all-stars trajectory rejected")
+		malformed = loaded.data.duplicate(true)
+		malformed.pilot_bests[""]["0"]["all_stars_ghost"] = invalid
+		check(not loaded._valid_save(malformed), "malformed per-pilot ghost rejected")
+	DirAccess.remove_absolute(store.save_path)
+	_test_pilot_bests()
+
+# Two pilots on one device: each gets their own NEW BEST banner and ghost.
+func _test_pilot_bests() -> void:
+	var store := FlightProgress.new()
+	store.save_path = temporary_save + "-pilots"
+	var w := FlightWorld.new()
+	w.reset(Campaign.all()[0])
+	w.state = FlightWorld.State.COMPLETE
+	w.stars_taken.fill(true)
+	store.data.pilot_username = "leerily"
+	w.elapsed = 6.7
+	w.trajectory = [[0.05, 100.0, 500.0, 0.0]]
+	check(store.finish(0, w).new_best, "a pilot's first finish is their new best")
+	store.data.pilot_username = "l337reilly"
+	w.elapsed = 12.4
+	w.trajectory = [[0.05, 200.0, 500.0, 0.0]]
+	var first := store.finish(0, w)
+	check(first.new_best and first.new_all_stars_best and float(first.previous_time) == 0.0,
+		"a new pilot's first finish is a NEW BEST even when another pilot is faster on this device")
+	check(store.pilot_record(0).all_stars_ghost == w.trajectory, "the new pilot races their own ghost")
+	check(store.record_for(0).time == 6.7, "the Flight Log keeps the device's fastest time")
+	w.elapsed = 13.0
+	check(not store.finish(0, w).new_best, "a slower run by the same pilot is not a new best")
+	store.data.pilot_username = "LeeRily"
+	check(store.pilot_record(0).all_stars_ghost == [[0.05, 100.0, 500.0, 0.0]],
+		"switching back restores that pilot's ghost, case-insensitively")
+	store.data.pilot_username = ""
+	check(store.pilot_record(0).is_empty(), "guests do not inherit a named pilot's ghost")
+	var legacy := FlightProgress.new()
+	legacy.save_path = store.save_path
+	legacy.data.pilot_username = "leerily"
+	legacy.data.records["0"] = {"time": 9.0, "score": 0, "thrusts": 1, "stars": 3, "efficient": false,
+		"layout_revision": Campaign.LAYOUT_REVISION, "all_stars_time": 9.0,
+		"all_stars_ghost": [[0.05, 300.0, 500.0, 0.0]]}
+	legacy.save()
+	var migrated := FlightProgress.new()
+	migrated.save_path = store.save_path
+	migrated.load_save()
+	check(migrated.pilot_record(0).get("all_stars_ghost", []) == [[0.05, 300.0, 500.0, 0.0]]
+		and not migrated.data.records["0"].has("all_stars_ghost"),
+		"an older save's ghost moves to the pilot who was signed in")
 	DirAccess.remove_absolute(store.save_path)
 
 func _test_flight() -> void:
@@ -492,7 +749,20 @@ func _test_saves() -> void:
 	loaded.save_path = temporary_save
 	loaded.load_save()
 	check(int(loaded.data.unlocked) == 2 and int(loaded.data.records["0"].score) == 214561, "save survives a fresh instance")
-	check(loaded.data.records["0"].all_stars_ghost.size() == 1, "compact all-stars ghost persists")
+	check(loaded.pilot_record(0).all_stars_ghost.size() == 1, "compact all-stars ghost persists")
+	var retired := loaded.data.duplicate(true)
+	retired.settings["sound_boot_studio_volume"] = 0.4
+	retired.settings["sound_boot_game_off_enabled"] = false
+	var retired_file := FileAccess.open(temporary_save, FileAccess.WRITE)
+	retired_file.store_string(JSON.stringify(retired))
+	retired_file.close()
+	var upgraded := FlightProgress.new()
+	upgraded.save_path = temporary_save
+	upgraded.load_save()
+	check(upgraded.error_message.is_empty() and int(upgraded.data.unlocked) == 2
+		and not upgraded.data.settings.has("sound_boot_studio_volume")
+		and not upgraded.data.settings.has("sound_boot_game_off_enabled"),
+		"saves tuned for the retired logo chimes still load, without those settings")
 	var renamed := FlightProgress.new()
 	renamed.save_path = temporary_save + "-renamed"
 	renamed._load_save_file(temporary_save)
@@ -500,7 +770,7 @@ func _test_saves() -> void:
 	migrated.save_path = renamed.save_path
 	migrated.load_save()
 	check(FileAccess.file_exists(temporary_save) and int(migrated.data.unlocked) == 2
-		and migrated.data.records["0"].all_stars_ghost.size() == 1,
+		and migrated.pilot_record(0).all_stars_ghost.size() == 1,
 		"renaming the game copies existing progress without removing the original save")
 	DirAccess.remove_absolute(renamed.save_path)
 	w.elapsed = 20
@@ -513,8 +783,8 @@ func _test_saves() -> void:
 	check(not result.new_best and float(loaded.data.records["0"].time) == 12.0, "slower run preserves fastest time and ghost")
 	check(int(loaded.data.records["0"].score) == 214561 and int(loaded.data.records["0"].thrusts) == 4
 		and int(loaded.data.records["0"].stars) == 3, "slower or star-skipping runs cannot replace a time-only score; other achievements persist")
-	check(loaded.data.records["0"].medal == "GOLD" and loaded.data.records["0"].all_stars_ghost.size() == 1,
-		"later runs cannot downgrade medals or erase fastest ghost")
+	check(loaded.pilot_record(0).all_stars_ghost.size() == 1,
+		"later runs cannot erase the fastest ghost")
 	var malformed := loaded.data.duplicate(true)
 	malformed.settings.music = "broken"
 	check(not loaded._valid_save(malformed), "invalid save settings are rejected before use")
@@ -592,58 +862,42 @@ func _test_saves() -> void:
 		malformed.settings.merge(bad, true)
 		check(not loaded._valid_save(malformed), "invalid advanced CRT settings are rejected: %s" % bad)
 
-func _test_medal_progression() -> void:
+func _test_completion_progression() -> void:
 	var store := FlightProgress.new()
-	store.save_path = temporary_save + "-medals"
+	store.save_path = temporary_save + "-completion"
 	var w := FlightWorld.new()
 	w.reset(Campaign.all()[0])
 	w.state = FlightWorld.State.COMPLETE
 	w.stars_taken.fill(true)
 	w.elapsed = 10000.0
-	check(w.medal() == "NO MEDAL", "a completion slower than bronze earns no medal")
 	store.finish(0, w)
-	check(store.data.unlocked == 1 and store.data.records.has("0"),
-		"a slow completion saves its record without unlocking the next flight")
-	for level: Dictionary in Campaign.all():
-		check(level.has("medal_times"), "flight has explicit measured gold, silver and bronze times: " + level.name)
-		if not level.has("medal_times"):
-			continue
-		w.reset(level)
-		w.state = FlightWorld.State.COMPLETE
-		w.stars_taken.fill(true)
-		var times: Dictionary = w.level.medal_times
-		check(times.gold > 0 and times.gold < times.silver and times.silver < times.bronze,
-			"medal thresholds increase from gold to bronze: " + level.name)
-		for tier: String in ["gold", "silver", "bronze"]:
-			w.elapsed = float(times[tier])
-			check(w.medal() == tier.to_upper(), "exact %s threshold earns its medal: %s" % [tier, level.name])
-		w.elapsed = float(times.bronze) + DT
-		check(w.medal() == "NO MEDAL", "a time just outside bronze cannot earn a medal: " + level.name)
-		if level == Campaign.all()[0]:
-			store.finish(0, w)
-			check(store.data.unlocked == 1, "missing bronze by one physics tick keeps the next flight locked")
-			w.elapsed = float(times.bronze)
-			w.practice = true
-			store.finish(0, w)
-			check(store.data.unlocked == 1, "a bronze practice time cannot unlock a flight")
-			w.practice = false
-			store.finish(0, w)
-			var loaded := FlightProgress.new()
-			loaded.save_path = store.save_path
-			loaded.load_save()
-			check(loaded.data.unlocked == 2 and loaded.data.records["0"].medal == "BRONZE",
-				"an exact bronze completion unlocks the next flight across save reloads")
-			w.elapsed = float(times.bronze) + 10.0
-			store.finish(0, w)
-			check(store.data.unlocked == 2 and store.data.records["0"].medal == "BRONZE",
-				"a later slow run cannot remove an earned medal or relock a flight")
+	check(store.data.unlocked == 2 and store.data.records.has("0"),
+		"a slow completion saves its record and unlocks the next flight")
+	store.data.unlocked = 1
+	w.practice = true
+	store.finish(0, w)
+	check(store.data.unlocked == 1, "practice cannot unlock a flight")
+	w.practice = false
+	store.finish(0, w)
+	var loaded := FlightProgress.new()
+	loaded.save_path = store.save_path
+	loaded.load_save()
+	check(loaded.data.unlocked == 2, "completion unlocks the next flight across save reloads")
+	w.elapsed += 10.0
+	store.finish(0, w)
+	check(store.data.unlocked == 2 and float(store.data.records["0"].time) == 10000.0,
+		"a later slow run cannot erase the personal best or relock a flight")
 	var legacy := store.data.duplicate(true)
 	legacy.erase("all_levels_unlocked")
+	legacy.erase("all_levels_locked")
 	check(store._valid_save(legacy), "older saves without an unlock override remain compatible")
 	for invalid: Variant in [1, "true", null]:
 		var malformed := store.data.duplicate(true)
 		malformed.all_levels_unlocked = invalid
 		check(not store._valid_save(malformed), "invalid permanent-unlock flags are rejected: %s" % str(invalid))
+		malformed = store.data.duplicate(true)
+		malformed.all_levels_locked = invalid
+		check(not store._valid_save(malformed), "invalid permanent-lock flags are rejected: %s" % str(invalid))
 	DirAccess.remove_absolute(store.save_path)
 
 func _test_campaign_access() -> void:
@@ -665,21 +919,21 @@ func _test_campaign_access() -> void:
 	check(game.screens.back() == "levels", "a direct level action cannot bypass a locked card")
 	game._launch(22, false)
 	game._on_action("next", 0)
-	check(game.screens.back() == "levels", "direct launch and next actions cannot bypass a bronze lock")
+	check(game.screens.back() == "levels", "direct launch and next actions cannot bypass a completion lock")
 	game._launch(0, false)
 	game.world.state = FlightWorld.State.COMPLETE
 	game.world.stars_taken.fill(true)
-	game.world.elapsed = float(game.world.level.medal_times.bronze) + 1.0 if game.world.level.has("medal_times") else 10000.0
+	game.world.elapsed = 10000.0
 	game._feedback({"type": "complete", "position": game.world.position})
-	check(game.ui.buttons[0].disabled and game.ui.buttons[0].text.contains("BRONZE REQUIRED"),
-		"a slow completion keeps Next Flight visibly locked on results")
+	check(not game.ui.buttons[0].disabled and game.ui.buttons[0].text == "NEXT MAP",
+		"a slow completion enables Next Map")
 	game._on_action("retry", 0)
 	game.world.state = FlightWorld.State.COMPLETE
 	game.world.stars_taken.fill(true)
-	game.world.elapsed = float(game.world.level.medal_times.bronze) if game.world.level.has("medal_times") else 1.0
+	game.world.elapsed = 1.0
 	game._feedback({"type": "complete", "position": game.world.position})
-	check(not game.ui.buttons[0].disabled and game.ui.buttons[0].text == "NEXT FLIGHT",
-		"earning bronze enables Next Flight immediately on results")
+	check(not game.ui.buttons[0].disabled and game.ui.buttons[0].text == "NEXT MAP",
+		"a faster completion keeps Next Map available on results")
 	game.ui.confirm()
 	check(game.screens == ["game"] and game.level_index == 1, "Next Flight launches the newly unlocked course")
 	game.progress.data = FlightProgress.new().data
@@ -735,14 +989,132 @@ func _test_campaign_access() -> void:
 	loaded.save_path = game.progress.save_path
 	loaded.load_save()
 	check(loaded.data.get("all_levels_unlocked", false) and loaded.data.records.is_empty()
-		and loaded.data.unlocked == 1, "the override persists without fabricating medals or changing earned progression")
+		and loaded.data.unlocked == 1, "the override persists without fabricating completions or changing earned progression")
 	game._on_action("levels", 0)
 	var all_open := true
 	for index in range(game.levels.size()):
 		all_open = all_open and not game.ui.buttons[index].disabled
 	check(all_open, "Konami unlock makes every mission selectable")
+	game._on_action("title", 0)
+	var lock_code := [KEY_L, KEY_O, KEY_C, KEY_K, KEY_A, KEY_N, KEY_D, KEY_L, KEY_O, KEY_A, KEY_D]
+	for key: int in lock_code:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.pressed = true
+		display._input(event)
+	check(not game.progress.data.get("all_levels_unlocked", false),
+		"LOCKANDLOAD toggles the all-levels override off")
+	var relocked := FlightProgress.new()
+	relocked.save_path = game.progress.save_path
+	relocked.load_save()
+	check(not relocked.data.get("all_levels_unlocked", false) and relocked.data.unlocked == 1,
+		"LOCKANDLOAD persists the lock without removing earned progress")
+	game._on_action("levels", 0)
+	var locked_again: bool = not game.ui.buttons[0].disabled
+	for index in range(1, game.levels.size()):
+		locked_again = locked_again and game.ui.buttons[index].disabled
+	check(locked_again, "LOCKANDLOAD makes unearned missions unavailable again")
+	game._on_action("title", 0)
+	for key: int in lock_code:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.pressed = true
+		display._input(event)
+	check(game.progress.data.get("all_levels_unlocked", false),
+		"typing LOCKANDLOAD again unlocks all missions")
+	game.progress.data.settings.music = 0.0
+	game.progress.data.settings.scanlines = 1.0
+	game.progress.data.settings.reduced_motion = true
+	game.progress.data.settings.color_scheme = "greenterminal"
+	game._apply_color_scheme()
+	for key: int in game.SEASALT_CODE:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.pressed = true
+		display._input(event)
+	check(game.progress.data.settings == FlightProgress.default_settings() and game.palette.id == "defaultamber"
+		and game.screens == ["title"], "SEASALT restores every default setting and theme on the title screen")
+	var salted := FlightProgress.new()
+	salted.save_path = game.progress.save_path
+	salted.load_save()
+	check(salted.data.settings == FlightProgress.default_settings() and salted.data.get("all_levels_unlocked", false),
+		"SEASALT persists default settings without touching progress")
 	display.free()
 	DirAccess.remove_absolute(loaded.save_path)
+
+func _test_lockandload_completed_campaign() -> void:
+	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate() as CRTDisplay
+	var game := display.get_node("Source/Game")
+	var save_path := temporary_save + "-completed-access"
+	game.progress.save_path = save_path
+	root.add_child(display)
+	game.set_process(false)
+	game.set_physics_process(false)
+	game.pilot.login = "LockTestPilot"
+	var code := [KEY_L, KEY_O, KEY_C, KEY_K, KEY_A, KEY_N, KEY_D, KEY_L, KEY_O, KEY_A, KEY_D]
+	for override: bool in [false, true]:
+		game.progress.data = FlightProgress.new().data
+		game.progress.data.campaign_intro_seen = true
+		for index in range(game.levels.size()):
+			game.world.reset(game.levels[index])
+			game.world.state = FlightWorld.State.COMPLETE
+			game.progress.finish(index, game.world)
+		game.progress.data.all_levels_unlocked = override
+		game.progress.data.endless_forward_best = 777
+		var records: Dictionary = JSON.parse_string(JSON.stringify(game.progress.data.records))
+		game._on_action("title", 0)
+		check(game.ui.buttons.any(func(button: Button) -> bool: return button.text.contains("ENDLESS")),
+			"Endless is available before locking")
+		for key: int in code:
+			_menu_key(display, key)
+		check(not game.ui.buttons.any(func(button: Button) -> bool: return button.text.contains("ENDLESS")),
+			"LOCKANDLOAD removes Endless from the main menu")
+		game._on_action("endless", 0)
+		check(game.screens == ["title"], "locked Endless cannot be launched through its action")
+		if game.screens != ["title"]:
+			game._on_action("title", 0)
+		game._on_action("levels", 0)
+		var locked: bool = not game.ui.buttons[0].disabled
+		for index in range(1, game.levels.size()):
+			locked = locked and game.ui.buttons[index].disabled
+		check(locked, "LOCKANDLOAD locks an already completed campaign (override %s)" % override)
+		check(not game.ui.buttons.any(func(button: Button) -> bool: return button.text.contains("ENDLESS")),
+			"LOCKANDLOAD removes the Endless flight-log tile")
+		var loaded := FlightProgress.new()
+		loaded.save_path = game.progress.save_path
+		loaded.load_save()
+		check(loaded.is_unlocked(0) and not loaded.is_unlocked(game.levels.size() - 1),
+			"LOCKANDLOAD's completed-campaign lock survives reloading")
+		check(loaded.data.unlocked == game.levels.size() and loaded.data.records == records,
+			"relocking preserves earned progression and completion records")
+		check(loaded.data.endless_forward_best == 777,
+			"locking Endless preserves its personal best")
+		game.progress.data = loaded.data
+		game._on_action("title", 0)
+		check(not game.ui.buttons.any(func(button: Button) -> bool: return button.text.contains("ENDLESS")),
+			"Endless remains unavailable after reloading the lock")
+		game._on_action("play", 0)
+		if game.screens.back() == "startup":
+			(game.ui.root.get_child(0) as FlightStartup).skip_to_end()
+		check(game.screens == ["game"] and game.level_index == 0,
+			"Continue Campaign starts the first available map after relocking")
+		game._on_action("title", 0)
+		for key: int in code:
+			_menu_key(display, key)
+		check(game.progress.is_unlocked(game.levels.size() - 1),
+			"typing LOCKANDLOAD again reopens the completed campaign")
+		check(game.ui.buttons.any(func(button: Button) -> bool: return button.text.contains("ENDLESS")),
+			"unlocking again restores Endless")
+		loaded.load_save()
+		check(loaded.is_unlocked(game.levels.size() - 1), "reopening the campaign survives reloading")
+		for key: int in code:
+			_menu_key(display, key)
+		for key: int in game.KONAMI_CODE:
+			_menu_key(display, key)
+		check(game.progress.is_unlocked(game.levels.size() - 1),
+			"the Konami code still unlocks a force-locked campaign")
+	display.free()
+	DirAccess.remove_absolute(save_path)
 
 func _test_hdr_style_migration() -> void:
 	var store := FlightProgress.new()
@@ -775,6 +1147,23 @@ func _test_crt_profile() -> void:
 		"calibration cycles signed ranges without clamping away negative settings")
 
 func _test_audio() -> void:
+	var theme: Dictionary = ArcadeAudioProfile.PATCHES.music_loop
+	var notes: Array = theme.notes
+	var phrase_signatures: Dictionary = {}
+	var reprise := false
+	if notes.size() >= 64:
+		for phrase_start: int in [0, 16, 32, 48]:
+			var signature := ""
+			for note_index in range(16):
+				signature += "%.4f," % float(notes[phrase_start + note_index])
+			phrase_signatures[signature] = true
+		reprise = true
+		for note_index in range(8):
+			reprise = reprise and is_equal_approx(float(notes[note_index]), float(notes[32 + note_index]))
+	check(float(theme.duration) >= 30.0 and notes.size() >= 64 and bool(theme.loop),
+		"campaign cabinet music uses a long, looping arrangement")
+	check(phrase_signatures.size() >= 3 and reprise,
+		"campaign melody develops through distinct phrases and reprises its opening motif")
 	var patch := {"duration": 0.06, "frequency": 240.0, "end_frequency": 80.0,
 		"sine": 0.2, "triangle": 0.2, "square": 0.2, "saw": 0.2, "noise": 0.3}
 	var first := ArcadeSoundGenerator.generate(patch, 16000, 1982)
@@ -792,15 +1181,44 @@ func _test_audio() -> void:
 	root.add_child(synth)
 	synth.set_process(false)
 	synth.enabled = true
+	var campaign_track := synth.sounds.music_loop as AudioStreamWAV
+	check(campaign_track.loop_mode == AudioStreamWAV.LOOP_FORWARD and campaign_track.get_length() >= 30.0,
+		"campaign music cache retains the full evolving loop")
+	check(synth.music.stream is AudioStreamSynchronized,
+		"campaign music layers share a synchronized playback timeline")
+	var layered_music := synth.music.stream as AudioStreamSynchronized
+	check(layered_music.stream_count == 3 and layered_music.get_sync_stream(0) == campaign_track
+		and layered_music.get_sync_stream(1) == synth._music_cache.low_orbit
+		and layered_music.get_sync_stream(2) == synth._music_cache.signal
+		and is_equal_approx((layered_music.get_sync_stream(1) as AudioStreamWAV).get_length(), campaign_track.get_length())
+		and is_equal_approx((layered_music.get_sync_stream(2) as AudioStreamWAV).get_length(), campaign_track.get_length()),
+		"campaign melody and adaptive layers have matching loop lengths and synchronized playback")
+	synth.update_music_progress(0.0, 0, false)
+	synth._process(0.0)
+	var intro_layer := layered_music.get_sync_stream_volume(1)
+	synth.update_music_progress(90.0, 0, false)
+	synth._process(4.0)
+	check(intro_layer == 0.0 and layered_music.get_sync_stream_volume(1) > 0.05
+		and layered_music.get_sync_stream_volume(2) > 0.02,
+		"flight time gradually brings in both adaptive music layers")
+	synth.update_music_progress(0.0, 0, false)
+	synth._process(20.0)
+	synth.update_music_progress(0.0, 21, false)
+	synth._process(4.0)
+	check(layered_music.get_sync_stream_volume(1) > 0.05
+		and layered_music.get_sync_stream_volume(2) > 0.02,
+		"later campaign flights also gradually enrich the arrangement")
+	synth.update_music_progress(0.0, 0, false)
+	synth._process(20.0)
 	check(synth.sounds.thruster_left.data != synth.sounds.thruster_right.data,
 		"left and right thrusters use independent cached waveforms")
 	var loop: AudioStreamWAV = synth.sounds.thruster_left
 	check(loop.loop_mode == AudioStreamWAV.LOOP_FORWARD
 		and absi(loop.data.decode_s16(0) - loop.data.decode_s16(loop.data.size() - 2)) < 1800,
 		"thruster overlap-crossfades create a continuous loop boundary")
-	synth.set_endless_music(true)
+	synth.set_flight_music(FlightSynth.ENDLESS_MUSIC)
 	var endless_track := synth.music.stream as AudioStreamMP3
-	check(endless_track != null and endless_track.loop and endless_track.get_length() > 30.0,
+	check(endless_track == preload("res://assets/audio/pondering-the-cosmos.mp3") and endless_track.loop,
 		"endless mode selects the bundled song with looping enabled")
 	var music_settings := synth.settings.duplicate()
 	music_settings.audio_quality = 0.0
@@ -814,8 +1232,13 @@ func _test_audio() -> void:
 	check(synth.music.stream == endless_track and synth.music.volume_db < full_music_volume,
 		"pausing ducks endless music without replacing its stream")
 	synth.set_paused(false)
-	synth.set_endless_music(false)
-	check(synth.music.stream == synth.sounds.music_loop and is_equal_approx(synth.music.pitch_scale, 1.3),
+	synth.set_flight_music(FlightSynth.CAMPAIGN_LOOPS[0])
+	check(synth.music.stream == FlightSynth.CAMPAIGN_LOOPS[0] and FlightSynth.CAMPAIGN_LOOPS[0].loop_mode == AudioStreamWAV.LOOP_FORWARD
+		and is_equal_approx(synth.music.pitch_scale, 1.0), "campaign selects its looping WAV at original pitch")
+	synth.set_flight_music(null)
+	check(synth.music.stream is AudioStreamSynchronized
+		and (synth.music.stream as AudioStreamSynchronized).get_sync_stream(0) == synth.sounds.music_loop
+		and is_equal_approx(synth.music.pitch_scale, 1.3),
 		"leaving endless mode restores the generated cabinet loop and its tuning")
 	synth.apply_settings(ArcadeAudioProfile.defaults())
 	var generations := synth.generation_count
@@ -974,137 +1397,486 @@ func _test_startup() -> void:
 	pilot.lookup("octocat")
 	check(response.outcome == "error", "failure to start a request is surfaced")
 	pilot.request_error = OK
+	await _test_opening_cinematic()
+	pilot.free()
+	await process_frame
+
+# Runs the story until it leaves `scene`, returning how long that shot lasted.
+func _play_shot(startup: FlightStartup, scene: int, step := 0.05, limit := 30.0) -> float:
+	var played := 0.0
+	while startup.cutscene == scene and played < limit:
+		startup._process(step)
+		played += step
+	return played
+
+func _caption_text(startup: FlightStartup, index: int) -> String:
+	return (startup.captions[index] as RichTextLabel).get_parsed_text()
+
+func _caption_shown(startup: FlightStartup, index: int) -> bool:
+	return startup.captions[index].modulate.a > 0.99
+
+func _test_opening_cinematic() -> void:
+	var synth := FlightSynth.new()
+	root.add_child(synth)
+	synth.set_process(false)
 	var startup := FlightStartup.new()
+	startup.audio = synth
+	var opening_time := Time.get_datetime_dict_from_system(true)
 	root.add_child(startup)
 	startup.set_process(false)
 	var completion := {"count": 0}
 	startup.finished.connect(func() -> void: completion.count += 1)
-	var space := startup.find_child("SpaceDrift", true, false) as FlightStartup.SpaceDrift
-	space.set_process(false)
-	check(startup.stage == "space" and startup.cutscene == -1
-		and space.car.texture.resource_path.ends_with("drifting-roadster.webp"),
-		"screen zero opens on the supplied floating car before any news broadcast")
-	var launch_story := startup.find_child("LaunchStory", true, false) as Label
-	check(launch_story != null and launch_story.text.contains("one-way")
-		and launch_story.text.contains("sentient"),
-		"the floating car establishes Starman as a sentient driver on a one-way launch")
-	check(startup.adrift_label.text == FlightStartup.adrift_duration(Time.get_datetime_dict_from_system(true)),
-		"the opening counter uses the current UTC time rather than the machine's local timezone")
-	check(FlightStartup.adrift_duration({"year": 2018, "month": 2, "day": 6, "hour": 20, "minute": 45, "second": 1})
-		== "You've been adrift in space for 0 years, 0 months, 0 days, 0 hours, 0 minutes and 1 seconds.",
-		"the adrift counter starts at the requested launch timestamp and advances in seconds")
-	check(FlightStartup.adrift_duration({"year": 2020, "month": 3, "day": 6, "hour": 20, "minute": 44, "second": 59})
-		== "You've been adrift in space for 2 years, 0 months, 28 days, 23 hours, 59 minutes and 59 seconds.",
-		"the counter handles leap-year February before the calendar-month boundary")
-	check(FlightStartup.adrift_duration({"year": 2020, "month": 3, "day": 6, "hour": 20, "minute": 45, "second": 0})
-		== "You've been adrift in space for 2 years, 1 months, 0 days, 0 hours, 0 minutes and 0 seconds.",
-		"the calendar month rolls over at exactly 20:45 UTC")
-	var car_position := space.car.position
-	space._process(3.0)
-	check(space.car.position != car_position and absf(space.car.rotation) < 0.02,
-		"the introductory car floats gently rather than remaining a static background")
-	startup._process(8.0)
-	check(startup.stage == "news" and startup.cutscene == 0,
-		"screen zero advances to the flying-bubble broadcast without identity entry")
-	check((startup.find_child("BroadcastPhoto", true, false) as TextureRect).texture.resource_path.ends_with("bubble.webp"),
-		"the removed roadster broadcast no longer appears before the bubble car")
-	var reaction := startup.find_child("NewsReaction", true, false) as Label
-	check(reaction != null and reaction.text.contains("wakes")
-		and reaction.text.contains("rocket boosters"),
-		"the broadcast explicitly wakes Starman and gives him a reason to want the upgrade")
-	check(startup.clock.text == FlightStartup.local_timestamp(Time.get_datetime_dict_from_system()),
-		"broadcast clock uses the current local time")
-	check(FlightStartup.local_timestamp({"hour": 0, "minute": 5, "second": 9}) == "12:05:09 AM / LOCAL"
-		and FlightStartup.local_timestamp({"hour": 12, "minute": 0, "second": 0}) == "12:00:00 PM / LOCAL",
-		"live clock formats midnight and noon correctly")
-	startup.shift_changed(0, true)
-	startup._process(1.0)
-	check(startup.cutscene == 0, "one Shift key cannot skip a cutscene")
-	startup.shift_changed(1, true)
-	startup._process(0.4)
-	check(startup.cutscene == 0, "skipping requires a sustained hold")
-	startup.release_keys()
-	startup.shift_changed(0, true)
-	startup.shift_changed(1, true)
-	startup._process(0.5)
-	check(startup.cutscene == 0, "focus loss clears partial skip progress")
-	startup._process(0.4)
-	check(startup.stage == "transmission" and startup.cutscene == 1,
-		"holding both Shifts advances from the news directly to Starman's update")
-	check((startup.find_child("UpdateHeading", true, false) as Label).text == "AUTOMATIC UPDATE / NO CONSENT REQUIRED"
-		and startup.find_child("StarmanPhoto", true, false) is TextureRect,
-		"Starman's reaction leads to an unsolicited automatic update, not a download request")
+	check(FlightStartup.total_duration() >= 35.0 and FlightStartup.total_duration() <= 45.0,
+		"the uninterrupted opening runs 35-45 seconds before identity entry (%.1fs)" % FlightStartup.total_duration())
+	# 1. Public triumph.
+	check(startup.cutscene == FlightStartup.Scene.LAUNCH_NEWS and startup.skip_hint.visible
+		and startup.skip_hint.text.contains("HOLD ESC"),
+		"the opening starts directly on the launch broadcast with its controls visible")
+	var anchor := startup.find_child("NewsAnchor", true, false) as TextureRect
+	var feature := startup.find_child("NewsFeature", true, false) as TextureRect
+	check(anchor.texture.resource_path.ends_with("newscaster1.png")
+		and feature.texture.resource_path.ends_with("roadster2.png")
+		and anchor.material != null and feature.material == anchor.material,
+		"the first newsroom shot keeps its anchor and roadster inset")
+	var badge := startup.find_child("NewsBadgeText", true, false) as Label
+	var ticker := startup.find_child("NewsTicker", true, false) as Label
+	check(badge != null and badge.text.contains("2018") and ticker.text.contains("2018")
+		and startup.find_child("AdriftCounter", true, false) == null,
+		"2018 is part of the broadcast graphics, not a separate title card")
+	var glass := startup.find_child("BroadcastCRT", true, false) as ColorRect
+	check(glass != null and (glass.material as ShaderMaterial).get_shader_parameter("tracking_enabled"),
+		"the broadcast sits behind animated CRT glass")
+	check(_caption_text(startup, 0) == "ANOL MUSK has successfully launched a TESLOP into space."
+		and _caption_text(startup, 1) == "There are currently no plans to bring it back.",
+		"the launch broadcast captions use the exact copy")
+	check(not _caption_shown(startup, 0) and not _caption_shown(startup, 1),
+		"captions wait for the anchor")
+	var caption_two_top := startup.captions[1].position.y
+	startup._process(FlightStartup.LAUNCH_CAPTION_TIMES[0])
+	check(_caption_shown(startup, 0) and not _caption_shown(startup, 1),
+		"the first sentence lands alone")
+	startup._process(FlightStartup.LAUNCH_CAPTION_TIMES[1] - FlightStartup.LAUNCH_CAPTION_TIMES[0] - 0.1)
+	check(not _caption_shown(startup, 1), "a short pause precedes the joke")
 	startup._process(0.1)
-	check(startup.cutscene == 1, "continued holding cannot skip multiple cutscenes")
-	startup.shift_changed(0, false)
-	startup.shift_changed(0, true)
-	startup._process(0.1)
-	check(startup.cutscene == 1, "both Shifts must be released before skipping again")
-	startup.release_keys()
-	startup.shift_changed(0, true)
-	startup.shift_changed(1, true)
-	startup._process(0.9)
-	startup.release_keys()
-	check(startup.stage == "terminal" and startup.cutscene == 2 and startup.download_progress.value == 0,
-		"the second cutscene skips to a separate terminal with download progress starting at zero")
-	var instructions := startup.find_child("FlightInstructions", true, false) as Label
-	check(instructions != null and instructions.text.contains("LEFT SHIFT")
-		and instructions.text.contains("RIGHT SHIFT") and instructions.text.contains("BOTH")
-		and instructions.text.contains("counter-thrust"),
-		"the fake installer teaches paired Shift controls and momentum braking before flight")
-	startup._process(3.0)
-	check(startup.download_status.text == "Downloading... 50%" and startup.download_progress.value == 50
-		and startup.output.text.is_empty() and not startup.mission_message.visible,
-		"download progress advances before installation notes or the mission message appear")
-	startup._process(3.0)
-	check(startup.download_status.text == "Downloading... 100%" and startup.download_progress.value == 100
-		and startup.output.text.contains("checksum verified") and not startup.output.text.contains("Thrusters installed"),
-		"download reaches 100 percent before installation begins")
-	startup._process(3.0)
-	check(startup.output.text.contains("Preparing debris collection")
-		and startup.output.text.contains("Thrusters installed") and not startup.output.text.contains("Thrusters configured"),
-		"installation notes precede the installed confirmation")
+	check(_caption_shown(startup, 1) and is_equal_approx(startup.captions[1].position.y, caption_two_top),
+		"the second sentence appears in place without moving the first")
+	check(synth.story_level("story_broadcast") > 0.0 and synth._story_music_target == 1.0,
+		"the newsroom bed layers over the main menu music instead of ducking it")
+	check(is_equal_approx(ticker.position.x, -FlightBroadcast.TICKER_SPEED * startup._elapsed),
+		"the launch ticker scrolls")
+	var launch_length := _play_shot(startup, FlightStartup.Scene.LAUNCH_NEWS) + FlightStartup.LAUNCH_CAPTION_TIMES[1]
+	check(startup.cutscene == FlightStartup.Scene.ADRIFT
+		and absf(launch_length - FlightStartup.LAUNCH_NEWS_DURATION) < 0.06,
+		"the launch broadcast cuts straight to the drifting roadster on its own")
+	# The broadcast carries over the cut, breaks into static, then leaves quiet.
+	check(startup.find_child("NewsBroadcast", true, false) == null
+		and synth.story_level("story_broadcast") > 0.4,
+		"the broadcast sound carries across the cut")
+	var car := startup.adrift_car
+	check(car != null and car.size.x <= 240.0, "the roadster is small against empty space")
 	startup._process(1.0)
-	check(startup.output.text.contains("Thrusters configured") and not startup.output.text.contains("Thrusters enabled"),
-		"configuration follows installation and precedes enabling")
-	startup._process(1.0)
-	check(startup.output.text.ends_with("Thrusters enabled") and not startup.mission_message.visible,
-		"all three thruster confirmations appear before the mission")
-	startup._process(1.0)
+	check(synth.story_level("story_static") > 0.0 and synth.story_level("story_broadcast") < 0.05,
+		"the broadcast deteriorates into static")
+	startup._process(FlightStartup.STATIC_END + 0.2 - startup._elapsed)
+	check(synth.story_level("story_static") == 0.0 and synth.story_level("story_broadcast") == 0.0
+		and synth.story_level("story_hum") < 0.05 and startup.find_child("AdriftCounter", true, false).modulate.a == 0.0,
+		"the signal disappears into quiet before the counter")
+	var car_early := car.position
+	startup._process(FlightStartup.COUNTER_TIME + 0.3 - startup._elapsed)
+	var counter := startup.find_child("AdriftCounter", true, false) as Control
+	check(counter.modulate.a > 0.0 and startup.adrift_label.text.contains("YEARS")
+		and startup.adrift_label.text != FlightStartup.adrift_counter(opening_time),
+		"the time-adrift counter rolls quickly through the years")
+	startup._process(FlightStartup.COUNTER_TIME + FlightStartup.COUNTER_ROLL + 0.1 - startup._elapsed)
+	check(startup.adrift_label.text in [FlightStartup.adrift_counter(opening_time),
+		FlightStartup.adrift_counter(Time.get_datetime_dict_from_system(true))],
+		"the counter settles on the real elapsed time since launch")
+	check(car.position.distance_to(car_early) < 12.0, "the lonely frame stays nearly still")
+	check(synth.story_level("story_hum") > 0.0, "a faint cabin hum replaces the broadcast")
+	check(startup.dashboard_lines[0].text == "DESTINATION: NOT SET"
+		and startup.dashboard_lines[1].text == "RETURN ROUTE: NOT FOUND",
+		"the dashboard uses the exact navigation copy")
+	check(startup.dashboard_lines[0].modulate.a == 0.0, "the dashboard waits for the counter")
+	startup._process(FlightStartup.DASHBOARD_TIMES[0] - startup._elapsed)
+	check(startup.dashboard_lines[0].modulate.a == 1.0 and startup.dashboard_lines[1].modulate.a == 0.0,
+		"destination appears before the return route")
+	startup._process(FlightStartup.DASHBOARD_TIMES[1] - startup._elapsed)
+	check(startup.dashboard_lines[1].modulate.a == 1.0, "the dashboard completes sequentially")
+	check(FlightStartup.ADRIFT_DURATION - FlightStartup.DASHBOARD_TIMES[1] >= 3.0,
+		"the completed dashboard holds for about three seconds")
+	check(synth.story_level("story_static") == 0.0, "the completed dashboard holds in quiet")
+	startup._process(FlightStartup.ADRIFT_DURATION - 0.05 - startup._elapsed)
+	check(startup.cutscene == FlightStartup.Scene.ADRIFT and synth.story_level("story_static") > 0.0
+		and synth.story_level("story_static") < 0.25,
+		"a faint radio crackle arrives before the picture changes")
+	var adrift_end := car.position
+	_play_shot(startup, FlightStartup.Scene.ADRIFT)
+	# 3. A way home.
+	check(startup.cutscene == FlightStartup.Scene.RETURN_NEWS, "the lonely beat gives way to a new signal")
+	var static_overlay := startup.find_child("SignalStatic", true, false) as Control
+	var broadcast := startup.find_child("NewsBroadcast", true, false).get_parent().get_parent() as Control
+	check(static_overlay != null and static_overlay.visible and broadcast.modulate.a < 0.5
+		and synth.story_level("story_static") > 0.0,
+		"radio static comes before the picture")
+	anchor = startup.find_child("NewsAnchor", true, false) as TextureRect
+	feature = startup.find_child("NewsFeature", true, false) as TextureRect
+	badge = startup.find_child("NewsBadgeText", true, false) as Label
+	check(anchor.texture.resource_path.ends_with("newscaster2.png")
+		and feature.texture.resource_path.ends_with("roadster3.png") and badge.text == "YEARS LATER",
+		"the second newsroom shot keeps its anchor and flying-car inset under a YEARS LATER label")
+	check(_caption_text(startup, 0) == "TESLOP announces rocket-powered cars."
+		and _caption_text(startup, 1) == "Existing owners may receive the upgrade through a software update.",
+		"the return broadcast captions use the exact copy")
+	startup._process(FlightStartup.SIGNAL_RESOLVE + 0.05)
+	check(not static_overlay.visible and broadcast.modulate.a == 1.0
+		and synth.story_level("story_static") == 0.0 and synth.story_level("story_broadcast") > 0.0,
+		"the static resolves into the broadcast")
+	startup._process(FlightStartup.RETURN_CAPTION_TIMES[1] + 0.3 - startup._elapsed)
+	var owners := startup.captions[1] as RichTextLabel
+	check(_caption_shown(startup, 1) and owners.visible_characters == "Existing owners".length(),
+		"\"Existing owners\" gets its own beat")
+	startup._process(FlightStartup.OWNERS_BEAT)
+	check(owners.visible_characters == -1, "the upgrade sentence completes")
+	_play_shot(startup, FlightStartup.Scene.RETURN_NEWS)
+	check(startup.cutscene == FlightStartup.Scene.ELIGIBLE, "the report cuts back to the roadster")
+	check(startup.adrift_car.position.distance_to(adrift_end) < 2.0,
+		"the eligibility shot reuses the lonely composition")
+	var stale := startup.find_child("DashboardStale", true, false) as Label
+	check(stale.visible and stale.text == "RETURN ROUTE: NOT FOUND" and not startup.dashboard_lines[0].visible,
+		"at first, nothing has changed")
+	startup._process(FlightStartup.ELIGIBLE_TIME)
+	check(startup.dashboard_lines[0].visible and startup.dashboard_lines[0].text == "YOUR VEHICLE IS ELIGIBLE."
+		and not stale.visible, "the dashboard lights up with the eligibility notice alone")
+	check(synth.story_level("story_hum") > 0.0 and synth.story_level("story_broadcast") == 0.0,
+		"the cabin sound returns under the confirmation")
+	check(FlightStartup.ELIGIBLE_DURATION - FlightStartup.ELIGIBLE_TIME >= 2.0,
+		"the eligibility notice holds for about two seconds")
+	_play_shot(startup, FlightStartup.Scene.ELIGIBLE)
+	# 4. Hope, then the catch.
+	check(startup.cutscene == FlightStartup.Scene.UPDATE and startup.adrift_car == null,
+		"eligibility leads into the systems update")
+	var logos := {}
+	while startup._elapsed < FlightStartup.UPDATE_BOOT:
+		logos[startup.update_logo.accessibility_name] = true
+		check(startup.update_lines[0].modulate.a == 0.0, "the thrusters wait for the update")
+		startup._process(0.1)
+	check(logos.has("TESLOP") and logos.has("STARLEAK") and logos.has("SPACEFLEX"),
+		"the condensed update keeps the recognizable branding")
+	check(startup.update_progress.value == 100.0 and FlightStartup.THRUSTERS_TIME <= 5.5,
+		"the progress indicator completes within the five-second update")
+	startup._process(FlightStartup.THRUSTERS_TIME - startup._elapsed)
+	check(startup.update_lines[0].text == "ROCKET THRUSTERS: ONLINE" and startup.update_lines[0].modulate.a == 1.0
+		and startup.update_lines[1].modulate.a == 0.0, "the thrusters come online as good news first")
+	startup._process(FlightStartup.BRAKES_TIME - startup._elapsed)
+	check(startup.update_lines[1].text == "BRAKES: NOT SUPPORTED" and startup.update_lines[1].modulate.a == 1.0,
+		"then the brakes limitation")
+	_play_shot(startup, FlightStartup.Scene.UPDATE)
+	check(startup.cutscene == FlightStartup.Scene.TERMINAL and synth._story_music_target == 1.0,
+		"the mission arrives as the music returns")
+	var greeting := startup.find_child("MissionGreeting", true, false) as Label
+	var come_home := startup.find_child("MissionComeHome", true, false) as Label
 	var message := startup.find_child("HomeMessage", true, false) as Label
-	check(startup.mission_message.visible and message.text.contains("Your SHIFT is up")
-		and message.text.contains("Starlunk") and message.text.contains("Come home"),
-		"the installed upgrade turns the one-way launch into a return mission")
-	startup._process(13.0)
-	check(startup.stage == "terminal" and completion.count == 0,
-		"the mission message remains visible for a full reading interval")
-	startup._process(1.0)
-	startup._process(20.0)
-	check(completion.count == 1, "the story finishes exactly once")
+	check(greeting.text == "Your shift is up, Starman." and come_home.text == "Come home."
+		and message.text == "Collect some Starleak debris along the way. Anol Musk will appreciate this.",
+		"the mission uses the exact copy")
+	startup._process(FlightStartup.MISSION_TIMES[1] + 0.1)
+	check(come_home.modulate.a == 1.0 and message.modulate.a == 0.0,
+		"\"Come home.\" gets its own beat before the obligation")
+	startup._process(FlightStartup.MISSION_TIMES[2] - startup._elapsed)
+	check(message.modulate.a == 1.0 and completion.count == 0, "the obligation follows")
+	startup._process(FlightStartup.MISSION_READY + FlightStartup.REPLY_HOLD - startup._elapsed - 0.2)
+	check(completion.count == 0, "the completed mission holds long enough to read")
+	startup._process(0.3)
+	check(completion.count == 1 and startup.cutscene == FlightStartup.Scene.COMPLETE
+		and synth.story_level("story_hum") == 0.0,
+		"the uninterrupted opening finishes exactly once and releases its sound")
 	startup.free()
+	# Muted playback keeps every caption and beat.
+	var muted := ArcadeAudioProfile.defaults()
+	muted.mute = true
+	synth.apply_settings(muted)
 	startup = FlightStartup.new()
-	startup.reduced_motion = true
+	startup.audio = synth
 	root.add_child(startup)
 	startup.set_process(false)
-	space = startup.find_child("SpaceDrift", true, false) as FlightStartup.SpaceDrift
-	car_position = space.car.position
-	space._process(3.0)
-	check(not space.is_processing() and space.car.position == car_position and is_zero_approx(space._time),
-		"reduced motion keeps both the introductory car and starfield static")
-	startup._process(8.0)
-	startup._process(8.0)
-	check(startup.stage == "transmission", "the broadcast advances to Starman before the installer")
-	startup._process(9.0)
-	check(startup.stage == "terminal" and startup.download_progress.value == 100
-		and startup.output.text.ends_with("Thrusters enabled") and startup.mission_message.visible,
-		"reduced motion shows the completed download, installation notes, and mission without animation")
-	startup._process(25.0)
-	check(startup.stage == "terminal", "reduced motion preserves the transmission reading interval")
+	startup._process(FlightStartup.LAUNCH_CAPTION_TIMES[1])
+	check(_caption_shown(startup, 0) and _caption_shown(startup, 1),
+		"muted playback still presents the broadcast as captions")
+	muted.mute = false
+	muted.sound_story_broadcast_enabled = false
+	synth.apply_settings(muted)
+	startup._process(0.1)
+	check(synth.story_level("story_broadcast") == 0.0, "a disabled story sound stays silent")
+	synth.apply_settings(ArcadeAudioProfile.defaults())
+	startup.continue_scene()
 	startup._process(1.0)
-	check(startup.stage == "complete", "reduced-motion story reaches the menu automatically")
+	check(synth.story_level("story_static") > 0.0, "advancing mid-broadcast still bridges with static")
+	startup.continue_scene()
+	startup._process(0.05)
+	check(synth.story_level("story_hum") == 0.0, "advancing early drops the outgoing scene's sound")
+	startup.skip_to_end()
+	check(startup.cutscene == FlightStartup.Scene.COMPLETE and synth.story_level("story_static") == 0.0
+		and synth.story_level("story_broadcast") == 0.0 and synth._story_music_target == 1.0,
+		"skipping stops story audio and restores the music")
+	startup.free()
+	# Reduced motion settles each shot without drift, flicker, roll, or typing.
+	startup = FlightStartup.new()
+	startup.reduced_motion = true
+	startup.touch_controls = true
+	root.add_child(startup)
+	startup.set_process(false)
+	ticker = startup.find_child("NewsTicker", true, false) as Label
+	check(_caption_shown(startup, 0) and _caption_shown(startup, 1),
+		"reduced motion shows the complete broadcast captions")
+	startup._process(3.0)
+	check(ticker.position.x == 0.0 and ticker.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART
+		and startup.find_child("NewsTickerRepeat", true, false) == null,
+		"reduced motion shows the full headline without ticker movement")
+	glass = startup.find_child("BroadcastCRT", true, false) as ColorRect
+	check(glass != null and not (glass.material as ShaderMaterial).get_shader_parameter("tracking_enabled"),
+		"reduced motion keeps the static glass and scanlines")
+	_play_shot(startup, FlightStartup.Scene.LAUNCH_NEWS)
+	check(startup.cutscene == FlightStartup.Scene.ADRIFT, "reduced motion still runs uninterrupted")
+	var still := startup.adrift_car.position
+	check(startup.dashboard_lines[1].modulate.a == 1.0
+		and startup.adrift_label.text == FlightStartup.adrift_counter(Time.get_datetime_dict_from_system(true)),
+		"reduced motion shows the settled counter and dashboard")
+	startup._process(4.0)
+	check(startup.adrift_car.position == still, "reduced motion holds the roadster still")
+	_play_shot(startup, FlightStartup.Scene.ADRIFT)
+	check(not startup.find_child("SignalStatic", true, false).visible
+		and (startup.captions[1] as RichTextLabel).visible_characters == -1,
+		"reduced motion replaces static flicker with the settled report")
+	_play_shot(startup, FlightStartup.Scene.RETURN_NEWS)
+	check(startup.dashboard_lines[0].visible, "reduced motion shows the eligibility notice")
+	_play_shot(startup, FlightStartup.Scene.ELIGIBLE)
+	check(startup.update_progress.value == 100.0 and startup.update_lines[1].modulate.a == 1.0,
+		"reduced motion shows the completed update")
+	var next_scene := startup.find_child("NextScene", true, false) as Button
+	check(next_scene.visible, "touch mode offers Next Scene")
+	next_scene.pressed.emit()
+	check(startup.cutscene == FlightStartup.Scene.TERMINAL
+		and (startup.find_child("HomeMessage", true, false) as Label).modulate.a == 1.0,
+		"reduced motion shows the mission immediately")
+	startup.space_changed(true)
+	check(startup.cutscene == FlightStartup.Scene.COMPLETE, "reduced-motion story completes with SPACE")
+	startup.free()
+	startup = FlightStartup.new()
+	startup.broadcast_crt_enabled = false
+	root.add_child(startup)
+	check(startup.find_child("BroadcastCabinet", true, false) != null
+		and startup.find_child("BroadcastCRT", true, false) == null,
+		"high contrast keeps the TV cabinet with a clear picture and ticker")
+	startup.free()
+	check(FlightStartup.adrift_counter({"year": 2018, "month": 2, "day": 6, "hour": 20, "minute": 45, "second": 1})
+		== "0 YEARS  0 MONTHS  0 DAYS", "the counter starts at the launch timestamp")
+	check(FlightStartup.adrift_counter({"year": 2020, "month": 3, "day": 6, "hour": 20, "minute": 44, "second": 59})
+		== "2 YEARS  0 MONTHS  28 DAYS", "the counter handles leap-year February")
+	check(FlightStartup.adrift_counter({"year": 2026, "month": 11, "day": 28, "hour": 12, "minute": 0, "second": 0})
+		== "8 YEARS  9 MONTHS  21 DAYS", "the counter reads years, months, and days")
+	synth.free()
+	await process_frame
+
+func _test_cutscene_controls() -> void:
+	for scene in range(FlightStartup.Scene.COMPLETE):
+		var story := FlightStartup.new()
+		story.cutscene = scene as FlightStartup.Scene
+		root.add_child(story)
+		story.set_process(false)
+		check(story.skip_hint.visible and story.skip_hint.text == FlightStartup.SKIP_HINT,
+			"scene %d shows the next/hold-to-skip hint before its first update" % scene)
+		story.space_changed(true)
+		check(story.cutscene == scene + 1, "a fresh Space immediately advances scene %d" % scene)
+		story.space_changed(true)
+		check(story.cutscene == scene + 1, "holding Space advances only one scene")
+		story.free()
+	var story := FlightStartup.new()
+	root.add_child(story)
+	story.set_process(false)
+	var completions := {"count": 0}
+	story.finished.connect(func() -> void: completions.count += 1)
+	story.escape_changed(true)
+	story._process(0.3)
+	check(completions.count == 0 and story.skip_hint.text.contains("%") and is_equal_approx(story._escape_held, 0.3),
+		"a short Escape hold shows progress without skipping")
+	story.release_keys()
+	story._process(2.0)
+	check(completions.count == 0 and story._escape_held == 0.0,
+		"focus loss cancels the Escape hold")
+	story.escape_changed(true)
+	story._process(0.4)
+	story.escape_changed(false)
+	story.escape_changed(true)
+	story._process(0.4)
+	check(completions.count == 0, "separate short Escape holds do not accumulate")
+	story._process(0.4)
+	story.skip_to_end()
+	check(completions.count == 1 and story.cutscene == FlightStartup.Scene.COMPLETE,
+		"a continuous 0.8-second Escape hold skips the entire intro exactly once")
+	story.free()
+	story = FlightStartup.new()
+	story.touch_controls = true
+	root.add_child(story)
+	story.set_process(false)
+	check(story._next_button.visible and story.skip_hint.text.contains("TAP SKIP"),
+		"touch Next Scene and Skip instructions are available immediately")
+	story._next_button.pressed.emit()
+	check(story.cutscene == FlightStartup.Scene.ADRIFT, "touch Next Scene advances without waiting")
+	story.free()
+
+func _scene_key(game: Node, code: Key, echo := false) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.pressed = true
+	event.echo = echo
+	game._input(event)
+	event.pressed = false
+	event.echo = false
+	game._input(event)
+
+func _test_scene_arrow_navigation() -> void:
+	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate() as CRTDisplay
+	var game := display.get_node("Source/Game")
+	game.progress.save_path = temporary_save + "-arrows"
+	root.add_child(display)
+	game.set_process(false)
+	game.set_physics_process(false)
+	game._start_intro()
+	var story := game.ui.root.get_child(0) as FlightStartup
+	story.set_process(false)
+	_scene_key(game, KEY_LEFT)
+	check(story.cutscene == FlightStartup.Scene.LAUNCH_NEWS, "left at the first story scene does not wrap")
+	_scene_key(game, KEY_RIGHT)
+	check(story.cutscene == FlightStartup.Scene.ADRIFT, "right advances to the next story scene")
+	_scene_key(game, KEY_RIGHT, true)
+	check(story.cutscene == FlightStartup.Scene.ADRIFT, "arrow-key repeat does not skip story scenes")
+	_scene_key(game, KEY_RIGHT)
+	check(story.cutscene == FlightStartup.Scene.RETURN_NEWS, "a fresh right arrow advances one more scene")
+	_scene_key(game, KEY_LEFT)
+	check(story.cutscene == FlightStartup.Scene.ADRIFT and story.adrift_car != null,
+		"left returns to the previous story scene and rebuilds it")
+	for i in range(4):
+		_scene_key(game, KEY_RIGHT)
+	check(story.cutscene == FlightStartup.Scene.TERMINAL, "right reaches the installer without waiting")
+	if story.cutscene == FlightStartup.Scene.TERMINAL:
+		story._process(12.0)
+		if story.editing_identity():
+			_scene_key(game, KEY_LEFT)
+			check(story.cutscene == FlightStartup.Scene.TERMINAL and story.editing_identity(),
+				"arrows cannot leave the story while the username form owns input")
+			story.identity_prompt._dismiss_security_notice()
+			story.identity_prompt.username.text = "ScenePilot"
+			story.identity_prompt.username.text_submitted.emit("ScenePilot")
+			_scene_key(game, KEY_LEFT)
+			_scene_key(game, KEY_RIGHT)
+			story._process(12.0)
+			check(story.identity_confirmed and not story.editing_identity() and story._reply_slot.visible,
+				"revisiting the installer retains the confirmed pilot and reply")
+		else:
+			check(false, "the installer opened username entry")
+	display.free()
+	await process_frame
+	if FileAccess.file_exists(temporary_save + "-arrows"):
+		DirAccess.remove_absolute(temporary_save + "-arrows")
+
+func _test_inline_installation_identity() -> void:
+	var pilot := StubPilot.new()
+	root.add_child(pilot)
+	var startup := FlightStartup.new()
+	startup.pilot = pilot
+	startup.cutscene = FlightStartup.Scene.TERMINAL
+	root.add_child(startup)
+	startup.set_process(false)
+	startup._process(FlightStartup.MISSION_READY - 0.1)
+	check(not startup.editing_identity(), "installer waits for the mission message before offering a reply")
+	startup._process(0.1)
+	check(startup.editing_identity() and startup.mission_message.visible,
+		"the mission message is followed by inline username entry")
+	check(startup.find_child("FlightInstructions", true, false) == null,
+		"the installer omits the flight-control heading and both instruction lines")
+	if not startup.editing_identity():
+		startup._process(FlightStartup.MISSION_READY)
+	var prompt := startup.identity_prompt
+	check(prompt.get("inline_entry") == true and is_instance_valid(prompt.security_notice)
+		and prompt.security_notice.get_parent() == startup,
+		"the reply field is inline, while its explanation uses a full-screen dialog")
+	var reply_heading := prompt.find_child("ReplyHeading", true, false) as Label
+	check(reply_heading != null and reply_heading.text == "Enter your GitHub username to reply:",
+		"the username entry asks for a GitHub username to reply")
+	if is_instance_valid(prompt.security_notice):
+		prompt._dismiss_security_notice()
+	prompt.username.text = "@ScenePilot"
+	prompt.username.caret_column = prompt.username.text.length()
+	prompt.username.text_changed.emit(prompt.username.text)
+	check(prompt.username.text == "ScenePilot" and prompt.find_child("UsernamePrefix", true, false) != null,
+		"a pasted @ is represented by the fixed username prefix")
+	prompt.username.text_submitted.emit(prompt.username.text)
+	var terminal_prompt := startup.find_child("TerminalPrompt", true, false) as Label
+	check(startup.identity_confirmed and not startup.editing_identity() and pilot.login == "ScenePilot",
+		"Enter accepts the username once and stores only the normalized handle")
+	check(terminal_prompt != null and terminal_prompt.text == "ScenePilot@roadsterv1:~$",
+		"the terminal shell prompt replaces starman with the accepted username")
+	check(pilot.requested_username.is_empty(), "inline entry does not require a GitHub request")
+	var reply := startup.get("reply_text") as Label
+	var sender := startup.get("reply_sender") as Label
+	check(reply != null and reply.visible_characters == 0 and sender != null
+		and sender.text == "Message from @ScenePilot:", "accepting a username starts typing a reply from that user")
+	startup._process(0.5)
+	check(reply != null and reply.visible_characters > 0 and reply.visible_characters < reply.text.length(),
+		"the user reply is typed progressively rather than appearing all at once")
+	startup._process(6.0)
+	check(reply != null and reply.visible_characters == reply.text.length()
+		and reply.text == "You got it, sir! Smoke me a kipper. I'll be back for breakfast.",
+		"the completed typed reply contains the requested message")
+	startup.free()
+	startup = FlightStartup.new()
+	startup.pilot = pilot
+	startup.cutscene = FlightStartup.Scene.TERMINAL
+	root.add_child(startup)
+	startup.set_process(false)
+	startup._process(12.0)
+	check(startup.identity_confirmed and not startup.editing_identity()
+		and startup.terminal_prompt.text == "ScenePilot@roadsterv1:~$"
+		and startup.reply_sender.text == "Message from @ScenePilot:"
+		and startup.reply_text.visible_characters == 0,
+		"a known pilot starts the installer reply without another username prompt")
+	startup._process(0.5)
+	check(startup.reply_text.visible_characters > 0
+		and startup.reply_text.visible_characters < startup.reply_text.text.length(),
+		"the remembered pilot's automatic reply still types progressively")
+	startup.free()
+	pilot.guest("Starman")
+	startup = FlightStartup.new()
+	startup.pilot = pilot
+	startup.reduced_motion = true
+	startup.cutscene = FlightStartup.Scene.TERMINAL
+	root.add_child(startup)
+	startup.set_process(false)
+	check(startup.editing_identity() and is_instance_valid(startup.identity_prompt.security_notice),
+		"Reduced Motion still explains username entry in a dialog")
+	startup.identity_prompt._dismiss_security_notice()
+	startup.identity_prompt.username.text = "@"
+	startup.identity_prompt.username.text_submitted.emit("@")
+	check(pilot.login.is_empty() and startup.terminal_prompt.text == "starman@roadsterv1:~$",
+		"an empty handle with only an optional @ retains the Starman guest prompt")
+	var static_reply := startup.get("reply_text") as Label
+	check(static_reply != null and static_reply.visible_characters == -1,
+		"Reduced Motion displays the whole reply without a typing animation")
+	startup.free()
+	startup = FlightStartup.new()
+	startup.pilot = pilot
+	startup.cutscene = FlightStartup.Scene.TERMINAL
+	root.add_child(startup)
+	startup.set_process(false)
+	startup._process(12.0)
+	startup.identity_prompt._cancel()
+	check(startup.editing_identity() and not is_instance_valid(startup.identity_prompt.security_notice),
+		"the first Escape dismisses the explanation without cancelling reply entry")
+	startup.identity_prompt._cancel()
+	check(startup.identity_confirmed and not startup._reply_slot.visible,
+		"cancelling username entry does not send a reply on the user's behalf")
 	startup.free()
 	pilot.free()
-	await process_frame
 
 func _test_campaign_prompt() -> void:
 	var pilot := StubPilot.new()
@@ -1121,7 +1893,8 @@ func _test_campaign_prompt() -> void:
 		var notice_text := ""
 		for label: Node in security_notice.find_children("*", "Label", true, false):
 			notice_text += (label as Label).text
-		check(notice_text == "Security notice: Enter your GitHub username to show your avatar on the high score table. No need to actually log in.",
+		check(notice_text == CampaignPilotPrompt.SECURITY_NOTICE and notice_text.contains("and in the landing finale")
+			and notice_text.contains("Don't worry - you don't need to log in or share your password."),
 			"the security dialog contains only the requested explanation")
 		prompt.username.text_submitted.emit(prompt.username.text)
 		check(prompt.stage == "identify", "the security dialog prevents starting the campaign behind it")
@@ -1129,14 +1902,15 @@ func _test_campaign_prompt() -> void:
 		check(not is_instance_valid(prompt.find_child("SecurityNotice", true, false))
 			and prompt.username.has_focus() and prompt.stage == "identify",
 			"Escape dismisses only the notice and returns focus to username entry")
-	check(FlightProgress.default_settings().color_scheme == "solarflare",
-		"new pilots start with Solar Flare")
+	check(FlightProgress.default_settings().color_scheme == "defaultamber",
+		"new pilots start with Default Amber")
 	var solar := FlightPalette.new("solarflare")
 	check(solar.background.v > Color("#160B08").v and solar.primary.v == 1.0,
 		"Solar Flare raises ambient brightness while keeping bright highlights")
 	var prefix := prompt.find_child("UsernamePrefix", true, false) as Label
-	check(prefix != null and prefix.text == "@" and prefix.get_parent() == prompt.username.get_parent(),
-		"username entry has a separate persistent @ prefix")
+	var mark := prompt.find_child("GitHubMark", true, false) as TextureRect
+	check(prefix != null and prefix.text == "@" and mark != null and mark.texture != null,
+		"username entry displays a fixed @ and GitHub mark")
 	prompt.username.text = "Ab@_./ éC-7"
 	prompt.username.caret_column = 7
 	prompt.username.text_changed.emit(prompt.username.text)
@@ -1144,7 +1918,7 @@ func _test_campaign_prompt() -> void:
 		"username edits strip unsupported characters and preserve the insertion position")
 	prompt._web_username_changed(["@" + "a".repeat(39) + "!"])
 	check(prompt.username.text == "a".repeat(39),
-		"browser paste sanitizes before limiting the GitHub handle to 39 characters")
+		"browser paste removes a redundant @ while limiting the handle to 39 characters")
 	check(pilot.requested_username.is_empty(),
 		"username entry does not wait for a GitHub request")
 	var prompt_text := ""
@@ -1155,10 +1929,11 @@ func _test_campaign_prompt() -> void:
 		and not prompt_text.contains("Online scores require"),
 		"pilot entry omits the disclaimer and blocks of instructions")
 	var entry_buttons := prompt.find_children("*", "Button", true, false)
-	check(entry_buttons.size() == 1 and (entry_buttons[0] as Button).text == "PLAY AS GUEST"
+	check(entry_buttons.size() == 2 and (entry_buttons[0] as Button).text == "ENTER"
+		and (entry_buttons[1] as Button).text == "PLAY AS GUEST INSTEAD"
 		and prompt.find_child("PilotHeading", true, false) == null
 		and prompt.username.placeholder_text.to_upper().contains("ENTER"),
-		"pilot entry offers only a username with an Enter hint and Play as Guest")
+		"pilot entry offers Enter and a secondary guest action")
 	for handle: String in ["@elonmusk", "@ELONMUSK", " ElonMusk "]:
 		prompt.username.text = handle
 		prompt.username.text_changed.emit(handle)
@@ -1177,7 +1952,7 @@ func _test_campaign_prompt() -> void:
 		"editing an invalid name clears the error and retains the special greeting")
 	var completion := {"count": 0}
 	prompt.finished.connect(func() -> void: completion.count += 1)
-	prompt.username.text_submitted.emit(prompt.username.text)
+	(entry_buttons[0] as Button).pressed.emit()
 	prompt.username.text_submitted.emit(prompt.username.text)
 	check(completion.count == 1 and pilot.login == "elonmusk",
 		"Enter retains the username and repeated submission cannot launch twice")
@@ -1188,7 +1963,7 @@ func _test_campaign_prompt() -> void:
 	check(prompt.username.text == "elonmusk",
 		"starting another campaign can immediately reuse the prefilled name")
 	prompt._dismiss_security_notice()
-	(prompt.find_children("*", "Button", true, false)[0] as Button).pressed.emit()
+	(prompt.find_child("GuestButton", true, false) as Button).pressed.emit()
 	check(not pilot.eligible and pilot.avatar == null, "campaign guest play clears the previous avatar and remains offline")
 	prompt.free()
 	prompt = CampaignPilotPrompt.new()
@@ -1366,7 +2141,7 @@ func _test_mastery_and_courses() -> void:
 	check(mastery.finish and mastery.stars and mastery.time and mastery.fuel and mastery.burns
 		and float(loaded.data.records["0"].time) == 12
 		and float(loaded.data.records["0"].all_stars_time) == 40
-		and float(loaded.data.records["0"].all_stars_ghost[0][1]) == 400,
+		and float(loaded.pilot_record(0).all_stars_ghost[0][1]) == 400,
 		"independent attempts union mastery and keep fastest time separate from all-stars ghost: %s" % mastery)
 	var before := JSON.stringify(loaded.data)
 	for mode: String in ["practice", "incomplete", "endless"]:
@@ -1596,9 +2371,9 @@ func _test_campaign() -> void:
 					replay.step(DT, (bits & 1) != 0, (bits & 2) != 0)
 				check(replay.state == FlightWorld.State.COMPLETE and replay.collected_count() == 3,
 					"flight %02d replays its three-star completion using only the two input bits" % (index + 1))
-				check(w.medal() == "GOLD", "flight %02d has an achievable gold target on its measured all-star route" % (index + 1))
+				check(w.goals().time, "flight %02d has an achievable par time on its measured all-star route" % (index + 1))
 				artifacts[str(index + 1)] = {"time": w.elapsed, "fuel": w.fuel,
-					"medal_times": w.level.medal_times, "inputs": trace}
+					"par_time": w.level.par, "inputs": trace}
 				print("FLIGHT %02d: %.2fs / %.1f%% fuel / %d thrusts / %d stars" % [
 					index + 1, w.elapsed, w.fuel, w.thrust_activations, w.collected_count()])
 				break
@@ -1717,7 +2492,7 @@ func _test_flow_records() -> void:
 	check(not result.new_best and result.previous_time == 20.0 and store.record_for(22).seed == 2,
 		"the current maze summary retains its seed-specific best")
 	store.data.records["0"] = {"time": 1.0, "score": 999999, "thrusts": 1,
-		"stars": 3, "medal": "GOLD", "efficient": true}
+		"stars": 3, "efficient": true}
 	store.data.unlocked = 23
 	store.save()
 	store.load_save()
@@ -1768,6 +2543,7 @@ func _test_open_flight_log() -> void:
 		game._on_action("title", 0)
 		game._on_action("levels", 0)
 	game._on_action("level", game.levels.size() - 1)
+	check(game.ui.screen == "pilot", "selecting the final flight offers username or guest confirmation")
 	(game.ui.root.get_child(0) as CampaignPilotPrompt)._guest()
 	check(game.level_index == game.levels.size() - 1 and game.screens == ["game"] and not game.world.practice,
 		"the new final flight launches normally without prior unlocks")
@@ -1796,7 +2572,7 @@ func _test_open_flight_log() -> void:
 			"new flight records and progression survive save reload")
 	if game.levels.size() >= 23:
 		game.progress.data.records["22"] = {"time": 1.0, "score": 0, "thrusts": 0,
-			"stars": 3, "medal": "GOLD", "efficient": true,
+			"stars": 3, "efficient": true,
 			"ghost": [[0.0, 650.0, 600.0, 0.0]],
 			"all_stars_ghost": [[0.0, 650.0, 600.0, 0.0]]}
 		game._launch(22, false, 42)
@@ -1888,7 +2664,7 @@ func _test_procedural_course() -> void:
 		check(w.state == FlightWorld.State.COMPLETE and w.collected_count() == 3,
 			"procedural seed %d completes its all-star route with real inputs (%s, %.1fs, %.1f%% fuel)" % [
 				seed_value, FlightWorld.State.keys()[w.state], w.elapsed, w.fuel])
-		check(w.medal() == "GOLD", "procedural seed %d has achievable layout-adjusted medal targets" % seed_value)
+		check(w.goals().time, "procedural seed %d has an achievable layout-adjusted par time" % seed_value)
 		var length := 0.0
 		var previous: Vector2 = w.level.start
 		for point: Vector2 in w.level.star_route:
@@ -1989,6 +2765,294 @@ func _test_opening_routes() -> void:
 	coach.pilot.free()
 	coach.free()
 
+func _test_controls_settings() -> void:
+	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate() as CRTDisplay
+	var game := display.get_node("Source/Game")
+	game.progress.save_path = temporary_save
+	root.add_child(display)
+	game.set_process(false)
+	game.set_physics_process(false)
+	game._on_action("settings", 0)
+	var last_tab: Button = game.ui.buttons[FlightInterface.SETTINGS_CATEGORIES.size() - 1]
+	check(last_tab.text == "CONTROLS" and last_tab.get_meta("action_value") == FlightInterface.SettingsCategory.CONTROLS,
+		"Controls is the rightmost settings tab")
+	check(game.ui.settings_category == FlightInterface.SettingsCategory.AUDIO,
+		"settings continues to open on Audio initially")
+	game.ui.focus_setting("settings_category", FlightInterface.SettingsCategory.CONTROLS)
+	game.ui.confirm()
+	check(game.ui.settings_category == FlightInterface.SettingsCategory.CONTROLS, "the Controls tab opens its bindings")
+	var rows: Array[Button] = []
+	for button: Button in game.ui.buttons:
+		if button.get_meta("action", "") == "control_rebind":
+			rows.append(button)
+	check(rows.size() == 2, "Controls has two selectable boost bindings")
+	if rows.size() != 2:
+		display.queue_free()
+		await process_frame
+		return
+	check(rows[0].accessibility_name.contains("LEFT BOOST") and rows[0].accessibility_name.contains("LEFT SHIFT"),
+		"left boost displays Left Shift")
+	check(rows[1].accessibility_name.contains("RIGHT BOOST") and rows[1].accessibility_name.contains("RIGHT SHIFT"),
+		"right boost displays Right Shift")
+	var original_settings: Dictionary = game.progress.data.settings.duplicate(true)
+	rows[0].pressed.emit()
+	var alert: Node = game.ui.root.find_child("ControlsAlert", true, false)
+	check(alert != null and game.screens == ["title", "settings", "controls_alert"],
+		"activating a binding opens an alert over settings")
+	if alert != null:
+		var message_found := false
+		for label: Node in alert.find_children("*", "Label", true, false):
+			message_found = message_found or (label as Label).text.contains("Press a letter")
+		check(message_found, "the binding prompt explains supported keys")
+		check(game.ui.buttons.size() == 1 and game.ui.buttons[0].text == "CANCEL",
+			"the capture dialog has a cancel button")
+		var key := InputEventKey.new()
+		key.physical_keycode = KEY_A
+		key.keycode = KEY_A
+		key.pressed = true
+		display._input(key)
+		check(game.progress.data.settings.get("boost_left") == "KeyA", "pressing A saves the left boost binding")
+		check(game.screens == ["title", "settings"] and game.ui.root.find_child("ControlsAlert", true, false) == null,
+			"rebinding closes capture without leaving settings")
+		check(game.ui.buttons[game.ui.selected].get_meta("action", "") == "control_rebind"
+			and game.ui.buttons[game.ui.selected].get_meta("action_value", -1) == 0,
+			"dismissing the alert restores focus to the selected binding")
+		game.ui.focus_setting("control_rebind", 1)
+		game._key_changed(1, true)
+		game._key_changed(1, false)
+		check(game.ui.root.find_child("ControlsAlert", true, false) != null,
+			"Right Shift can also open the right-boost alert")
+		_menu_key(display, KEY_ESCAPE)
+		check(game.screens == ["title", "settings"] and game.ui.root.find_child("ControlsAlert", true, false) == null,
+			"Escape dismisses the alert instead of leaving settings")
+		check(game.ui.buttons[game.ui.selected].get_meta("action_value", -1) == 1,
+			"Escape returns focus to the right-boost binding")
+	check(game.progress.data.settings.get("boost_right") == "ShiftRight", "cancelling keeps the old right binding")
+	game._on_action("control_rebind", 1)
+	_menu_key(display, KEY_A)
+	check(game.screens.back() == "controls_alert", "duplicate boost bindings are rejected")
+	_menu_key(display, KEY_D)
+	check(game.progress.data.settings.get("boost_right") == "KeyD", "D binds the right boost")
+	var restored := FlightProgress.new()
+	restored.save_path = temporary_save
+	restored.load_save()
+	check(restored.data.settings.get("boost_left") == "KeyA" and restored.data.settings.get("boost_right") == "KeyD",
+		"both boost bindings survive a save reload")
+	game._launch(0, false, 1982)
+	for first in [KEY_A, KEY_D]:
+		for released in [KEY_A, KEY_D]:
+			var other := KEY_D if first == KEY_A else KEY_A
+			var remaining := KEY_D if released == KEY_A else KEY_A
+			var event := InputEventKey.new()
+			event.pressed = true
+			event.physical_keycode = first
+			game._input(event)
+			check(game.left_down != game.right_down, "one rebound key activates one boost")
+			event.physical_keycode = other
+			game._input(event)
+			check(game.left_down and game.right_down, "rebound keys combine for thrust in either press order")
+			event.pressed = false
+			event.physical_keycode = released
+			game._input(event)
+			check(game.left_down == (remaining == KEY_A) and game.right_down == (remaining == KEY_D),
+				"releasing either rebound key preserves only the other boost")
+			event.physical_keycode = remaining
+			game._input(event)
+			check(not game.left_down and not game.right_down, "releasing both rebound keys coasts")
+	_menu_key(display, KEY_A)
+	game._lose_focus()
+	check(not game.left_down and not game.right_down, "focus loss clears rebound inputs")
+	game._on_action("title", 0)
+	game._on_action("settings", 0)
+	game._on_action("control_defaults", 0)
+	check(game.progress.data.settings == original_settings, "reset restores Shift controls without changing other preferences")
+	game.ui.touch_controls = true
+	game.ui.settings_view(game.progress.data.settings, FlightInterface.SettingsCategory.CONTROLS)
+	rows.clear()
+	for button: Button in game.ui.buttons:
+		if button.get_meta("action", "") == "control_rebind":
+			rows.append(button)
+	check(rows.size() == 2 and rows[0].accessibility_name.contains("LEFT HALF")
+		and rows[1].accessibility_name.contains("RIGHT HALF"),
+		"touch controls describe the corresponding screen halves")
+	display.queue_free()
+	await process_frame
+
+func _test_web_input_notice() -> void:
+	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate() as CRTDisplay
+	var game := display.get_node("Source/Game")
+	game.progress.save_path = temporary_save
+	root.add_child(display)
+	game.set_process(false)
+	game.set_physics_process(false)
+	game._start_boot()
+	game._finish_boot()
+	check(game.screens == ["title"] and not game._web_input_notice_shown,
+		"native boot never displays the web input warning")
+	game._show_web_input_notice()
+	check(game.screens == ["title", "web_input_notice"] and game.ui.buttons.size() == 1,
+		"the web warning is modal over the first title")
+	game._show_web_input_notice()
+	check(game.ui.root.find_children("WebInputNotice", "", true, false).size() == 1,
+		"the initial warning cannot stack twice")
+	game.ui.buttons[0].pressed.emit()
+	check(game.screens == ["title"], "acknowledging the web warning returns to the title")
+	game._show_web_input_notice()
+	check(game.screens == ["title"], "the warning stays dismissed when revisiting the menu")
+	display.queue_free()
+	await process_frame
+
+func _steer_key(game: Node, key: int, pressed: bool, echo := false, location := KEY_LOCATION_UNSPECIFIED) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = key
+	event.keycode = key
+	event.pressed = pressed
+	event.echo = echo
+	event.location = location
+	game._input(event)
+
+func _test_alt_steering() -> void:
+	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate() as CRTDisplay
+	var game := display.get_node("Source/Game")
+	game.progress.save_path = temporary_save
+	root.add_child(display)
+	game.set_process(false)
+	game.set_physics_process(false)
+	game._on_action("control_defaults", 0)
+	game.ui.web_input_notice()
+	var callout: Node = game.ui.root.find_child("WebInputNoticeHighlight", true, false)
+	var callout_text := ""
+	if callout != null:
+		for label: Node in callout.find_children("*", "Label", true, false):
+			callout_text += (label as Label).text
+	check(callout_text.contains("ARROW KEYS AND A / D ARE SUPPORTED") and callout_text.contains("SETTINGS > CONTROLS"),
+		"the Windows browser warning highlights arrow-key and A/D support and where to configure controls")
+	game._launch(0, false, 1982)
+	for pair: Array in [[KEY_LEFT, KEY_RIGHT], [KEY_A, KEY_D], [KEY_RIGHT, KEY_LEFT], [KEY_D, KEY_A]]:
+		_steer_key(game, pair[0], true)
+		check(game.left_down != game.right_down, "one steering key activates one side")
+		_steer_key(game, pair[0], true, true)
+		check(game.left_down != game.right_down, "a repeated steering keydown changes nothing")
+		_steer_key(game, pair[1], true)
+		check(game.left_down and game.right_down, "arrow keys and A/D combine for thrust")
+		_steer_key(game, pair[0], false)
+		check(game.left_down == (pair[1] in [KEY_LEFT, KEY_A]) and game.right_down == (pair[1] in [KEY_RIGHT, KEY_D]),
+			"releasing one steering key keeps the other side")
+		_steer_key(game, pair[1], false)
+		check(not game.left_down and not game.right_down, "releasing both steering keys coasts")
+	_steer_key(game, KEY_A, true)
+	_steer_key(game, KEY_LEFT, true)
+	_steer_key(game, KEY_A, false)
+	check(game.left_down, "A and Left Arrow share the left side until both are released")
+	_steer_key(game, KEY_LEFT, false)
+	check(not game.left_down, "releasing the last left key turns the left side off")
+	if not OS.has_feature("macos"):
+		_steer_key(game, KEY_SHIFT, true, false, KEY_LOCATION_LEFT)
+		_steer_key(game, KEY_A, true)
+		_steer_key(game, KEY_SHIFT, false, false, KEY_LOCATION_LEFT)
+		check(game.left_down, "releasing Left Shift keeps the left side while A is held")
+		_steer_key(game, KEY_A, false)
+		check(not game.left_down, "releasing A after Left Shift turns the left side off")
+	_steer_key(game, KEY_RIGHT, true)
+	game._lose_focus()
+	check(not game.left_down and not game.right_down and game._alt_held.is_empty(), "focus loss clears steering keys")
+	game._on_action("title", 0)
+	_steer_key(game, KEY_D, true)
+	check(not game.left_down and not game.right_down, "A/D never act as boosts in menus")
+	_steer_key(game, KEY_D, false)
+	display.queue_free()
+	await process_frame
+
+func _test_settings_categories() -> void:
+	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate() as CRTDisplay
+	var game := display.get_node("Source/Game")
+	game.progress.save_path = temporary_save
+	root.add_child(display)
+	game.set_process(false)
+	game.set_physics_process(false)
+	game._on_action("settings", 0)
+	game.ui.focus_setting("settings_category", FlightInterface.SettingsCategory.CAMERA)
+	check(game.ui.buttons[game.ui.selected].get_meta("action_value") == FlightInterface.SettingsCategory.CAMERA,
+		"native GUI focus keeps Shift confirmation aligned with the focused category")
+	game.ui.confirm()
+	check(game.ui.settings_category == FlightInterface.SettingsCategory.CAMERA,
+		"confirming a focused category opens that category")
+	var expected := [
+		["sfx", "music", "mute"],
+		["burn_in", "scanlines", "motion_blur", "curvature", "color_scheme"],
+		FlightDepth.OPTIONS.keys(),
+		["reduced_motion", "shake", "contrast"],
+		["ghost"],
+		[]]
+	for category in range(expected.size()):
+		game._on_action("settings_category", category)
+		var actual := []
+		for button: Button in game.ui.buttons:
+			if button.has_meta("setting_key"):
+				actual.append(button.get_meta("setting_key"))
+		check(actual == expected[category], "settings category %d contains only its related controls" % category)
+		check(game.screens == ["title", "settings"], "changing categories does not grow the screen stack")
+		if actual != expected[category] or actual.is_empty():
+			continue
+		var target: Button
+		for button: Button in game.ui.buttons:
+			if button.has_meta("setting_key"):
+				target = button
+		var key: String = target.get_meta("setting_key")
+		var previous: Variant = game.progress.data.settings[key]
+		game.ui.focus_option(game.ui.buttons.find(target))
+		game.ui.confirm()
+		await process_frame
+		check(game.progress.data.settings[key] != previous, "categorized control changes the correct saved preference: " + key)
+		check(game.ui.buttons[game.ui.selected].get_meta("setting_key", "") == key
+			and game.ui.buttons[game.ui.selected].has_focus(), "changing a setting retains row focus: " + key)
+		var saved := FlightProgress.new()
+		saved.save_path = temporary_save
+		saved.load_save()
+		check(saved.data.settings[key] == game.progress.data.settings[key], "categorized preference saves immediately: " + key)
+	game._on_action("settings_category", FlightInterface.SettingsCategory.AUDIO)
+	game._on_action("audio", 0)
+	game._on_action("audio_page", 3)
+	game._on_action("back", 0)
+	check(game.ui.screen == "audio" and game.ui.audio_page == 2,
+		"Back from sound tuning returns to the sound library")
+	game._on_action("back", 0)
+	check(game.ui.screen == "settings", "Back from the sound library returns to Audio settings")
+	game._on_action("settings_category", FlightInterface.SettingsCategory.DISPLAY)
+	game._on_action("crt", 0)
+	game._on_action("crt_page", 6)
+	game._on_action("back", 0)
+	check(game.ui.screen == "settings", "Back from CRT calibration returns to Display settings")
+	game._on_action("crt", 0)
+	game._on_action("settings_category", FlightInterface.SettingsCategory.GAMEPLAY)
+	check(game.screens == ["title", "settings"], "category navigation leaves detail screens without stale stack entries")
+	var footer := ""
+	for label: Label in game.ui.root.find_children("*", "Label", true, false):
+		footer += label.text + "\n"
+	check(footer.contains("TAB   next tab"), "settings footer tells players TAB changes the tab at the top")
+	var tab := InputEventKey.new()
+	tab.physical_keycode = KEY_TAB
+	tab.keycode = KEY_TAB
+	tab.pressed = true
+	game._input(tab)
+	check(game.ui.settings_category == FlightInterface.SettingsCategory.CONTROLS and game.screens == ["title", "settings"],
+		"TAB opens the next settings tab")
+	game._input(tab)
+	check(game.ui.settings_category == FlightInterface.SettingsCategory.AUDIO, "TAB wraps from the last tab to the first")
+	tab.shift_pressed = true
+	game._input(tab)
+	check(game.ui.settings_category == FlightInterface.SettingsCategory.CONTROLS, "Shift+TAB opens the previous tab")
+	tab.shift_pressed = false
+	game._on_action("settings_category", FlightInterface.SettingsCategory.DISPLAY)
+	game._on_action("crt", 0)
+	game._input(tab)
+	check(game.ui.settings_category == FlightInterface.SettingsCategory.CAMERA and game.screens == ["title", "settings"],
+		"TAB from CRT calibration moves to the next settings tab")
+	game._on_action("back", 0)
+	check(game.ui.screen == "title", "Back from a category returns to the original menu")
+	display.queue_free()
+	await process_frame
+
 func _test_interface_and_focus() -> void:
 	var scene := load("res://scenes/main.tscn") as PackedScene
 	var display := scene.instantiate() as CRTDisplay
@@ -2005,15 +3069,36 @@ func _test_interface_and_focus() -> void:
 		"story Shift presses cannot navigate the hidden main menu")
 	game._key_changed(1, true)
 	(game.ui.root.get_child(0) as FlightStartup)._process(0.9)
-	check((game.ui.root.get_child(0) as FlightStartup).cutscene == 0,
-		"game input routes both Shift keys to story skipping")
+	check((game.ui.root.get_child(0) as FlightStartup).cutscene == FlightStartup.Scene.LAUNCH_NEWS,
+		"game input no longer routes Shift keys to story skipping")
 	game._lose_focus()
 	var story := game.ui.root.get_child(0) as FlightStartup
-	story._process(8.0)
-	story._process(9.0)
-	check(game.screens.back() == "startup" and story.stage == "terminal",
-		"the restored installer runs after the cockpit transmission instead of opening the menu early")
-	story._process(26.0)
+	for duration: float in [1.0, 1.0, 1.0, 1.0, 1.0]:
+		story._process(duration)
+		var next := InputEventKey.new()
+		next.physical_keycode = KEY_SPACE
+		next.pressed = true
+		next.echo = true
+		var before_scene := story.cutscene
+		game._input(next)
+		check(story.cutscene == before_scene, "keyboard repeat cannot advance a completed story scene")
+		next.echo = false
+		game._input(next)
+		next.pressed = false
+		game._input(next)
+	check(story.cutscene == FlightStartup.Scene.TERMINAL, "Space advances through every shot to the mission")
+	var other := InputEventKey.new()
+	other.physical_keycode = KEY_Z
+	other.pressed = true
+	game._input(other)
+	check(game.screens.back() == "startup" and story.cutscene == FlightStartup.Scene.TERMINAL,
+		"other keys do not advance the story")
+	story._process(FlightStartup.MISSION_READY)
+	check(story.editing_identity() and story.identity_prompt.inline_entry
+		and is_instance_valid(story.identity_prompt.security_notice),
+		"scene six owns an inline reply field with an explanation dialog")
+	story.identity_prompt._guest()
+	story.space_changed(true)
 	check(game.screens.back() == "title" and not game.left_down and not game.right_down,
 		"story completion opens the main menu with cleared flight inputs")
 	game.set_physics_process(false)
@@ -2026,8 +3111,8 @@ func _test_interface_and_focus() -> void:
 	var title_labels: Array[Node] = game.ui.root.find_children("*", "Label", true, false)
 	check(title_labels.size() == 1
 		and (title_labels[0] as Label).text == "A SOAP (Space Opera and Parody)"
-		and game.ui.buttons.size() == 7 and game.ui.buttons.back().text == "07    EXIT GAME",
-		"the main menu offers seven actions and only the SOAP subtitle, with no text below Exit")
+		and game.ui.buttons.size() == 8 and game.ui.buttons.back().text == "08    EXIT GAME",
+		"the main menu includes username editing without text below Exit")
 	var credits_option: Button
 	for button: Button in game.ui.buttons:
 		if button.text.ends_with("CREDITS"):
@@ -2046,8 +3131,12 @@ func _test_interface_and_focus() -> void:
 		for label: Node in game.ui.root.find_children("*", "Label", true, false):
 			credits += (label as Label).text + "\n"
 		for line: String in ["Created for GitHub Game Off 2026", "Vibing: @leereilly",
-			"Testing: @callumreilly", "Crafting: GitHub Copilot CLI, ChatGPT Sol 6.1"]:
+			"Testing: @callumreilly", "Modeling: @michellereilly",
+			"Playing GTA6 instead: @ALISTAIRREILLY", "Crafting: GitHub Copilot CLI, ChatGPT Sol 6.1"]:
 			check(credits.contains(line), "credits include " + line)
+		check(not credits.contains("ARROWS / LEFT SHIFT"), "credits omit the bottom controls footer")
+		check(display.find_child("BuildVersion", true, false) != null,
+			"the build SHA remains visible on the credits screen")
 		check(game.ui.buttons.size() == 1 and game.ui.buttons[0].has_focus(),
 			"credits focus their return-to-menu action")
 		game._advance_attract(20)
@@ -2066,10 +3155,11 @@ func _test_interface_and_focus() -> void:
 		game._input(escape_credits)
 		check(game.screens == ["title"], "Escape returns from credits without opening the exit prompt")
 	game.progress.data.campaign_intro_seen = true
+	game.progress.data.unlocked = 2
 	game._on_action("play", 0)
-	game._finish_startup()
+	check(game.screens.back() == "pilot", "starting a campaign offers username or guest confirmation")
 	check(game.screens.back() == "pilot" and game.ui.root.get_child(0) is CampaignPilotPrompt,
-		"starting a campaign prompts for a username before launching")
+		"campaign entry opens the existing username form")
 	game._key_changed(0, true)
 	game._key_changed(1, true)
 	check(not game.left_down and not game.right_down and game.screens.back() == "pilot",
@@ -2080,8 +3170,7 @@ func _test_interface_and_focus() -> void:
 	game._on_action("title", 0)
 	game._on_action("levels", 0)
 	game._on_action("level", 0)
-	game._finish_startup()
-	check(game.screens.back() == "pilot", "selecting a campaign flight prompts again")
+	check(game.screens.back() == "pilot", "selecting unfinished flight one skips its seen introduction")
 	(game.ui.root.get_child(0) as CampaignPilotPrompt)._dismiss_security_notice()
 	(game.ui.root.get_child(0) as CampaignPilotPrompt)._cancel()
 	check(game.screens.back() == "levels", "cancelling username entry returns to the flight selector")
@@ -2094,8 +3183,8 @@ func _test_interface_and_focus() -> void:
 	check(game.ui.root.find_child("PilotBadge", true, false) == null,
 		"the clean main menu omits the gameplay identity")
 	game.ui.game_hud(game.levels[18], 18, false, false)
-	check(game.ui.root.find_child("BuildVersion", true, false) == null,
-		"the removed main-menu version does not appear in gameplay")
+	check(display.find_child("BuildVersion", true, false) != null,
+		"the shared build SHA remains visible during gameplay")
 	await process_frame
 	await process_frame
 	var badge := game.ui.root.find_child("PilotBadge", true, false) as Control
@@ -2131,20 +3220,18 @@ func _test_interface_and_focus() -> void:
 	game.ui.touch_controls = true
 	game.ui.game_hud(game.levels[0], 0, false, false)
 	game._emit_hud()
-	check(not game.ui.tutorial.text.contains("SHIFT") and game.ui.tutorial.text.contains("HALVES")
-		and game.ui.thrust_left.text.contains("LEFT HALF") and game.ui.thrust_right.text.contains("RIGHT HALF"),
-		"mobile gameplay explains touch halves instead of keyboard controls")
+	check(game.ui.tutorial == null and game.ui.thrust_left == null and game.ui.thrust_right == null,
+		"mobile gameplay omits bottom coaching and key prompts")
 	game.ui.exit_view()
 	check(game.ui.buttons[0].text == "YES" and game.ui.buttons[1].text == "NO",
 		"mobile exit confirmation labels the tappable buttons without inactive half-screen shortcuts")
 	var touch_story: FlightStartup = game.ui.startup_view()
-	touch_story.cutscene = 2
+	touch_story.cutscene = FlightStartup.Scene.TERMINAL
 	touch_story._show_cutscene()
-	touch_story._elapsed = 8.0
-	touch_story._update_installation()
+	touch_story._process(1.0)
 	check(touch_story.touch_controls and not touch_story.skip_hint.text.contains("SHIFT")
-		and not touch_story.output.text.contains("Shift-key"),
-		"mobile story instructions and installer output use touch terminology")
+		and touch_story._next_button.visible,
+		"mobile story instructions use touch terminology")
 	game.ui.touch_controls = false
 	game.ui.title(game.progress)
 	game._change_setting(5)
@@ -2152,7 +3239,7 @@ func _test_interface_and_focus() -> void:
 	game._change_setting(5)
 	game.ui.title(game.progress)
 	check(display.effects_enabled, "turning high contrast off restores the CRT finish outside settings")
-	game._change_setting(10)
+	game._change_setting(FlightInterface.SETTING_KEYS.find("motion_blur"))
 	check(is_equal_approx(float(game.ui.crt.material.get_shader_parameter("motion_blur")),
 		float(game.progress.data.settings.motion_blur)), "CRT settings apply immediately")
 	game._change_setting(3)
@@ -2160,53 +3247,65 @@ func _test_interface_and_focus() -> void:
 		"reduced motion suppresses blur without changing the saved intensity")
 	game._change_setting(3)
 	game.progress.data.settings.scanlines = 1.0
-	game._change_setting(9)
+	game._change_setting(FlightInterface.SETTING_KEYS.find("scanlines"))
 	check(is_zero_approx(float(game.progress.data.settings.scanlines))
 		and is_zero_approx(float(game.ui.crt.material.get_shader_parameter("scanlines"))),
 		"CRT intensity cycles from maximum to off")
 	game.ui.title(game.progress)
-	game.ui.buttons[3].pressed.emit()
+	game._on_action("settings", 0)
 	await process_frame
-	check(game.ui.screen == "settings" and game.ui.buttons.size() == 16 and not display.effects_enabled,
-		"settings includes advanced calibration and remains completely unfiltered")
+	game._on_action("settings_category", FlightInterface.SettingsCategory.DISPLAY)
+	check(game.ui.screen == "settings" and game.ui.buttons.size() == FlightInterface.SETTINGS_CATEGORIES.size() + 7
+		and not display.effects_enabled,
+		"Display settings group screen effects and calibration in an unfiltered page")
 	game.progress.data.settings.color_scheme = "defaultamber"
 	game._apply_color_scheme()
 	check(game.INK == Color("#120b08") and game.PHOSPHOR == Color("#ffe1a3")
 		and game.ORANGE == Color("#ff8c24") and game.ui.TEXT == Color("#ffe1a3"),
 		"Default Amber preserves original world and UI role values")
-	game.ui.selected = 11
+	game.ui.focus_setting("setting", FlightInterface.SETTING_KEYS.find("curvature"))
 	game._key_changed(0, true)
 	game._key_changed(0, false)
 	game._key_changed(1, true)
 	game._key_changed(1, false)
-	check(game.progress.data.settings.color_scheme == "greenterminal" and game.ui.selected == 12
-		and game.ui.buttons[12].text.contains("GREEN TERMINAL")
-		and game.ui.buttons[12].has_focus(), "Shift navigation cycles and retains focus on the saved scheme")
+	var scheme_index: int = game.ui.selected
+	check(game.progress.data.settings.color_scheme == "greenterminal"
+		and game.ui.buttons[scheme_index].accessibility_name.contains("GREEN TERMINAL")
+		and game.ui.buttons[scheme_index].has_focus(), "Shift navigation cycles and retains focus on the saved scheme")
 	check(absf(wrapf(game.INK.h - game.PHOSPHOR.h, -0.5, 0.5)) < 0.01
 		and game.INK.v < 0.06 and game.INK.a == 1.0 and game.PHOSPHOR == Color("#75ff85")
 		and absf(wrapf(game.ORANGE.h - game.PHOSPHOR.h, -0.5, 0.5)) < 0.01
 		and absf(wrapf(game.REWARD.h - game.PHOSPHOR.h, -0.5, 0.5)) < 0.01
 		and game.ui.TEXT == game.PHOSPHOR
-		and game.ui.buttons[12].get_theme_color("font_color") == game.ui.TEXT,
+		and game.ui.buttons[scheme_index].get_theme_color("font_color") == game.ui.TEXT,
 		"selection immediately applies one theme hue to gameplay roles and menu styling")
 	var theme_save := FlightProgress.new()
 	theme_save.save_path = temporary_save
 	theme_save.load_save()
 	check(theme_save.data.settings.color_scheme == "greenterminal", "the settings action persists the selected scheme")
-	for i in range(10):
-		game.ui.buttons[12].pressed.emit()
+	var saw_red := false
+	var saved_red := false
+	for i in range(FlightPalette.SCHEMES.size() - 1):
+		game.ui.buttons[scheme_index].pressed.emit()
+		if game.progress.data.settings.color_scheme == "redalert":
+			saw_red = true
+			theme_save.load_save()
+			saved_red = theme_save.data.settings.color_scheme == "redalert"
 	check(game.progress.data.settings.color_scheme == "defaultamber"
-		and game.INK == Color("#120b08") and game.ui.MUTED == Color("#c6945d"),
+		and game.INK == Color("#120b08") and game.ui.MUTED == Color("#c6945d") and saw_red and saved_red,
 		"mouse activation reaches every scheme and wraps back to unchanged amber")
 	await process_frame
 	await process_frame
-	_click_curved_button(game, game.ui.buttons[12])
+	game.ui.focus_option(scheme_index)
+	await process_frame
+	await process_frame
+	_click_curved_button(game, game.ui.buttons[scheme_index])
 	await process_frame
 	check(game.progress.data.settings.color_scheme == "greenterminal"
-		and game.ui.selected == 12, "a real mouse click cycles the visible theme option exactly once (%s / %s)" % [
-			game.progress.data.settings.color_scheme, game.ui.buttons[12].get_global_rect()])
-	for i in range(10):
-		game.ui.buttons[12].pressed.emit()
+		and game.ui.selected == scheme_index, "a real mouse click cycles the visible theme option exactly once (%s / %s)" % [
+			game.progress.data.settings.color_scheme, game.ui.buttons[scheme_index].get_global_rect()])
+	for i in range(FlightPalette.SCHEMES.size() - 1):
+		game.ui.buttons[scheme_index].pressed.emit()
 	game._on_action("audio", 0)
 	check(game.ui.screen == "audio" and not display.effects_enabled,
 		"AUDIO controls open in an unfiltered settings page")
@@ -2219,6 +3318,7 @@ func _test_interface_and_focus() -> void:
 	check(game.progress.data.settings.audio_preset == 2.0 and game.progress.data.settings.bitcrusher > 0.5,
 		"Broken Speaker preset applies its distortion and bandwidth character")
 	game._on_action("audio_preset", 1)
+	game._on_action("back", 0)
 	game._on_action("back", 0)
 	game._on_action("crt", 0)
 	check(game.ui.screen == "crt" and not display.effects_enabled,
@@ -2238,13 +3338,20 @@ func _test_interface_and_focus() -> void:
 	game._key_changed(0, true)
 	game._key_changed(0, false)
 	check(game.ui.selected == 1, "left Shift navigates the main menu")
+	game.ui.focus_option(1)
 	game._key_changed(1, true)
 	game._key_changed(1, false)
 	check(game.world.endless and game.screens.back() == "game", "right Shift confirms without a mouse")
-	check(game.audio.music.stream is AudioStreamMP3, "launching endless selects its soundtrack")
+	check(game.audio.music.stream == FlightSynth.ENDLESS_MUSIC, "launching endless selects its soundtrack")
 	game._launch(0, false)
-	check(game.audio.music.stream == game.audio.sounds.music_loop,
-		"launching campaign after endless restores cabinet music")
+	check(game.audio.music.stream == FlightSynth.CAMPAIGN_LOOPS[0],
+		"launching campaign after endless selects Casualty Loop 1")
+	for index in [1, 2, 3]:
+		game._launch(index, false)
+		var track := game.audio.music.stream as AudioStreamWAV
+		check(track == FlightSynth.CAMPAIGN_LOOPS[index % 2] and track.loop_mode == AudioStreamWAV.LOOP_FORWARD,
+			"campaign alternates only the first two Casualty loops")
+	game._launch(0, false)
 	_test_crt_lifecycle(display)
 	game._physics_process(DT)
 	game._key_changed(0, true)
@@ -2313,8 +3420,9 @@ func _test_interface_and_focus() -> void:
 	game.tutorial_clock = 0.3
 	game.brake_start_speed = 300
 	game._restart_after_death()
-	check(game.world.checkpoint >= 0 and game.tutorial_step == 0 and game.brake_start_speed == 0,
-		"practice checkpoint retry resets lesson context as well as motion")
+	check(not game.world.practice and game.world.position == game.world.level.start
+		and game.tutorial_step == 0 and game.brake_start_speed == 0,
+		"retired practice retries start a normal flight and reset lesson context")
 	game._launch(0, false)
 	game.flight_started = true
 	game.world.velocity = Vector2(180, 0)
@@ -2389,6 +3497,7 @@ func _test_interface_and_focus() -> void:
 	game.world.step(DT, false, false)
 	check(game.world.state == FlightWorld.State.DEAD, "fast precision-bay approach produces a real collision")
 	game._feedback(game.world.events.back())
+	check(game.audio.get("_music_stopped") == true, "a real flight crash stops its soundtrack")
 	check(game.notice_text == "Whoah! Slow down there, cowboy!",
 		"fast collision beside a speed-limited dock uses the requested message")
 	for i in range(12):
@@ -2396,6 +3505,8 @@ func _test_interface_and_focus() -> void:
 	check(game.world.state == FlightWorld.State.FLYING and game.notice_timer > 3
 		and game.notice_text == "Whoah! Slow down there, cowboy!",
 		"docking crash message survives the existing automatic retry")
+	check(game.audio.get("_music_stopped") == false and game.audio.music.stream == FlightSynth.CAMPAIGN_LOOPS[1],
+		"automatic retry restarts the same map soundtrack")
 	for scenario: Dictionary in [
 		{"flight": 0, "distance": 200, "speed": 300, "reason": "HULL BREACH", "cowboy": false},
 		{"flight": 3, "distance": 351, "speed": 300, "reason": "HULL BREACH", "cowboy": false},
@@ -2427,14 +3538,15 @@ func _test_interface_and_focus() -> void:
 	check(game.notice_text == "Closed casket. Open throttle.", "new launch forgets previous wall crashes")
 	game._on_action("title", 0)
 	await process_frame
-	check(game.audio.music.stream == game.audio.sounds.music_loop,
-		"returning from endless to the title restores cabinet music")
-	check(game.ui.buttons.size() == 7 and game.ui.buttons.back().text == "07    EXIT GAME",
-		"menu reconstruction preserves campaign, endless, flight log, settings, high scores, credits and exit")
+	check(game.audio.music.stream == preload("res://assets/audio/casualty-loop-3.wav"),
+		"returning to the title selects the former map 03 song")
+	check(game.ui.buttons.size() == 8 and game.ui.buttons.back().text == "08    EXIT GAME",
+		"menu reconstruction preserves every action including username editing")
 	game.progress.data.settings.color_scheme = "greenterminal"
 	game.progress.save()
 	display.queue_free()
 	await process_frame
+
 	var restored_display := scene.instantiate() as CRTDisplay
 	var restored_game := restored_display.get_node("Source/Game")
 	restored_game.progress.save_path = temporary_save
@@ -2448,6 +3560,130 @@ func _test_interface_and_focus() -> void:
 		"the restored palette follows startup through menus into the actual flight HUD")
 	restored_display.queue_free()
 	await process_frame
+
+func _test_gameplay_hints_hidden() -> void:
+	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate() as CRTDisplay
+	var game := display.get_node("Source/Game")
+	game.progress.save_path = temporary_save + "-gameplay-hints"
+	root.add_child(display)
+	game.set_process(false)
+	game.set_physics_process(false)
+	game._launch(0, false)
+	game.transition = 0.0
+	await process_frame
+	check(game.ui.tutorial == null and game.ui.controls_skip == null
+		and game.ui.root.find_child("FlightCoachingPrompt", true, false) == null,
+		"in-flight lesson, route hint and control-reminder text are not displayed")
+	var instructions := game.ui.root.find_child("FirstFlightInstructions", true, false) as Label
+	check(instructions != null and instructions.text.contains("TURN: SHIFT / ARROWS / A-D")
+		and instructions.text.contains("BOTH: THRUST") and instructions.text.contains("RELEASE: COAST"),
+		"first flight shows only concise steering and thrust instructions")
+	if instructions != null:
+		var center := instructions.get_global_rect().get_center()
+		check(center.distance_to(Vector2(CRTDisplay.CONTENT_SIZE) * 0.5) <= 1.0,
+			"first flight instructions are centered over the screen")
+	check(game.ui.hud.has("time") and game.ui.hud.has("fuel") and game.ui.hud.has("speed") and game.ui.hud.has("stars")
+		and (game.ui.hud.time as Control).is_visible_in_tree() and (game.ui.hud.fuel as Control).is_visible_in_tree()
+		and (game.ui.hud.speed as Control).is_visible_in_tree() and (game.ui.hud.stars as Control).is_visible_in_tree(),
+		"hiding coaching preserves the essential flight instruments")
+	await create_timer(4.1).timeout
+	check(instructions != null and not instructions.is_visible_in_tree()
+		and not instructions.get_parent().get_parent().is_visible_in_tree(),
+		"the centered first-flight instruction panel hides after four seconds")
+	game.ui.game_hud(game.levels[1], 1, false, false)
+	check(game.ui.root.find_child("FirstFlightInstructions", true, false) == null,
+		"the centered controls note only appears on the first flight")
+	display.queue_free()
+	await process_frame
+
+func _menu_key(display: CRTDisplay, key: int, echo := false) -> void:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.physical_keycode = key
+	event.pressed = true
+	event.echo = echo
+	display._input(event)
+	if not echo:
+		event.pressed = false
+		display._input(event)
+
+func _test_menu_arrow_navigation() -> void:
+	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate() as CRTDisplay
+	var game := display.get_node("Source/Game")
+	var save_path := temporary_save + "-menu-arrows"
+	game.progress.save_path = save_path
+	root.add_child(display)
+	game.set_process(false)
+	game.set_physics_process(false)
+	await process_frame
+	await process_frame
+	_menu_key(display, KEY_DOWN)
+	check(game.ui.selected == 1, "Down navigates the title menu")
+	_menu_key(display, KEY_UP)
+	check(game.ui.selected == 0, "Up returns to the previous title option")
+	_menu_key(display, KEY_RIGHT)
+	check(game.ui.selected == 1, "Right advances through a vertical menu")
+	_menu_key(display, KEY_LEFT)
+	check(game.ui.selected == 0, "Left returns through a vertical menu")
+	_menu_key(display, KEY_DOWN, true)
+	check(game.ui.selected == 0, "repeated arrow events do not move the selection")
+	game._on_action("settings", 0)
+	await process_frame
+	await process_frame
+	game.ui.focus_option(0)
+	_menu_key(display, KEY_RIGHT)
+	check(game.ui.selected == 1, "Right moves between settings tabs")
+	_menu_key(display, KEY_LEFT)
+	check(game.ui.selected == 0, "Left moves back between settings tabs")
+	game._on_action("title", 0)
+	game.progress.data.all_levels_unlocked = true
+	game._on_action("levels", 0)
+	await process_frame
+	await process_frame
+	_menu_key(display, KEY_RIGHT)
+	check(game.ui.selected == 1, "Right moves to the adjacent flight card")
+	_menu_key(display, KEY_DOWN)
+	check(game.ui.selected == 5, "Down moves to the next row in the flight grid")
+	_menu_key(display, KEY_UP)
+	check(game.ui.selected == 1, "Up moves to the previous row in the flight grid")
+	game.ui.buttons[2].disabled = true
+	_menu_key(display, KEY_RIGHT)
+	check(game.ui.selected != 2 and not game.ui.buttons[game.ui.selected].disabled,
+		"arrow navigation skips disabled flight cards")
+	game._on_action("title", 0)
+	game._on_action("exit", 0)
+	await process_frame
+	_menu_key(display, KEY_UP)
+	check(game.ui.selected == 0, "arrows navigate the exit confirmation")
+	game._on_action("back", 0)
+	game._launch(0, false)
+	var heading: float = game.world.angle
+	_menu_key(display, KEY_LEFT)
+	game._physics_process(DT)
+	check(not game.left_down and not game.right_down and game.world.angle == heading,
+		"arrow keys do not alter flight controls")
+	game._on_action("pause", 0)
+	await process_frame
+	_menu_key(display, KEY_DOWN)
+	check(game.ui.selected == 1, "arrows navigate the pause menu")
+	game._on_action("title", 0)
+	game._on_action("pilot", 0)
+	var focus_before: Control = game.ui.get_viewport().gui_get_focus_owner()
+	_menu_key(display, KEY_LEFT)
+	check(game.ui.screen == "pilot" and game.ui.get_viewport().gui_get_focus_owner() == focus_before,
+		"username entry retains ownership of arrow keys")
+	game._on_action("back", 0)
+	game.progress.data.all_levels_unlocked = false
+	for key: int in game.KONAMI_CODE:
+		_menu_key(display, key)
+	check(game.progress.data.get("all_levels_unlocked", false), "arrow navigation preserves the Konami code")
+	game.ui.focus_option(3)
+	_menu_key(display, KEY_ENTER)
+	check(game.ui.screen == "settings", "Enter confirms the focused menu option")
+	display.queue_free()
+	await process_frame
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(save_path)
 
 func _test_escape_navigation(game: Node, display: CRTDisplay) -> void:
 	var escape := InputEventKey.new()
@@ -2481,7 +3717,7 @@ func _test_escape_navigation(game: Node, display: CRTDisplay) -> void:
 		"Escape resumes from pause with flight input safely disarmed")
 	game._on_action("title", 0)
 	game._on_action("levels", 0)
-	game._on_action("level", 1)
+	game._on_action("pilot", 0)
 	display._input(escape)
 	check(game.ui.screen == "pilot"
 		and not is_instance_valid((game.ui.root.get_child(0) as CampaignPilotPrompt).security_notice),
@@ -2506,7 +3742,7 @@ func _test_exit_confirmation() -> void:
 	var game := display.get_node("Source/Game")
 	game.pilot.free()
 	game.set_script(StubExitGame)
-	game.progress.save_path = temporary_save
+	game.progress.save_path = temporary_save + "-exit"
 	root.add_child(display)
 	game._finish_startup()
 	game.set_process(false)
@@ -2517,6 +3753,10 @@ func _test_exit_confirmation() -> void:
 	display._input(escape)
 	check(game.ui.screen == "exit" and game.ui.buttons[1].has_focus() and game.exit_requests == 0,
 		"Escape opens the exit confirmation with No focused, without quitting")
+	check(game.ui.buttons[0].text == "YES" and game.ui.buttons[1].text == "NO",
+		"exit choices have simple Yes and No labels")
+	check(game.ui.root.find_child("SkipExitConfirmation", true, false) is CheckBox,
+		"exit confirmation offers a Do not ask again checkbox")
 	escape.echo = true
 	display._input(escape)
 	escape.echo = false
@@ -2526,7 +3766,7 @@ func _test_exit_confirmation() -> void:
 	game._key_changed(1, true)
 	game._key_changed(1, false)
 	check(game.screens == ["title"] and game.exit_requests == 0,
-		"Right Shift means No and returns to the main menu without quitting")
+		"Right Shift confirms the focused No choice without quitting")
 	game.ui.selected = game.ui.buttons.size() - 1
 	game._key_changed(1, true)
 	check(game.ui.screen == "exit" and game.exit_requests == 0,
@@ -2537,7 +3777,13 @@ func _test_exit_confirmation() -> void:
 	game._key_changed(0, true)
 	game._key_changed(0, true)
 	game._key_changed(0, false)
-	check(game.exit_requests == 1, "Left Shift means Yes and requests the existing save-and-shutdown path once")
+	check(game.ui.selected == 2 and game.exit_requests == 0,
+		"Left Shift selects the checkbox without quitting, and repeats do not advance twice")
+	game._key_changed(0, true)
+	game._key_changed(0, false)
+	game._key_changed(1, true)
+	game._key_changed(1, false)
+	check(game.exit_requests == 1, "Right Shift confirms Yes through the normal menu selection path")
 	game._on_action("back", 0)
 	game.ui.buttons.back().pressed.emit()
 	game.ui.buttons[1].pressed.emit()
@@ -2545,13 +3791,43 @@ func _test_exit_confirmation() -> void:
 		"mouse activation opens Exit Game and No cancels")
 	game.ui.buttons.back().pressed.emit()
 	game.ui.buttons[0].pressed.emit()
-	check(game.exit_requests == 2, "mouse Yes requests the same shutdown path as Left Shift")
+	check(game.exit_requests == 2, "mouse Yes requests the same shutdown path as keyboard confirmation")
 	await process_frame
 	game._on_action("back", 0)
+	game._on_action("exit", 0)
+	game.ui.skip_exit_confirmation.button_pressed = true
+	check(game.exit_requests == 2 and not game.progress.data.settings.skip_exit_confirmation,
+		"checking Do not ask again does not quit or save by itself")
+	game.ui.buttons[1].pressed.emit()
+	check(not game.progress.data.settings.skip_exit_confirmation,
+		"No cancels without saving the checked preference")
+	game._on_action("exit", 0)
+	check(not game.ui.skip_exit_confirmation.button_pressed, "a cancelled checkbox resets when reopening the prompt")
+	game._key_changed(0, true)
+	game._key_changed(0, false)
+	game._key_changed(1, true)
+	game._key_changed(1, false)
+	check(game.ui.skip_exit_confirmation.button_pressed and game.exit_requests == 2,
+		"Shift navigation and confirmation can toggle the checkbox without quitting")
+	game.ui.buttons[0].pressed.emit()
+	var saved := FlightProgress.new()
+	saved.save_path = game.progress.save_path
+	saved.load_save()
+	check(saved.data.settings.skip_exit_confirmation and game.exit_requests == 3,
+		"Yes persists Do not ask again before shutdown")
+	game._on_action("back", 0)
+	game._on_action("exit", 0)
+	check(game.ui.screen == "title" and game.exit_requests == 4,
+		"later Exit Game selections bypass confirmation when the saved checkbox is enabled")
+	escape.pressed = true
+	display._input(escape)
+	check(game.ui.screen == "title" and game.exit_requests == 5,
+		"Escape at the main menu also respects the saved exit preference")
 	await process_frame
 	for button: Button in game.ui.buttons:
 		check(button.get_global_rect().end.y < 875,
 			"main menu option remains above the footer: " + button.text)
+	DirAccess.remove_absolute(game.progress.save_path)
 	display.queue_free()
 	await process_frame
 
@@ -2559,7 +3835,7 @@ func _test_campaign_story_flow() -> void:
 	var scene := load("res://scenes/main.tscn") as PackedScene
 	var display := scene.instantiate() as CRTDisplay
 	var game := display.get_node("Source/Game")
-	game.progress.save_path = temporary_save
+	game.progress.save_path = temporary_save + "-story"
 	root.add_child(display)
 	game.set_process(false)
 	game.set_physics_process(false)
@@ -2571,62 +3847,98 @@ func _test_campaign_story_flow() -> void:
 	game.progress.data.campaign_intro_seen = false
 	game.progress.data.unlocked = 1
 	game.ui.title(game.progress)
-	check(game.ui.buttons[0].text.contains("PLAY CAMPAIGN"), "new campaigns offer Play Campaign")
+	check(game.ui.buttons[0].text.contains("PLAY CAMPAIGN"), "new campaigns offer Play Campaign first")
 	game.ui.buttons[0].pressed.emit()
 	check(game.ui.screen == "startup", "first campaign play starts its introduction")
 	var story := game.ui.root.get_child(0) as FlightStartup
-	check(story.skip_hint.text.contains("ESC"), "story visibly explains Escape as well as the Shift skip shortcut")
+	check(story.skip_hint.text.contains("HOLD ESC") and story.skip_hint.visible,
+		"SPACE and hold-to-skip hints appear immediately")
 	var escape := InputEventKey.new()
 	escape.keycode = KEY_ESCAPE
 	escape.pressed = true
 	display._input(escape)
+	story._process(0.3)
+	check(game.ui.screen == "startup", "a short Escape press cannot skip the introduction")
+	escape.pressed = false
+	display._input(escape)
+	escape.pressed = true
+	display._input(escape)
+	story._process(FlightStartup.SKIP_HOLD)
 	check(game.ui.screen == "pilot" and game.progress.data.campaign_intro_seen,
-		"Escape skips the introduction and continues to the existing optional campaign identity prompt")
+		"holding Escape skips the introduction and preserves the optional campaign identity prompt")
 	(game.ui.root.get_child(0) as CampaignPilotPrompt)._guest()
 	check(game.screens == ["game"] and game.level_index == 0 and not game.input_armed
 		and game.tutorial_step == 0 and not game.world.endless,
 		"skipping launches the first campaign flight safely with its tutorial intact")
 	var reloaded := FlightProgress.new()
-	reloaded.save_path = temporary_save
+	reloaded.save_path = game.progress.save_path
 	reloaded.load_save()
 	check(reloaded.data.campaign_intro_seen, "skipping is remembered across save reloads")
 	game._on_action("title", 0)
-	check(game.ui.buttons[0].text.contains("CONTINUE CAMPAIGN"), "returning players see Continue Campaign")
+	check(game.ui.buttons[0].text.contains("CONTINUE CAMPAIGN"), "returning players see Continue Campaign first")
 	game.ui.buttons[0].pressed.emit()
-	check(game.ui.screen == "startup", "Continue Campaign at level one replays the introduction even after it was seen")
-	game._finish_startup()
+	check(game.ui.screen == "pilot", "Continue Campaign skips a seen introduction while flight one is unfinished")
 	(game.ui.root.get_child(0) as CampaignPilotPrompt)._dismiss_security_notice()
 	(game.ui.root.get_child(0) as CampaignPilotPrompt)._cancel()
 	game._on_action("levels", 0)
 	game._on_action("level", 0)
-	check(game.ui.screen == "startup", "selecting level one in an existing campaign always shows its cutscenes")
+	check(game.ui.screen == "pilot", "selecting unfinished flight one skips cutscenes already seen")
+	(game.ui.root.get_child(0) as CampaignPilotPrompt)._dismiss_security_notice()
+	(game.ui.root.get_child(0) as CampaignPilotPrompt)._cancel()
+	game.progress.data.campaign_intro_seen = false
+	game._on_action("level", 0)
 	if game.ui.screen == "startup":
 		story = game.ui.root.get_child(0) as FlightStartup
-		for duration: float in [8.0, 8.0, 9.0, 26.0]:
-			story._process(duration)
-	(game.ui.root.get_child(0) as CampaignPilotPrompt)._guest()
+		for i in range(240):
+			if story.cutscene == FlightStartup.Scene.COMPLETE:
+				break
+			story._process(0.25)
+			if story.editing_identity():
+				story.identity_prompt._dismiss_security_notice()
+				story.identity_prompt.username.text = "SceneSixPilot"
+				story.identity_prompt._play()
 	check(game.ui.screen == "game" and game.level_index == 0,
 		"watching the cutscenes from the flight selector launches level one")
+	check(game.pilot.login == "SceneSixPilot", "scene-six username is preserved without a second prompt")
+	reloaded.load_save()
+	check(reloaded.data.get("pilot_username", "") == "SceneSixPilot",
+		"a name entered in the introduction persists in the local save")
 	game._on_action("retry", 0)
 	check(game.ui.screen == "game", "retrying level one does not interrupt gameplay with cutscenes")
 	game._on_action("title", 0)
 	game.progress.data.unlocked = 2
 	game.ui.title(game.progress)
 	game.ui.buttons[0].pressed.emit()
-	check(game.ui.screen == "pilot", "Continue Campaign at later levels still bypasses the already-seen introduction")
-	(game.ui.root.get_child(0) as CampaignPilotPrompt)._dismiss_security_notice()
-	(game.ui.root.get_child(0) as CampaignPilotPrompt)._cancel()
+	check(game.ui.screen == "game" and game.level_index == 1,
+		"Continue Campaign at later levels reuses the saved identity without prompting")
+	game._on_action("title", 0)
+	game.world.reset(game.levels[0])
+	game.world.state = FlightWorld.State.COMPLETE
+	game.progress.finish(0, game.world)
+	game._on_action("levels", 0)
+	game._on_action("level", 0)
+	check(game.ui.screen == "startup", "selecting a completed first flight allows its opening again")
+	story = game.ui.root.get_child(0) as FlightStartup
+	check(story.identity_confirmed, "the opening recognizes the current pilot before any name-entry screen")
+	story.skip_to_end()
+	check(game.ui.screen == "game", "skipping a completed flight's opening launches without an identity prompt")
+	game._on_action("title", 0)
 	game._on_action("levels", 0)
 	game.ui.buttons[-2].pressed.emit()
 	check(game.ui.screen == "startup", "the campaign flight log offers Replay Introduction")
 	story = game.ui.root.get_child(0) as FlightStartup
-	for duration: float in [8.0, 8.0, 9.0, 26.0]:
-		story._process(duration)
+	for i in range(240):
+		if story.cutscene == FlightStartup.Scene.COMPLETE:
+			break
+		story._process(0.25)
+		if story.editing_identity():
+			story.identity_prompt._guest()
 	check(game.screens == ["title", "levels"] and game.ui.screen == "levels",
 		"replaying the complete introduction returns to its campaign menu without launching a flight")
 	game._on_action("back", 0)
 	game.progress.data.unlocked = 1
 	game.progress.data.campaign_intro_seen = false
+	game.progress.data.all_levels_unlocked = true
 	game._on_action("endless", 0)
 	check(game.ui.screen == "game" and game.world.endless and not game.progress.data.campaign_intro_seen,
 		"endless bypasses both story and identity without consuming the campaign introduction")
@@ -2639,11 +3951,11 @@ func _test_campaign_story_flow() -> void:
 		story._process(0.9)
 		game._key_changed(0, false)
 		game._key_changed(1, false)
-	check(game.ui.screen == "pilot" and game.progress.data.campaign_intro_seen
-		and not game.left_down and not game.right_down,
-		"holding both Shifts skips each story page and completes with cleared flight inputs")
+	check(game.ui.screen == "startup" and story.cutscene == FlightStartup.Scene.LAUNCH_NEWS,
+		"holding both Shifts never advances the opening scenes")
 	display.queue_free()
 	await process_frame
+	DirAccess.remove_absolute(reloaded.save_path)
 
 func _test_crt_lifecycle(display: CRTDisplay) -> void:
 	var values := FlightProgress.default_settings()
@@ -2759,12 +4071,18 @@ func _test_curved_pointer(game: Node) -> void:
 	check(game.ui.screen == "settings" and is_equal_approx(float(game.progress.data.settings.sfx), previous_volume),
 		"curved-screen clicks open settings without also activating a preference")
 	if game.ui.screen == "settings":
+		game._on_action("settings_category", FlightInterface.SettingsCategory.DISPLAY)
 		var previous_burn := float(game.progress.data.settings.burn_in)
-		_click_curved_button(game, game.ui.buttons[8])
+		game.ui.focus_setting("setting", FlightInterface.SETTING_KEYS.find("burn_in"))
+		await process_frame
+		await process_frame
+		_click_curved_button(game, game.ui.buttons[game.ui.selected])
 		await process_frame
 		var expected := 0.0 if previous_burn >= 1.0 else previous_burn + 0.25
 		check(is_equal_approx(float(game.progress.data.settings.burn_in), expected),
-			"a curved-screen mouse click changes an intensity exactly once")
+			"a curved-screen mouse click changes an intensity exactly once (%s -> %s, expected %s; row %s)" % [
+				previous_burn, game.progress.data.settings.burn_in, expected,
+				game.ui.buttons[game.ui.selected].get_global_rect()])
 		game._on_action("back", 0)
 	await process_frame
 

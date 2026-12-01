@@ -66,7 +66,7 @@ static func sideways(world: FlightWorld) -> bool:
 	return absf(Vector2.from_angle(world.angle).cross(world.velocity / speed)) > 0.64
 
 func observe(world: FlightWorld, dt: float) -> void:
-	if world.state != FlightWorld.State.FLYING or world.breath.waiting():
+	if world.state != FlightWorld.State.FLYING:
 		return
 	var speed := world.velocity.length()
 	var forward := Vector2.from_angle(world.angle)

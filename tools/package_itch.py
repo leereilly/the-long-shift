@@ -24,7 +24,10 @@ Two keys. One rocket. Zero brakes.
 
 Desktop keyboard required.
 Left Shift: rotate left. Right Shift: rotate right.
+Left Arrow / A and Right Arrow / D steer too, alongside Shift.
 Hold both: thrust. Release both: coast.
+Rebind boosts in Settings > Controls.
+Bindings save automatically; Restore Shift Controls restores the defaults.
 In menus, Left Shift selects and Right Shift confirms. Esc pauses/goes back.
 Disable OS Sticky Keys if prompted. Focus loss safely pauses play.
 
@@ -32,6 +35,8 @@ Campaign rankings use completion time: score = 216001 - simulation ticks.
 Collect every star and complete any delivery to finish.
 The game works offline; online community scores are unverified.
 Progress is saved in this device's user data, not in this download folder.
+Campaign music: Casualty Loops 1 and 2 by White Bat Audio.
+Menu, opening, and landing music: Casualty Loop 3 by White Bat Audio.
 Endless music: Pondering the Cosmos by Ruskerdax (CC0), OpenGameArt.org.
 Powered by Godot Engine (MIT): https://godotengine.org/license/
 """
@@ -60,12 +65,16 @@ For local testing, extract it and serve the folder over HTTP, not file://:
 Open http://localhost:8765 in a current browser with WebGL 2.
 Optimized for desktop; mobile is playable in landscape.
 Hold the left 50% to turn left, right 50% to turn right, both halves to thrust.
-Release both to coast. Tap menu buttons; use the Pause/Back toolbar.
+Release both to coast. Tap menu buttons; tap the in-game pause icon to pause.
 Tap the username field or Enter name for the phone keyboard; submit with Play
 or choose Play as Guest. Fullscreen is optional and browser-dependent.
 This build is single-threaded; SharedArrayBuffer and COOP/COEP are not required.
 Click or tap the game to focus it; audio starts after your first interaction.
 Browser progress is stored separately from desktop progress.
+The first main menu warns about missed Shift releases in Windows browsers.
+The arrow keys and A and D are supported; configure controls in Settings > Controls.
+Try toggling Sticky Keys or Firefox.
+For the best experience, download the native version for your operating system.
 """,
 }
 UPLOAD = """THE LONG SHIFT / itch.io upload instructions
@@ -97,7 +106,7 @@ These are release exports, not source archives. No upload has been performed.
    other approved origins. The project-page origin may differ from the iframe.
    Offline guest play works without this. No backend changes are deployed here.
 
-SHA256SUMS.txt contains checksums of the four upload ZIPs.
+SHA256SUMS.txt contains checksums of the ZIPs packaged in this run.
 Native ZIPs contain player installation instructions. The web ZIP can also be
 offered separately as a self-hostable browser download.
 """
@@ -156,7 +165,12 @@ def validate_zip(path, target):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", default=os.environ.get("GODOT_BIN", "godot"))
+    parser.add_argument(
+        "--targets", nargs="+", choices=list(TARGETS), default=list(TARGETS),
+        help="platforms to package (default: all)",
+    )
     args = parser.parse_args()
+    targets = {target: TARGETS[target] for target in TARGETS if target in args.targets}
     build = ROOT / "build"
     build.mkdir(exist_ok=True)
     (build / ".gdignore").touch()
@@ -168,9 +182,9 @@ def main():
         stage = Path(temporary)
         project = stage / "project"
         project.mkdir()
-        for directory in ("addons", "assets", "scenes", "scripts", "web"):
+        for directory in ("addons", "assets", "data", "scenes", "scripts", "web"):
             shutil.copytree(ROOT / directory, project / directory)
-        for name in ("project.godot", "icon.svg"):
+        for name in ("project.godot", "icon.svg", "icon.png"):
             shutil.copy2(ROOT / name, project / name)
         settings = (project / "project.godot").read_text()
         settings = re.sub(
@@ -186,7 +200,7 @@ def main():
         presets += "\n" + (ROOT / "tools/itch_native_presets.cfg").read_text()
         (project / "export_presets.cfg").write_text(presets)
         run_export(args.godot, project, ["--editor", "--import"], logs / "import.log")
-        for target, (preset, executable, filename) in TARGETS.items():
+        for target, (preset, executable, filename) in targets.items():
             folder = stage / target
             folder.mkdir()
             print(f"Exporting {target}...", flush=True)
@@ -207,7 +221,7 @@ def main():
             print(f"Packaged {destination} ({destination.stat().st_size / 1048576:.1f} MiB)")
     (output / "ITCH-UPLOAD.txt").write_text(UPLOAD)
     checksums = []
-    for _, _, filename in TARGETS.values():
+    for _, _, filename in targets.values():
         digest = hashlib.sha256((output / filename).read_bytes()).hexdigest()
         checksums.append(f"{digest}  {filename}\n")
     (output / "SHA256SUMS.txt").write_text("".join(checksums))

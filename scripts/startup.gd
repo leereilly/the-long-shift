@@ -1,128 +1,147 @@
 class_name FlightStartup
 extends Control
 
+# The campaign opening: a public triumph, a private consequence, a way home, then the catch.
+# Each Scene is one shot. Shots advance on their own, with Space / Right / Left to browse
+# and a held Esc to skip. Story audio is mixed per frame from the shot clock so every cut,
+# advance, or skip leaves nothing behind.
+
 signal finished()
+signal identity_selected()
+
+enum Scene { LAUNCH_NEWS, ADRIFT, RETURN_NEWS, ELIGIBLE, UPDATE, TERMINAL, COMPLETE }
+
+const NEWSCASTER_LAUNCH := preload("res://assets/story/newscaster1.png")
+const NEWSCASTER_FLYING_CAR := preload("res://assets/story/newscaster2.png")
+const ROADSTER_LAUNCH := preload("res://assets/story/roadster2.png")
+const ROADSTER_FLYING_CAR := preload("res://assets/story/roadster3.png")
+const ADRIFT_ROADSTER := preload("res://assets/story/drifting-roadster.webp")
+const EARTH := preload("res://assets/story/earth.svg")
+const ADRIFT_ROADSTER_WIDTH := 210.0
+
+const LAUNCH_BADGE := "LIVE  /  FEB 6, 2018"
+const RETURN_BADGE := "YEARS LATER"
+const LAUNCH_HEADLINE := "TESLOP ROADSTER LAUNCHED INTO DEEP SPACE  /  FEB 6, 2018"
+const RETURN_HEADLINE := "TESLOP ANNOUNCES ROCKET-POWERED CARS"
+const LAUNCH_CAPTIONS := ["ANOL MUSK has successfully launched a TESLOP into space.",
+	"There are currently no plans to bring it back."]
+const RETURN_CAPTIONS := ["TESLOP announces rocket-powered cars.",
+	"Existing owners may receive the upgrade through a software update."]
+const EXISTING_OWNERS := "Existing owners"
+const DASHBOARD_LOST := ["DESTINATION: NOT SET", "RETURN ROUTE: NOT FOUND"]
+const ELIGIBLE_MESSAGE := "YOUR VEHICLE IS ELIGIBLE."
+const THRUSTERS_ONLINE := "ROCKET THRUSTERS: ONLINE"
+const BRAKES_UNSUPPORTED := "BRAKES: NOT SUPPORTED"
+const MISSION_LINES := ["Your shift is up, Starman.", "Come home.",
+	"Collect some Starleak debris along the way. Anol Musk will appreciate this."]
+const HOME_MESSAGE := "Your shift is up, Starman. Come home. Collect some Starleak debris along the way. Anol Musk will appreciate this."
+const PILOT_REPLY := "You got it, sir! Smoke me a kipper. I'll be back for breakfast."
+const UPDATE_SYSTEMS := [
+	["TESLOP", FlightInterface.TESLOP_LOGO, "Motor systems online"],
+	["STARLEAK", FlightInterface.STARLEAK_LOGO, "Uplink online"],
+	["SPACEFLEX", FlightInterface.SPACEFLEX_LOGO, "Rocket upgrade installing"],
+]
+
+# Shot lengths and beats, in seconds from the start of each shot.
+const LAUNCH_NEWS_DURATION := 7.5
+const LAUNCH_CAPTION_TIMES := [0.6, 3.4]
+const ADRIFT_DURATION := 9.4
+const BROADCAST_FADE := 0.8
+const STATIC_END := 2.0
+const COUNTER_TIME := 3.0
+const COUNTER_ROLL := 1.0
+const DASHBOARD_TIMES := [5.0, 6.0]
+# A faint incoming crackle under the last of the lonely hold, before the picture changes.
+const SIGNAL_LEAD := 0.9
+const RETURN_NEWS_DURATION := 8.6
+const SIGNAL_RESOLVE := 1.2
+const RETURN_CAPTION_TIMES := [1.6, 3.8]
+const OWNERS_BEAT := 1.1
+const ELIGIBLE_DURATION := 3.6
+const ELIGIBLE_TIME := 1.2
+const UPDATE_DURATION := 8.2
+const UPDATE_BOOT := 4.6
+const THRUSTERS_TIME := 5.0
+const BRAKES_TIME := 6.2
+const MISSION_TIMES := [0.4, 1.6, 3.4]
+const MISSION_READY := 5.8
+const REPLY_HOLD := 2.5
+const SPACE_SPAN := ADRIFT_DURATION + ELIGIBLE_DURATION
+const LOCATION_FONT_SIZE := 24
+const CAPTION_FONT_SIZE := 26
+const CHARACTERS_PER_SECOND := 18.0
+const SKIP_HINT := "LEFT / RIGHT: SCENES / SPACE: NEXT SCENE / HOLD ESC: SKIP INTRO"
+const SKIP_HOLD := 0.8
 
 var INK := Color("#120b08")
 var AMBER := Color("#ffb32e")
 var TEXT := Color("#ffe1a3")
 var MUTED := Color("#c6945d")
 var palette := FlightPalette.new()
-const NEWS_PHOTO := preload("res://assets/story/bubble.webp")
-const STARMAN_PHOTO := preload("res://assets/story/starman.webp")
-const SPACE_DURATION := 8.0
-const NEWS_DURATION := 8.0
-const UPDATE_DURATION := 9.0
-const DOWNLOAD_DURATION := 6.0
-const INSTALL_DURATION := 26.0
-const SKIP_HOLD := 0.8
-const SKIP_HINT := "HOLD BOTH SHIFT KEYS TO SKIP TO NEXT CUTSCENE / ESC TO LEAVE STORY"
-const HOME_MESSAGE := "Your SHIFT is up, Starman. Come home.\nCollect space debris and put our Starlunk satellites back into orbit on the way. Return postage not included."
-
-class SpaceDrift extends Control:
-	const CAR := preload("res://assets/story/drifting-roadster.webp")
-	var background := Color("#080705")
-	var starlight := Color("#ffe1a3")
-	var animated := true
-	var car: TextureRect
-	var artwork_material: ShaderMaterial
-	var _time := 0.0
-	var _stars: Array[Dictionary] = []
-
-	func _ready() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 1982
-		for index in range(180):
-			_stars.append({"position": Vector2(rng.randf(), rng.randf()),
-				"speed": rng.randf_range(1.5, 5.5), "radius": rng.randf_range(0.6, 1.5),
-				"phase": rng.randf_range(0, TAU), "rate": rng.randf_range(0.3, 0.8)})
-		car = TextureRect.new()
-		car.name = "FloatingRoadster"
-		car.texture = CAR
-		car.material = artwork_material
-		car.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		car.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		car.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(car)
-		resized.connect(_place_car)
-		_place_car()
-		set_process(animated)
-
-	func _place_car() -> void:
-		var aspect := float(CAR.get_width()) / CAR.get_height()
-		var width := minf(size.x * 0.82, size.y * 0.58 * aspect)
-		car.size = Vector2(width, width / aspect)
-		car.pivot_offset = car.size * 0.5
-		car.position = (size - car.size) * 0.5 + Vector2(sin(_time * 0.22) * 14, sin(_time * 0.35) * 9)
-		car.rotation = sin(_time * 0.26) * 0.018
-		queue_redraw()
-
-	func _process(dt: float) -> void:
-		if not animated:
-			return
-		_time += dt
-		_place_car()
-
-	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), background)
-		for star: Dictionary in _stars:
-			var position: Vector2 = star.position * size
-			position.x = fposmod(position.x - _time * float(star.speed), maxf(1, size.x))
-			position.y = fposmod(position.y + _time * float(star.speed) * 0.15, maxf(1, size.y))
-			var alpha := 0.42 + 0.12 * sin(_time * float(star.rate) + float(star.phase))
-			draw_circle(position, float(star.radius), Color(starlight, alpha))
-
-class RadioWave extends Control:
-	var animated := true
-	var color := Color("#ffe1a3")
-	var _phase := 0.0
-
-	func _ready() -> void:
-		custom_minimum_size.y = 38
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		set_process(animated)
-
-	func _process(dt: float) -> void:
-		_phase += dt * 3.0
-		queue_redraw()
-
-	func _draw() -> void:
-		for index in range(80):
-			var x := float(index) / 80.0
-			var envelope := 0.15 + 0.85 * pow(sin(x * PI), 2.0)
-			var height := (0.12 + absf(sin(index * 1.7 + _phase))) * envelope * size.y
-			draw_rect(Rect2(x * size.x, (size.y - height) * 0.5,
-				maxf(1.0, size.x / 100.0), height), color)
 
 var reduced_motion := false
+var broadcast_crt_enabled := true
 var touch_controls := false
-var stage := "space"
-var cutscene := -1
-var clock: Label
-var output: Label
+var pilot: GitHubPilot
+var audio: FlightSynth
+var identity_prompt: CampaignPilotPrompt
+var identity_confirmed := false
+var _reuse_identity := false
+var cutscene := Scene.LAUNCH_NEWS
 var skip_hint: Label
-var download_status: Label
-var download_progress: ProgressBar
-var mission_message: VBoxContainer
+var _next_button: Button
+var captions: Array[Control] = []
 var adrift_label: Label
-var _adrift_second := -1
+var adrift_car: TextureRect
+var dashboard: PanelContainer
+var dashboard_lines: Array[Label] = []
+var update_progress: ProgressBar
+var update_status: Label
+var update_logo: TextureRect
+var update_lines: Array[Label] = []
+var mission_message: VBoxContainer
+var mission_lines: Array[Label] = []
+var terminal_prompt: Label
+var reply_sender: Label
+var reply_text: Label
+var _identity_slot: VBoxContainer
+var _reply_slot: VBoxContainer
+var _reply_elapsed := 0.0
+var _reply_done_at := -1.0
+var _counter_title: Label
+var _static_overlay: Control
+var _update_index := -1
 var _page: Control
 var _elapsed := 0.0
-var _held := 0.0
-var _left := false
-var _right := false
-var _skip_latched := false
+var _space_down := false
+var _escape_down := false
+var _escape_held := 0.0
+var _broadcast: FlightBroadcast
+var _cues: Dictionary = {}
+var _stars: Array[Dictionary] = []
 var _mono := SystemFont.new()
 
 func _ready() -> void:
+	_reuse_identity = pilot != null and not pilot.login.is_empty()
+	identity_confirmed = identity_confirmed or _reuse_identity
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_mono.font_names = PackedStringArray(["Menlo", "DejaVu Sans Mono", "monospace"])
 	var theme_resource := Theme.new()
 	theme_resource.default_font = _mono
 	theme = theme_resource
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2018
+	for band: Array in [[140, 0.15, 0.6, 0.12, 0.45], [60, 0.5, 1.1, 0.3, 0.7], [14, 1.2, 1.9, 0.6, 0.95]]:
+		for i in range(int(band[0])):
+			_stars.append({"position": Vector2(rng.randf_range(0, 1440), rng.randf_range(0, 900)),
+				"depth": rng.randf_range(band[1], band[2]), "size": rng.randf_range(0.6, 1.6) * float(band[2]),
+				"alpha": rng.randf_range(band[3], band[4]), "phase": rng.randf() * TAU})
 	_show_cutscene()
+
+func _exit_tree() -> void:
+	if is_instance_valid(audio):
+		audio.stop_story_audio()
 
 func apply_palette(value: FlightPalette) -> void:
 	palette = value
@@ -139,17 +158,10 @@ func _label(value: String, font_size: int, color: Variant = null) -> Label:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
 
-func _story_label(parent: Node, node_name: String, value: String, font_size: int) -> Label:
-	var label := _label(value, font_size)
-	label.name = node_name
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	parent.add_child(label)
-	return label
-
-func _panel(parent: Node, border: Variant = null) -> PanelContainer:
+func _panel(parent: Node, border: Variant = null, fill: Variant = null) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var style := StyleBoxFlat.new()
-	style.bg_color = INK
+	style.bg_color = INK if fill == null else fill
 	style.border_color = AMBER if border == null else border
 	style.set_border_width_all(1)
 	style.content_margin_left = 18
@@ -175,238 +187,386 @@ func _show_cutscene() -> void:
 	if is_instance_valid(_page):
 		remove_child(_page)
 		_page.queue_free()
-	clock = null
-	output = null
-	download_status = null
-	download_progress = null
-	mission_message = null
+	if is_instance_valid(audio):
+		audio.stop_story_audio()
+	captions.clear()
+	dashboard_lines.clear()
+	update_lines.clear()
+	mission_lines.clear()
 	adrift_label = null
-	_adrift_second = -1
+	adrift_car = null
+	dashboard = null
+	update_progress = null
+	update_status = null
+	update_logo = null
+	mission_message = null
+	terminal_prompt = null
+	_identity_slot = null
+	reply_sender = null
+	reply_text = null
+	_reply_slot = null
+	_reply_elapsed = 0.0
+	_reply_done_at = -1.0
+	_counter_title = null
+	_static_overlay = null
+	_broadcast = null
+	_update_index = -1
+	_cues.clear()
 	_elapsed = 0.0
-	_held = 0.0
 	_page = MarginContainer.new()
+	_page.name = "StoryShot"
 	_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_page.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for edge: String in ["left", "right"]:
 		_page.add_theme_constant_override("margin_" + edge, 54)
 	for edge: String in ["top", "bottom"]:
 		_page.add_theme_constant_override("margin_" + edge, 32)
 	add_child(_page)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 18)
+	column.add_theme_constant_override("separation", 14)
 	_page.add_child(column)
 	skip_hint = _label(SKIP_HINT, 15, MUTED)
 	skip_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	if cutscene == -1:
-		stage = "space"
-		_build_space(column)
-	elif cutscene == 0:
-		stage = "news"
-		_build_news(column)
-	elif cutscene == 1:
-		stage = "transmission"
-		_build_update(column)
-	else:
-		stage = "terminal"
-		_build_installation(column)
-	column.add_child(skip_hint)
-	_update_clock()
+	_next_button = Button.new()
+	_next_button.name = "NextScene"
+	_next_button.text = "NEXT SCENE"
+	_next_button.visible = false
+	_next_button.pressed.connect(continue_scene)
+	match cutscene:
+		Scene.LAUNCH_NEWS:
+			_build_news(column, NEWSCASTER_LAUNCH, ROADSTER_LAUNCH, LAUNCH_HEADLINE, LAUNCH_BADGE,
+				"Roadster in space", LAUNCH_CAPTIONS)
+		Scene.ADRIFT, Scene.ELIGIBLE:
+			_build_space(column)
+		Scene.RETURN_NEWS:
+			_build_news(column, NEWSCASTER_FLYING_CAR, ROADSTER_FLYING_CAR, RETURN_HEADLINE, RETURN_BADGE,
+				"Flying-car demonstration", RETURN_CAPTIONS)
+		Scene.UPDATE:
+			_build_update(column)
+		Scene.TERMINAL:
+			_build_installation(column)
+	var footer := column
+	if cutscene != Scene.TERMINAL:
+		# Keep the shot framed in the same place when the continue control appears.
+		footer = VBoxContainer.new()
+		footer.custom_minimum_size.y = 60 if touch_controls else 24
+		column.add_child(footer)
+	footer.add_child(skip_hint)
+	footer.add_child(_next_button)
+	_update_shot(0.0)
+	_refresh_prompt()
+	queue_redraw()
+
+# --- Shots ---
+
+func _build_news(column: VBoxContainer, anchor: Texture2D, feature: Texture2D, headline: String,
+		badge: String, description: String, lines: Array) -> void:
+	_broadcast = FlightBroadcast.new()
+	_broadcast.palette = palette
+	_broadcast.anchor_texture = anchor
+	_broadcast.headline = headline
+	_broadcast.badge = badge
+	_broadcast.reduced_motion = reduced_motion
+	_broadcast.crt_enabled = broadcast_crt_enabled
+	_broadcast.set_feature_photo(feature, description)
+	column.add_child(_broadcast)
+	var block := VBoxContainer.new()
+	block.name = "BroadcastCaptions"
+	block.custom_minimum_size.y = 84
+	block.add_theme_constant_override("separation", 6)
+	column.add_child(block)
+	for index in range(lines.size()):
+		var text: String = lines[index]
+		var caption := RichTextLabel.new()
+		caption.name = "Caption%d" % (index + 1)
+		caption.bbcode_enabled = true
+		caption.fit_content = true
+		caption.scroll_active = false
+		caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		caption.add_theme_font_size_override("normal_font_size", CAPTION_FONT_SIZE)
+		caption.add_theme_color_override("default_color", TEXT)
+		if text.begins_with(EXISTING_OWNERS):
+			caption.text = "[color=#%s]%s[/color]%s" % [AMBER.to_html(false), EXISTING_OWNERS,
+				text.substr(EXISTING_OWNERS.length())]
+		else:
+			caption.text = text
+		caption.accessibility_name = text
+		# Hidden captions keep their space so revealed text never moves.
+		caption.modulate.a = 0.0
+		block.add_child(caption)
+		captions.append(caption)
+	if cutscene == Scene.RETURN_NEWS:
+		_static_overlay = Control.new()
+		_static_overlay.name = "SignalStatic"
+		_static_overlay.top_level = true
+		_static_overlay.size = Vector2(1440, 900)
+		_static_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_static_overlay.draw.connect(_draw_static)
+		_page.add_child(_static_overlay)
 
 func _build_space(column: VBoxContainer) -> void:
-	var header := _row(column, "STARMAN / ADRIFT", "FLIGHT SYSTEMS / STANDBY")
-	header.add_theme_constant_override("separation", 18)
-	clock = _label("", 14, MUTED)
-	header.add_child(clock)
-	_story_label(column, "LaunchStory",
-		"2018. ANAL MUSK launches a TESLOP roadster into space. A one-way publicity stunt.\nIts driver, Starman, is sentient. Nobody remembered to tell him it was one-way.", 22)
-	var space := SpaceDrift.new()
-	space.artwork_material = palette.artwork_material()
-	space.background = Color("#080705") if palette.id == "defaultamber" else INK
-	space.starlight = Color("#ffe1a3") if palette.id == "defaultamber" else palette.reward
-	space.name = "SpaceDrift"
-	space.animated = not reduced_motion
-	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.add_child(space)
-	adrift_label = _label("", 24, TEXT)
-	adrift_label.name = "AdriftCounter"
-	adrift_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	adrift_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(adrift_label)
-	_row(column, "DESTINATION / NONE", "STARMAN / SLEEP MODE", 14)
-
-func _build_news(column: VBoxContainer) -> void:
-	_row(column, "0FUX NEWS / INCOMING SIGNAL", "FICTIONAL BROADCAST / REAL BAD IDEAS")
-	var frame := _panel(column)
-	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var broadcast := VBoxContainer.new()
-	broadcast.add_theme_constant_override("separation", 8)
-	frame.add_child(broadcast)
-	_row(broadcast, "LIVE", "BREAKING / NEWS ALERT", 20)
-	var photo := TextureRect.new()
-	photo.name = "BroadcastPhoto"
-	photo.texture = NEWS_PHOTO
-	photo.material = palette.artwork_material()
-	photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	photo.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	photo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	broadcast.add_child(photo)
-	_row(broadcast, "SIGNAL / STABLE", "HOVER-TEST / ONLINE", 14)
-	var headline := HBoxContainer.new()
-	headline.add_theme_constant_override("separation", 30)
-	column.add_child(headline)
-	var logo := _panel(headline)
-	var logo_text := VBoxContainer.new()
-	logo.add_child(logo_text)
-	logo_text.add_child(_label("0FUX", 64, TEXT))
-	logo_text.add_child(_label("NEWS channel", 22, AMBER))
-	var story := VBoxContainer.new()
-	story.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	story.add_theme_constant_override("separation", 4)
-	headline.add_child(story)
-	story.add_child(_label("YEARS LATER / EVERYWHERE ON YOUR FEED", 14, AMBER))
-	var title := _label("ANAL MUSK UNVEILS\nTESLOP FLYING CAR", 34)
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	story.add_child(title)
-	_story_label(story, "NewsSummary", "Rocket boosters fire. Social media loses its mind.", 22)
-	_story_label(column, "NewsReaction",
-		"The signal wakes Starman. \"Wait. They get rocket boosters? I'm still up here.\"", 22)
-	var ticker := _panel(column, MUTED)
-	var ticker_row := _row(ticker, "0FUX ALERT", "", 17)
-	ticker_row.add_theme_constant_override("separation", 18)
-	var alert := _label("FLYING CAR STUNT GOES VIRAL / BRAKES SOLD SEPARATELY", 17)
-	ticker_row.add_child(alert)
-	ticker_row.move_child(alert, 1)
-	clock = _label("", 17, AMBER)
-	ticker_row.add_child(clock)
+	var surface := Control.new()
+	surface.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(surface)
+	adrift_car = TextureRect.new()
+	adrift_car.name = "AdriftRoadster"
+	adrift_car.texture = ADRIFT_ROADSTER
+	adrift_car.flip_h = true
+	adrift_car.material = palette.artwork_material(true)
+	adrift_car.accessibility_name = "A roadster drifting through space"
+	adrift_car.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	adrift_car.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	adrift_car.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	adrift_car.size = Vector2(ADRIFT_ROADSTER_WIDTH,
+		ADRIFT_ROADSTER_WIDTH * ADRIFT_ROADSTER.get_height() / ADRIFT_ROADSTER.get_width())
+	adrift_car.pivot_offset = adrift_car.size * 0.5
+	# Top level keeps it out of the page's margin layout while drawing in screen coordinates.
+	adrift_car.top_level = true
+	_page.add_child(adrift_car)
+	if cutscene == Scene.ADRIFT:
+		var counter := VBoxContainer.new()
+		counter.name = "AdriftCounter"
+		counter.position = Vector2(86, 76)
+		counter.top_level = true
+		counter.add_theme_constant_override("separation", 6)
+		_page.add_child(counter)
+		_counter_title = _label("TIME ADRIFT SINCE LAUNCH", 18, MUTED)
+		counter.add_child(_counter_title)
+		adrift_label = _label("", 40, TEXT)
+		adrift_label.name = "AdriftDuration"
+		counter.add_child(adrift_label)
+		counter.modulate.a = 0.0
+	dashboard = _panel(_page, Color(MUTED, 0.5), Color(INK, 0.88))
+	dashboard.name = "Dashboard"
+	dashboard.top_level = true
+	dashboard.position = Vector2(470, 640)
+	dashboard.custom_minimum_size = Vector2(500, 0)
+	var lines := VBoxContainer.new()
+	lines.add_theme_constant_override("separation", 10)
+	dashboard.add_child(lines)
+	var heading := _label("TESLOP / ROADSTERV1 / NAVIGATION", 14, Color(MUTED, 0.7))
+	heading.name = "DashboardHeading"
+	lines.add_child(heading)
+	var texts: Array = DASHBOARD_LOST if cutscene == Scene.ADRIFT else [ELIGIBLE_MESSAGE]
+	for text: String in texts:
+		var line := _label(text, 30, TEXT)
+		line.name = "DashboardLine%d" % (dashboard_lines.size() + 1)
+		# Reserve the line so later reveals never shift earlier ones.
+		line.modulate.a = 0.0
+		lines.add_child(line)
+		dashboard_lines.append(line)
+	if cutscene == Scene.ELIGIBLE:
+		# Until it lights up, the dashboard shows the same dim verdict as before.
+		var stale := _label(DASHBOARD_LOST[1], 30, Color(MUTED, 0.45))
+		stale.name = "DashboardStale"
+		lines.add_child(stale)
+		dashboard_lines[0].hide()
+		dashboard_lines[0].add_theme_color_override("font_color", AMBER)
+	dashboard.modulate.a = 0.0
 
 func _build_update(column: VBoxContainer) -> void:
-	_row(column, "STARMAN / CONSCIOUSNESS RESTORED", "TESLOP / LEGACY VEHICLE DETECTED")
-	var frame := _panel(column)
-	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var broadcast := VBoxContainer.new()
-	broadcast.add_theme_constant_override("separation", 8)
-	frame.add_child(broadcast)
-	_row(broadcast, "RX / LISTENING", "TESLOP / SECURE UPLINK", 18)
-	var picture := Control.new()
-	picture.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	broadcast.add_child(picture)
-	var photo := TextureRect.new()
-	photo.name = "StarmanPhoto"
-	photo.texture = STARMAN_PHOTO
-	photo.material = palette.artwork_material()
-	photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	photo.stretch_mode = TextureRect.STRETCH_SCALE
-	photo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	photo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	picture.add_child(photo)
-	var audio_tag := PanelContainer.new()
-	audio_tag.anchor_left = 0.40
-	audio_tag.anchor_top = 0.58
-	audio_tag.anchor_right = 0.47
-	audio_tag.anchor_bottom = 0.64
-	var tag_style := StyleBoxFlat.new()
-	tag_style.bg_color = palette.color("#20190c")
-	audio_tag.add_theme_stylebox_override("panel", tag_style)
-	picture.add_child(audio_tag)
-	var audio_label := _label("AUDIO", 14)
-	audio_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	audio_tag.add_child(audio_label)
-	var transmission := _panel(picture)
-	transmission.anchor_left = 0.51
-	transmission.anchor_top = 0.0
-	transmission.anchor_right = 0.99
-	transmission.anchor_bottom = 0.43
+	_row(column, "TESLOP / FLIGHT SYSTEMS", "ROADSTERV1 / ROCKET UPGRADE")
+	var screen := _panel(column, MUTED)
+	screen.name = "UpdateScreen"
+	screen.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var center := CenterContainer.new()
+	screen.add_child(center)
 	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 10)
-	transmission.add_child(content)
-	var title := _label("AUTOMATIC UPDATE / NO CONSENT REQUIRED", 22, AMBER)
-	title.name = "UpdateHeading"
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	content.add_child(title)
-	content.add_child(_label("ROADSTERV1 / FLIGHT FIRMWARE FOUND", 14, MUTED))
-	var quote := _label('"Finally. A way home."\n[ AUTO-UPDATE ENABLED SINCE 2018 ]', 20)
-	quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	content.add_child(quote)
-	_row(broadcast, "RETURN ROUTE / POSSIBLE", "PILOT IDENTITY / NOT FOUND", 14)
-	var update := _panel(column)
-	var update_row := HBoxContainer.new()
-	update_row.add_theme_constant_override("separation", 32)
-	update.add_child(update_row)
-	var messages := VBoxContainer.new()
-	messages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	update_row.add_child(messages)
-	messages.add_child(_label("Your car is now a rocket. You're welcome.", 26, AMBER))
-	output = _label("Starman sees a way home. TESLOP sees an outdated customer.\nFlight firmware will download automatically.\nNext: restore your pilot identity. No account required.", 18)
-	output.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	output.custom_minimum_size.y = 78
-	output.add_theme_constant_override("line_spacing", 4)
-	messages.add_child(output)
-	var signal_wave := RadioWave.new()
-	signal_wave.color = TEXT
-	signal_wave.animated = not reduced_motion
-	signal_wave.custom_minimum_size.x = 180
-	signal_wave.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	update_row.add_child(signal_wave)
-	var ticker := _panel(column, MUTED)
-	var ticker_row := _row(ticker, "TESLOP UPDATE", "RX 100%", 14)
-	ticker_row.add_theme_constant_override("separation", 18)
-	var alert := _label("OPTING OUT WAS NOT INCLUDED IN THIS UPDATE", 14)
-	ticker_row.add_child(alert)
-	ticker_row.move_child(alert, 1)
-	clock = _label("", 14, AMBER)
-	ticker_row.add_child(clock)
-
-func _build_installation(column: VBoxContainer) -> void:
-	_row(column, "TESLOP / FLIGHT SYSTEMS", "ROADSTERV1 / SOFTWARE UPDATE  /  003")
-	var terminal := _panel(column, MUTED)
-	terminal.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 18)
-	terminal.add_child(content)
-	_row(content, "starman@roadsterv1:~$", "TESLOP / SECURE UPLINK", 22)
-	clock = _label("", 16, MUTED)
-	content.add_child(clock)
-	download_status = _label("", 32, AMBER)
-	content.add_child(download_status)
-	download_progress = ProgressBar.new()
-	download_progress.custom_minimum_size.y = 24
-	download_progress.show_percentage = false
-	download_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.custom_minimum_size.x = 820
+	content.add_theme_constant_override("separation", 20)
+	center.add_child(content)
+	update_logo = TextureRect.new()
+	update_logo.name = "UpdateLogo"
+	update_logo.custom_minimum_size = Vector2(0, 120)
+	update_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	update_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	update_logo.material = palette.artwork_material()
+	update_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(update_logo)
+	update_status = _label("", 26, TEXT)
+	update_status.name = "UpdateStatus"
+	update_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(update_status)
+	update_progress = ProgressBar.new()
+	update_progress.name = "UpdateProgress"
+	update_progress.custom_minimum_size.y = 22
+	update_progress.show_percentage = false
+	update_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var background := StyleBoxFlat.new()
 	background.bg_color = INK
 	background.border_color = MUTED
 	background.set_border_width_all(1)
-	download_progress.add_theme_stylebox_override("background", background)
+	update_progress.add_theme_stylebox_override("background", background)
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = AMBER
-	download_progress.add_theme_stylebox_override("fill", fill)
-	content.add_child(download_progress)
-	_story_label(content, "FlightInstructions",
-		"FLIGHT CONTROLS / PLEASE READ WHILE YOUR CAR REBOOTS\nLEFT SHIFT: rotate left. RIGHT SHIFT: rotate right. BOTH: thrust.\nRelease both to coast. Momentum stays. Turn around and counter-thrust to slow down.", 18)
-	output = _label("", 19)
-	output.custom_minimum_size.y = 210
-	output.add_theme_constant_override("line_spacing", 6)
-	content.add_child(output)
+	update_progress.add_theme_stylebox_override("fill", fill)
+	content.add_child(update_progress)
+	for text: String in [THRUSTERS_ONLINE, BRAKES_UNSUPPORTED]:
+		var line := _label(text, 34, AMBER if text == THRUSTERS_ONLINE else TEXT)
+		line.name = "UpdateLine%d" % (update_lines.size() + 1)
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		line.modulate.a = 0.0
+		content.add_child(line)
+		update_lines.append(line)
+
+func _build_installation(column: VBoxContainer) -> void:
+	_row(column, "TESLOP / FLIGHT SYSTEMS", "ROADSTERV1 / MESSAGES")
+	var terminal := _panel(column, MUTED)
+	terminal.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 14)
+	terminal.add_child(content)
+	var shell_row := _row(content, "starman@roadsterv1:~$", "TESLOP / SECURE UPLINK", 22)
+	terminal_prompt = shell_row.get_child(0) as Label
+	terminal_prompt.name = "TerminalPrompt"
+	_update_terminal_prompt()
 	mission_message = VBoxContainer.new()
-	mission_message.add_theme_constant_override("separation", 12)
+	mission_message.name = "MissionMessage"
+	mission_message.add_theme_constant_override("separation", 10)
 	content.add_child(mission_message)
-	mission_message.add_child(_label("Message from @analmusk:", 22, AMBER))
-	var message := _label(HOME_MESSAGE, 22)
-	message.name = "HomeMessage"
-	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	mission_message.add_child(message)
-	_update_installation()
+	mission_message.add_child(_label("Message from @anolmusk:", 20, AMBER))
+	for index in range(MISSION_LINES.size()):
+		var line := _label(MISSION_LINES[index], 40 if index == 1 else 28, AMBER if index == 1 else TEXT)
+		line.name = ["MissionGreeting", "MissionComeHome", "HomeMessage"][index]
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		line.modulate.a = 0.0
+		mission_message.add_child(line)
+		mission_lines.append(line)
+	_identity_slot = VBoxContainer.new()
+	_identity_slot.name = "InstallationIdentity"
+	_identity_slot.hide()
+	content.add_child(_identity_slot)
+	_reply_slot = VBoxContainer.new()
+	_reply_slot.add_theme_constant_override("separation", 8)
+	_reply_slot.hide()
+	content.add_child(_reply_slot)
+	reply_sender = _label("", 20, AMBER)
+	reply_sender.name = "ReplySender"
+	_reply_slot.add_child(reply_sender)
+	reply_text = _label(PILOT_REPLY, 20)
+	reply_text.name = "PilotReply"
+	reply_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_reply_slot.add_child(reply_text)
 
-static func local_timestamp(now: Dictionary) -> String:
-	var hour := int(now.hour)
-	return "%02d:%02d:%02d %s / LOCAL" % [
-		12 if hour % 12 == 0 else hour % 12, int(now.minute), int(now.second),
-		"AM" if hour < 12 else "PM"]
+func _update_terminal_prompt() -> void:
+	var handle := pilot.login if pilot != null and not pilot.login.is_empty() else "starman"
+	terminal_prompt.text = "%s@roadsterv1:~$" % handle
 
-static func adrift_duration(now: Dictionary) -> String:
+# --- Per-frame shot state ---
+
+# Reduced motion shows every shot's settled state: no drift, flicker, count-up, or typing.
+func _beat(at: float) -> bool:
+	return reduced_motion or _elapsed >= at
+
+func _fade(at: float, span := 0.35) -> float:
+	return 1.0 if reduced_motion else smoothstep(at, at + span, _elapsed)
+
+func _update_shot(dt: float) -> void:
+	match cutscene:
+		Scene.LAUNCH_NEWS, Scene.RETURN_NEWS:
+			var times: Array = LAUNCH_CAPTION_TIMES if cutscene == Scene.LAUNCH_NEWS else RETURN_CAPTION_TIMES
+			for index in range(captions.size()):
+				captions[index].modulate.a = 1.0 if _beat(times[index]) else 0.0
+			if cutscene == Scene.RETURN_NEWS and captions.size() > 1:
+				# "Existing owners" lands on its own before the rest of the sentence.
+				var owners := captions[1] as RichTextLabel
+				owners.visible_characters = EXISTING_OWNERS.length() \
+					if not reduced_motion and _elapsed < float(times[1]) + OWNERS_BEAT else -1
+			if is_instance_valid(_broadcast):
+				_broadcast.set_elapsed(_elapsed)
+				_broadcast.modulate.a = 1.0 if cutscene == Scene.LAUNCH_NEWS or reduced_motion \
+					else smoothstep(SIGNAL_RESOLVE * 0.3, SIGNAL_RESOLVE, _elapsed)
+			if is_instance_valid(_static_overlay):
+				_static_overlay.visible = not reduced_motion and _elapsed < SIGNAL_RESOLVE
+				_static_overlay.queue_redraw()
+		Scene.ADRIFT:
+			_update_car()
+			if is_instance_valid(adrift_label):
+				(adrift_label.get_parent() as Control).modulate.a = _fade(COUNTER_TIME, 0.6)
+				adrift_label.text = adrift_counter(Time.get_datetime_dict_from_system(true),
+					1.0 if reduced_motion else clampf((_elapsed - COUNTER_TIME) / COUNTER_ROLL, 0.0, 1.0))
+			dashboard.modulate.a = _fade(DASHBOARD_TIMES[0] - 0.4, 0.4)
+			for index in range(dashboard_lines.size()):
+				dashboard_lines[index].modulate.a = 1.0 if _beat(DASHBOARD_TIMES[index]) else 0.0
+		Scene.ELIGIBLE:
+			_update_car()
+			dashboard.modulate.a = 1.0
+			var lit := _beat(ELIGIBLE_TIME)
+			dashboard_lines[0].visible = lit
+			dashboard_lines[0].modulate.a = 1.0 if lit else 0.0
+			var stale := dashboard.find_child("DashboardStale", true, false) as Control
+			if stale != null:
+				stale.visible = not lit
+			var glow := _fade(ELIGIBLE_TIME, 0.6) if lit else 0.0
+			var style := dashboard.get_theme_stylebox("panel") as StyleBoxFlat
+			style.border_color = Color(MUTED, 0.5).lerp(AMBER, glow)
+			style.bg_color = Color(INK, 0.88).lerp(Color(INK.lerp(AMBER, 0.16), 0.94), glow)
+			style.shadow_color = Color(AMBER, 0.35 * glow)
+			style.shadow_size = roundi(18.0 * glow)
+		Scene.UPDATE:
+			var boot := 1.0 if reduced_motion else clampf((_elapsed - 0.3) / (UPDATE_BOOT - 0.3), 0.0, 1.0)
+			update_progress.value = roundf(boot * 100.0)
+			var index := mini(int(boot * UPDATE_SYSTEMS.size()), UPDATE_SYSTEMS.size() - 1)
+			if index != _update_index:
+				_update_index = index
+				var system: Array = UPDATE_SYSTEMS[index]
+				update_logo.texture = FlightInterface.cropped_logo(system[1])
+				update_logo.accessibility_name = system[0]
+			update_status.text = "Rocket upgrade installed. 100%" if boot >= 1.0 \
+				else "%s... %d%%" % [UPDATE_SYSTEMS[index][2], roundi(boot * 100.0)]
+			update_lines[0].modulate.a = 1.0 if _beat(THRUSTERS_TIME) else 0.0
+			update_lines[1].modulate.a = 1.0 if _beat(BRAKES_TIME) else 0.0
+		Scene.TERMINAL:
+			for index in range(mission_lines.size()):
+				mission_lines[index].modulate.a = 1.0 if _beat(MISSION_TIMES[index]) else 0.0
+			var replying := _reply_slot.visible
+			if _beat(MISSION_READY):
+				if pilot != null and not identity_confirmed and not editing_identity():
+					_show_identity()
+				elif _reuse_identity and not _reply_slot.visible:
+					_start_reply()
+			if replying and not reduced_motion:
+				_reply_elapsed += dt
+				reply_text.visible_characters = mini(int(_reply_elapsed * CHARACTERS_PER_SECOND), PILOT_REPLY.length())
+			# The closing hold starts once the mission and any reply are fully on screen.
+			if _reply_done_at < 0.0 and not editing_identity() and _elapsed >= MISSION_READY:
+				if _reply_slot.visible:
+					if reply_text.visible_characters in [-1, PILOT_REPLY.length()]:
+						_reply_done_at = _elapsed
+				elif identity_confirmed or pilot == null:
+					_reply_done_at = MISSION_READY
+	_update_audio(dt)
+	queue_redraw()
+
+func _space_clock() -> float:
+	if reduced_motion:
+		return SPACE_SPAN * 0.5
+	return _elapsed if cutscene == Scene.ADRIFT else ADRIFT_DURATION + _elapsed
+
+func _update_car() -> void:
+	if not is_instance_valid(adrift_car):
+		return
+	# Small against empty space, barely moving: distance comes from Earth and the stars.
+	var k := clampf(_space_clock() / SPACE_SPAN, 0.0, 1.0)
+	var center := Vector2(lerpf(930.0, 960.0, k), lerpf(318.0, 300.0, k))
+	adrift_car.position = center - adrift_car.pivot_offset
+	adrift_car.rotation = lerpf(-0.1, 0.05, k)
+	adrift_car.scale = Vector2.ONE * lerpf(1.0, 0.94, k)
+
+static func adrift_counter(now: Dictionary, roll := 1.0) -> String:
+	var parts := adrift_parts(now)
+	if roll < 1.0:
+		# A quick roll through the years, then the settled reading.
+		var months := int(roundf((int(parts.years) * 12 + int(parts.months)) * ease(roll, 0.4)))
+		return "%d YEARS  %d MONTHS" % [months / 12, months % 12]
+	return "%d YEARS  %d MONTHS  %d DAYS" % [parts.years, parts.months, parts.days]
+
+static func adrift_parts(now: Dictionary) -> Dictionary:
 	var timestamp := Time.get_unix_time_from_datetime_dict(now)
 	var elapsed_months := maxi(0, (int(now.year) - 2018) * 12 + int(now.month) - 2)
-	# Count completed calendar months, then split the remaining UTC seconds.
+	# Count completed calendar months since launch, then whole days.
 	var anchor_month := 2018 * 12 + 1 + elapsed_months
 	var anchor := {"year": anchor_month / 12, "month": anchor_month % 12 + 1,
 		"day": 6, "hour": 20, "minute": 45, "second": 0}
@@ -418,86 +578,226 @@ static func adrift_duration(now: Dictionary) -> String:
 		anchor.month = anchor_month % 12 + 1
 		anchor_time = Time.get_unix_time_from_datetime_dict(anchor)
 	var remainder := maxi(0, timestamp - anchor_time)
-	return "You've been adrift in space for %d years, %d months, %d days, %d hours, %d minutes and %d seconds." % [
-		elapsed_months / 12, elapsed_months % 12, remainder / 86400,
-		remainder % 86400 / 3600, remainder % 3600 / 60, remainder % 60]
+	return {"years": elapsed_months / 12, "months": elapsed_months % 12, "days": remainder / 86400}
 
-func _update_clock() -> void:
-	if is_instance_valid(clock):
-		clock.text = local_timestamp(Time.get_datetime_dict_from_system())
-	if is_instance_valid(adrift_label):
-		var second := int(Time.get_unix_time_from_system())
-		if second != _adrift_second:
-			_adrift_second = second
-			adrift_label.text = adrift_duration(Time.get_datetime_dict_from_system(true))
+# --- Sound ---
 
-func _update_installation() -> void:
-	var time := INSTALL_DURATION if reduced_motion else _elapsed
-	var percent := clampi(int(time / DOWNLOAD_DURATION * 100.0), 0, 100)
-	download_status.text = "Downloading... %d%%" % percent
-	download_progress.value = percent
-	var lines: Array[String] = []
-	if time >= DOWNLOAD_DURATION:
-		var notes: Array[String] = [
-			"[ OK ] Package checksum verified",
-			"[ .. ] Installing TESLOP flight-control firmware",
-			"[ .. ] Calibrating paired Shift-key thrusters",
-			"[ .. ] Preparing debris collection and Starlunk orbital deployment"]
-		var count := clampi(1 + int((time - DOWNLOAD_DURATION) / 0.65), 1, notes.size())
-		lines.append_array(notes.slice(0, count))
-	if time >= 9.0:
-		lines.append("[ OK ] Thrusters installed")
-	if time >= 10.0:
-		lines.append("[ OK ] Thrusters configured")
-	if time >= 11.0:
-		lines.append("[ OK ] Thrusters enabled")
-	output.text = FlightInterface.control_text("\n".join(lines), touch_controls)
-	mission_message.visible = time >= 12.0
+func _cue(key: String, at: float, effect: String, gain := 1.0) -> void:
+	if _elapsed >= at and not _cues.has(key):
+		_cues[key] = true
+		if is_instance_valid(audio):
+			audio.play_event(effect, gain)
 
-func shift_changed(side: int, down: bool) -> void:
-	if side == 0:
-		_left = down
-	else:
-		_right = down
-	if not _left and not _right:
-		_skip_latched = false
-	if not (_left and _right):
-		_held = 0.0
+func _update_audio(_dt: float) -> void:
+	if not is_instance_valid(audio):
+		return
+	var t := _elapsed
+	var levels := {}
+	# The menu music plays under every cutscene; story sounds layer on top.
+	var music := 1.0
+	match cutscene:
+		Scene.LAUNCH_NEWS:
+			_cue("sting", 0.0, "story_news", 0.7)
+			levels.story_broadcast = 0.5
+		Scene.ADRIFT:
+			# The broadcast carries across the cut, breaks into static, then leaves silence.
+			levels.story_broadcast = 0.5 * (1.0 - smoothstep(0.0, BROADCAST_FADE, t))
+			levels.story_static = 0.5 * smoothstep(0.2, BROADCAST_FADE, t) * (1.0 - smoothstep(1.3, STATIC_END, t)) \
+				+ 0.2 * smoothstep(ADRIFT_DURATION - SIGNAL_LEAD, ADRIFT_DURATION, t)
+			levels.story_hum = 0.35 * smoothstep(STATIC_END + 0.6, STATIC_END + 2.4, t)
+		Scene.RETURN_NEWS:
+			_cue("signal", 0.0, "story_signal", 0.8)
+			levels.story_static = 0.45 * (1.0 - smoothstep(SIGNAL_RESOLVE * 0.4, SIGNAL_RESOLVE, t))
+			levels.story_broadcast = 0.5 * smoothstep(SIGNAL_RESOLVE * 0.4, SIGNAL_RESOLVE, t)
+		Scene.ELIGIBLE:
+			levels.story_broadcast = 0.5 * (1.0 - smoothstep(0.0, 0.6, t))
+			levels.story_hum = 0.35
+			_cue("eligible", ELIGIBLE_TIME, "story_eligible")
+		Scene.UPDATE:
+			levels.story_hum = 0.35 * (1.0 - smoothstep(0.0, 1.5, t))
+			_cue("wake", 0.05, "power_on", 0.6)
+			for index in range(UPDATE_SYSTEMS.size()):
+				_cue("system%d" % index, 0.3 + index * (UPDATE_BOOT - 0.3) / UPDATE_SYSTEMS.size(), "ui_select", 0.7)
+			_cue("thrusters", THRUSTERS_TIME, "level_start", 0.8)
+			_cue("brakes", BRAKES_TIME, "ui_nav", 0.8)
+		Scene.TERMINAL:
+			_cue("message", MISSION_TIMES[0], "ui_select", 0.7)
+	audio.set_story_levels(levels, music)
+
+# --- Drawing ---
+
+func _draw() -> void:
+	if cutscene not in [Scene.ADRIFT, Scene.ELIGIBLE]:
+		return
+	draw_rect(Rect2(Vector2.ZERO, size), INK)
+	var t := _space_clock()
+	var k := clampf(t / SPACE_SPAN, 0.0, 1.0)
+	for star: Dictionary in _stars:
+		var p: Vector2 = star.position - Vector2(t * 7.0, t * 1.5) * float(star.depth)
+		p.x = fposmod(p.x, 1440.0)
+		p.y = fposmod(p.y, 900.0)
+		var twinkle := 1.0 if reduced_motion else 0.82 + 0.18 * sin(t * 0.9 + float(star.phase))
+		draw_circle(p, float(star.size), Color(TEXT, float(star.alpha) * twinkle))
+	# Earth recedes into the lower left: smaller and farther each second.
+	var earth := Vector2(lerpf(250.0, 205.0, k), lerpf(800.0, 835.0, k))
+	var radius := lerpf(250.0, 165.0, k)
+	draw_circle(earth, radius * 1.08, Color(AMBER, 0.035))
+	draw_circle(earth, radius, INK.lerp(AMBER, 0.1))
+	var texture_radius := radius * 512.0 / 500.0
+	draw_texture_rect(EARTH, Rect2(earth - Vector2.ONE * texture_radius, Vector2.ONE * texture_radius * 2.0), false, AMBER)
+	draw_arc(earth, radius, -PI * 0.95, -PI * 0.05, 96, Color(AMBER, 0.55), 2.0, true)
+	draw_arc(earth, radius + 6.0, -PI * 0.9, -PI * 0.1, 96, Color(AMBER, 0.12), 3.0, true)
+
+func _draw_static() -> void:
+	var t := _elapsed
+	var strength := 1.0 - smoothstep(SIGNAL_RESOLVE * 0.3, SIGNAL_RESOLVE, t)
+	if strength <= 0.0:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(t * 30.0) + 7
+	_static_overlay.draw_rect(Rect2(Vector2.ZERO, _static_overlay.size), Color(INK, 0.85 * strength))
+	for i in range(140):
+		var y := rng.randf_range(0.0, 900.0)
+		var x := rng.randf_range(-200.0, 1440.0)
+		var width := rng.randf_range(40.0, 420.0)
+		_static_overlay.draw_rect(Rect2(x, y, width, rng.randf_range(1.0, 3.0)),
+			Color(TEXT, rng.randf_range(0.08, 0.45) * strength))
+
+# --- Input and flow ---
+
+func space_changed(down: bool) -> void:
+	var pressed := down and not _space_down
+	_space_down = down
+	if pressed:
+		continue_scene()
+
+func continue_scene() -> void:
+	if cutscene == Scene.COMPLETE or editing_identity():
+		return
+	if cutscene == Scene.TERMINAL and pilot != null and not identity_confirmed:
+		_elapsed = maxf(_elapsed, MISSION_READY)
+		_update_shot(0.0)
+		return
+	_advance()
+
+func previous_scene() -> void:
+	if cutscene in [Scene.LAUNCH_NEWS, Scene.COMPLETE] or editing_identity():
+		return
+	cutscene = (cutscene - 1) as Scene
+	_show_cutscene()
+
+func escape_changed(down: bool) -> void:
+	_escape_down = down and not editing_identity()
+	if not _escape_down:
+		_escape_held = 0.0
+	_refresh_prompt()
+
+func skip_to_end() -> void:
+	if cutscene == Scene.COMPLETE or editing_identity():
+		return
+	release_keys()
+	cutscene = Scene.TERMINAL
+	_advance()
 
 func release_keys() -> void:
-	_left = false
-	_right = false
-	_held = 0.0
-	_skip_latched = false
+	_space_down = false
+	_escape_down = false
+	_escape_held = 0.0
+
+func editing_identity() -> bool:
+	return is_instance_valid(identity_prompt)
+
+func _show_identity() -> void:
+	if editing_identity():
+		return
+	release_keys()
+	identity_prompt = CampaignPilotPrompt.new()
+	identity_prompt.pilot = pilot
+	identity_prompt.palette = palette
+	identity_prompt.return_only = true
+	identity_prompt.inline_entry = true
+	identity_prompt.notice_parent = self
+	identity_prompt.reduced_motion = reduced_motion
+	identity_prompt.finished.connect(_identity_finished)
+	identity_prompt.cancelled.connect(_identity_finished.bind(false))
+	_identity_slot.show()
+	_identity_slot.add_child(identity_prompt)
+	_refresh_prompt()
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.shiftHappensTextEntry = true; window.shiftHappensSetScreen?.('pilot');")
+
+func _identity_finished(send_reply := true) -> void:
+	_identity_slot.remove_child(identity_prompt)
+	identity_prompt.queue_free()
+	identity_prompt = null
+	_identity_slot.hide()
+	identity_confirmed = true
+	_reuse_identity = send_reply
+	_update_terminal_prompt()
+	if send_reply:
+		identity_selected.emit()
+		_start_reply()
+	else:
+		_reply_done_at = _elapsed
+	release_keys()
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.shiftHappensTextEntry = false; window.shiftHappensSetScreen?.('startup');")
+	_refresh_prompt()
+
+func _start_reply() -> void:
+	reply_sender.text = "Message from @%s:" % pilot.login if not pilot.login.is_empty() else "Message from Starman:"
+	reply_text.visible_characters = -1 if reduced_motion else 0
+	_reply_elapsed = 0.0
+	_reply_slot.show()
+
+func _duration() -> float:
+	match cutscene:
+		Scene.LAUNCH_NEWS: return LAUNCH_NEWS_DURATION
+		Scene.ADRIFT: return ADRIFT_DURATION
+		Scene.RETURN_NEWS: return RETURN_NEWS_DURATION
+		Scene.ELIGIBLE: return ELIGIBLE_DURATION
+		Scene.UPDATE: return UPDATE_DURATION
+		_: return INF
+
+# Uninterrupted running time up to the mission reveal, excluding identity entry and the reply.
+static func total_duration() -> float:
+	return LAUNCH_NEWS_DURATION + ADRIFT_DURATION + RETURN_NEWS_DURATION \
+		+ ELIGIBLE_DURATION + UPDATE_DURATION + MISSION_READY
+
+func _refresh_prompt() -> void:
+	var active := cutscene != Scene.COMPLETE and not editing_identity()
+	skip_hint.visible = active
+	skip_hint.text = "TAP NEXT SCENE / TAP SKIP: SKIP INTRO" if touch_controls else SKIP_HINT
+	if _escape_held > 0.0:
+		skip_hint.text = "HOLD ESC: SKIP INTRO / %d%%" % mini(100, roundi(_escape_held / SKIP_HOLD * 100.0))
+	_next_button.visible = active and touch_controls
 
 func _advance() -> void:
-	if stage == "complete":
+	if cutscene == Scene.COMPLETE:
 		return
-	cutscene += 1
-	if cutscene == 3:
-		stage = "complete"
+	if cutscene == Scene.TERMINAL:
+		cutscene = Scene.COMPLETE
 		set_process(false)
+		if is_instance_valid(audio):
+			audio.stop_story_audio()
 		finished.emit()
 	else:
+		cutscene = (cutscene + 1) as Scene
 		_show_cutscene()
 
 func _process(dt: float) -> void:
-	if stage == "complete":
+	if cutscene == Scene.COMPLETE:
 		return
-	_elapsed += dt
-	_update_clock()
-	if stage == "terminal":
-		_update_installation()
-	if _left and _right and not _skip_latched:
-		_held += dt
-		skip_hint.text = "SKIPPING... %d%%" % mini(100, int(_held / SKIP_HOLD * 100))
-		if _held >= SKIP_HOLD:
-			_skip_latched = true
-			_advance()
+	if _escape_down:
+		_escape_held += dt
+		if _escape_held >= SKIP_HOLD:
+			skip_to_end()
 			return
-	else:
-		skip_hint.text = FlightInterface.control_text(
-			"RELEASE SHIFT KEYS TO SKIP AGAIN / ESC TO LEAVE STORY" if _skip_latched else SKIP_HINT, touch_controls)
-	var duration := SPACE_DURATION if stage == "space" else (NEWS_DURATION if stage == "news" else (UPDATE_DURATION if stage == "transmission" else INSTALL_DURATION))
-	if _elapsed >= duration:
+	_elapsed += dt
+	_update_shot(dt)
+	_refresh_prompt()
+	if cutscene == Scene.TERMINAL:
+		if _reply_done_at >= 0.0 and _elapsed - _reply_done_at >= REPLY_HOLD:
+			_advance()
+	elif _elapsed >= _duration():
 		_advance()

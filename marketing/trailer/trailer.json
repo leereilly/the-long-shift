@@ -1,0 +1,79 @@
+{
+  "fps": 60,
+  "title_seconds": 4.5,
+  "end_seconds": 4.0,
+  "tagline": "TWO KEYS. ONE ROCKET. ZERO BRAKES.",
+  "capture": {
+    "cuts": [
+      {
+        "caption": "THREAD THE GAPS",
+        "crash": false,
+        "frames": 180,
+        "near_misses": 1,
+        "start_frame": 0,
+        "take": "slalom-near-misses"
+      },
+      {
+        "caption": "DRIFT THE CORNERS",
+        "crash": false,
+        "frames": 180,
+        "near_misses": 1,
+        "start_frame": 180,
+        "take": "drift-race"
+      },
+      {
+        "caption": "DODGE WHAT MOVES",
+        "crash": false,
+        "frames": 180,
+        "near_misses": 1,
+        "start_frame": 360,
+        "take": "moving-gauntlet"
+      },
+      {
+        "caption": "SLINGSHOT GRAVITY",
+        "crash": false,
+        "frames": 180,
+        "near_misses": 1,
+        "start_frame": 540,
+        "take": "gravity-hairpin"
+      },
+      {
+        "caption": "ZERO BRAKES",
+        "crash": true,
+        "frames": 193,
+        "near_misses": 1,
+        "start_frame": 720,
+        "take": "slalom-near-misses"
+      }
+    ],
+    "fps": 60,
+    "lead_frames": 30,
+    "music_muted_in_capture": true,
+    "renderer": "mobile",
+    "total_frames": 913
+  },
+  "formats": {
+    "16x9": {
+      "file": "the-long-shift-trailer-16x9.mp4",
+      "poster": "the-long-shift-trailer-16x9-poster.png",
+      "width": 1920,
+      "height": 1080,
+      "seconds": 23.719,
+      "bytes": 23630908
+    },
+    "9x16": {
+      "file": "the-long-shift-trailer-9x16.mp4",
+      "poster": "the-long-shift-trailer-9x16-poster.png",
+      "width": 1080,
+      "height": 1920,
+      "seconds": 23.719,
+      "bytes": 13290663
+    }
+  },
+  "music": {
+    "title": "Casualty Loop 1",
+    "artist": "White Bat Audio",
+    "source": "https://whitebataudio.itch.io/free-cyberpunk-loop-pack"
+  },
+  "sound": "The game's own synthesized thruster, near-miss, and crash effects are captured by Movie Maker."
+}

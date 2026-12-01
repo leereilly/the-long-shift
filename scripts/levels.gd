@@ -52,6 +52,7 @@ static func all() -> Array[Dictionary]:
 	l.star_route = [Vector2(600, 1000), Vector2(900, 500), Vector2(1450, 500), Vector2(1580, 650),
 		Vector2(1750, 1100), Vector2(2300, 1100), Vector2(2750, 950)]
 	l.checkpoints = [Vector2(1450, 500)]
+	l.support_satellite = Vector2(1550, 1050)
 	l.hint = "Coast, turn with either Shift, then burn onto a new heading. Take the wide gaps."
 	levels.append(l)
 
@@ -285,14 +286,11 @@ static func all() -> Array[Dictionary]:
 		var level: Dictionary = levels[index]
 		level.number = index + 1
 		_add_star_orbits(level)
-		set_medal_times(level, float(level.medal_reference) if level.get("procedural", false) else CLEAN_TIMES[index])
+		set_par_time(level, float(level.time_reference) if level.get("procedural", false) else CLEAN_TIMES[index])
 	return levels
 
-static func set_medal_times(level: Dictionary, reference: float) -> void:
-	level.medal_times = {"gold": ceilf(reference * 1.05 / 5.0) * 5.0,
-		"silver": ceilf(reference * 1.35 / 5.0) * 5.0,
-		"bronze": ceilf(reference * 2.0 / 5.0) * 5.0}
-	level.par = level.medal_times.gold
+static func set_par_time(level: Dictionary, reference: float) -> void:
+	level.par = ceilf(reference * 1.05 / 5.0) * 5.0
 
 static func _add_flow_guidance(level: Dictionary, number: int) -> void:
 	var lessons := [

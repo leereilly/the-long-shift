@@ -137,7 +137,7 @@ static func generate(template: Dictionary, rng: RandomNumberGenerator) -> Dictio
 	for point: Vector2 in level.star_route:
 		route_length += previous.distance_to(point)
 		previous = point
-	level.medal_reference = route_length / 120.0
+	level.time_reference = route_length / 120.0
 	return level
 
 static func _linked(links: Array[Vector2i], a: int, b: int) -> bool:

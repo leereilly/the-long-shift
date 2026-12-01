@@ -10,7 +10,41 @@
       "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
       "attribution_notice": "This music is released to the public domain, which means you are free to use, modify, and distribute it in any form as you see fit. I would appreciate being credited and notified if you use this music for something, however you are not required to do so.",
       "modifications": "Original MP3 unchanged; Godot import enables looping.",
-      "role": "Endless-mode background music; routed through the existing music and cabinet mixer buses."
+      "role": "Endless soundtrack and trailer music."
+    },
+    {
+      "path": "sector-7-countdown.mp3",
+      "title": "Sector 7 Countdown",
+      "role": "Original recording."
+    },
+    {
+      "path": "sector-7-countdown-alt.mp3",
+      "title": "Sector 7 Countdown",
+      "role": "Alternate recording."
+    },
+    {
+      "path": "casualty-loop-1.wav",
+      "title": "Casualty Loop 1",
+      "author": "White Bat Audio",
+      "source": "https://whitebataudio.itch.io/free-cyberpunk-loop-pack",
+      "download": "https://drive.google.com/file/d/12_5XMvwcfZ27XpO-JsbWPFKsjld812bT/view",
+      "role": "Campaign rotation, track 1 of 2."
+    },
+    {
+      "path": "casualty-loop-2.wav",
+      "title": "Casualty Loop 2",
+      "author": "White Bat Audio",
+      "source": "https://whitebataudio.itch.io/free-cyberpunk-loop-pack",
+      "download": "https://drive.google.com/file/d/12_5XMvwcfZ27XpO-JsbWPFKsjld812bT/view",
+      "role": "Campaign rotation, track 2 of 2."
+    },
+    {
+      "path": "casualty-loop-3.wav",
+      "title": "Casualty Loop 3",
+      "author": "White Bat Audio",
+      "source": "https://whitebataudio.itch.io/free-cyberpunk-loop-pack",
+      "download": "https://drive.google.com/file/d/12_5XMvwcfZ27XpO-JsbWPFKsjld812bT/view",
+      "role": "Main menu, opening sequence, and landing finale."
     }
   ]
 }

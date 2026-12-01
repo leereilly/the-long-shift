@@ -224,6 +224,7 @@ def check():
     captures = json.loads((OUTPUT / "captures.json").read_text())
     assert len(captures) == 5 and len({take["flight"] for take in captures}) == 5
     assert all(take["thrusting"] and take["speed"] > 125 for take in captures)
+    assert all(take.get("screen") == "game" for take in captures)
     assert all(take["cargo_attached"] for take in captures if take["flight"] in (14, 20))
     for entry in manifest["files"]:
         path = OUTPUT / entry["path"]
@@ -262,7 +263,8 @@ def check():
         for y in range(3):
             expected.paste(tile, (x * TILE, y * TILE))
     assert ImageChops.difference(tiled, expected).getbbox() is None
-    print(f"PASS: {len(manifest['files'])} assets; hashes, sizes, alpha, animation and 3x3 tiling.")
+    print(f"PASS: {len(manifest['files'])} marketing assets; "
+          "hashes, sizes, alpha, animation and 3x3 tiling.")
 
 
 if __name__ == "__main__":

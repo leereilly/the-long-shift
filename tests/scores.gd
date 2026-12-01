@@ -9,6 +9,17 @@ class StubScores extends CampaignScores:
 	var read_fails := false
 	var post_codes: Array[int] = [200]
 	var server_error := "DEPENDENCY_UNAVAILABLE"
+	var batch_code := 200
+	var batch_mutation := ""
+	var receipt_outcome := "inserted"
+	var receipt_standings := true
+	var receipt_best := 0
+	var invalid_standings := false
+
+	func table(level: String) -> Dictionary:
+		return {"api_version": 1, "level": level, "ruleset": FlightWorld.CAMPAIGN_RULESET,
+			"verification": "unverified", "identity": "username_only",
+			"notice": CampaignScoreProtocol.NOTICE, "entries": entries}
 
 	func _ready() -> void:
 		environment = "staging"
@@ -23,16 +34,30 @@ class StubScores extends CampaignScores:
 			var code: int = post_codes.pop_front() if not post_codes.is_empty() else 200
 			if code != 200:
 				return {"code": code, "body": {"error": {"code": server_error}}}
-			return {"code": 200, "body": {"api_version": 1, "submission_id": payload.submission_id,
-				"outcome": "inserted", "verification": "unverified", "identity": "username_only",
+			var receipt := {"api_version": 1, "submission_id": payload.submission_id,
+				"outcome": receipt_outcome, "verification": "unverified", "identity": "username_only",
 				"notice": CampaignScoreProtocol.NOTICE, "best_at_submission": {
-					"level": payload.level, "ruleset": payload.ruleset, "score": payload.score}}}
+					"username": payload.username, "level": payload.level, "ruleset": payload.ruleset,
+					"score": maxi(receipt_best, payload.score)}}
+			if receipt_standings and receipt_outcome != "unchanged":
+				receipt.leaderboard = table("campaign-99" if invalid_standings else payload.level)
+			return {"code": 200, "body": receipt}
 		if read_fails:
 			return {"code": 503, "body": {"error": {"code": "READ_BUDGET_EXHAUSTED"}}}
-		return {"code": 200, "body": {"api_version": 1,
-			"level": path.get_slice("/", 3).get_slice("?", 0), "ruleset": FlightWorld.CAMPAIGN_RULESET,
-			"verification": "unverified", "identity": "username_only",
-			"notice": CampaignScoreProtocol.NOTICE, "entries": entries}}
+		if path.begins_with("/v1/leaderboards?"):
+			var boards: Array = []
+			for board: Dictionary in CampaignScoreBoards.BOARDS:
+				boards.append(table(board.track_id))
+			if batch_mutation == "missing":
+				boards.pop_back()
+			elif batch_mutation == "duplicate":
+				boards[22] = boards[0]
+			elif batch_mutation == "wrong_ruleset":
+				boards[22].ruleset = "wrong"
+			return {"code": batch_code, "body": {"api_version": 1,
+				"verification": "unverified", "identity": "username_only", "notice": CampaignScoreProtocol.NOTICE,
+				"ruleset": FlightWorld.CAMPAIGN_RULESET, "boards": boards}}
+		return {"code": 200, "body": table(path.get_slice("/", 3).get_slice("?", 0))}
 
 class StubAvatar extends GitHubPilot:
 	func _request_profile(_username: String) -> Error:
@@ -40,6 +65,18 @@ class StubAvatar extends GitHubPilot:
 
 	func _request_avatar(_user_id: int) -> Error:
 		return OK
+
+class DelayedBatchScores extends StubScores:
+	signal batch_ready
+	signal release_batch
+
+	func _request_json(path: String, method := HTTPClient.METHOD_GET,
+			headers := PackedStringArray(), body := "") -> Dictionary:
+		var response := await super._request_json(path, method, headers, body)
+		if path.begins_with("/v1/leaderboards?"):
+			batch_ready.emit()
+			await release_batch
+		return response
 
 class StubAvatarScores extends CampaignScores:
 	var lookups: Array[GitHubPilot] = []
@@ -66,6 +103,8 @@ func check(condition: bool, message: String) -> void:
 func _run() -> void:
 	_test_time_scoring()
 	_test_score_migration()
+	_test_leaderboard_times()
+	_test_every_track_ranked()
 	var board: Dictionary = CampaignScoreBoards.BOARDS[0]
 	var world := FlightWorld.new()
 	world.reset(Campaign.all()[0])
@@ -79,6 +118,10 @@ func _run() -> void:
 	var body := CampaignScoreProtocol.submission(context, world)
 	check(body.score == 208801 and body.run.ticks == 7200 and body.seed == null,
 		"single-run score uses exact simulation ticks rather than supplied points, with static null seed")
+	world.points = NAN
+	check(not CampaignScoreProtocol.submission(context, world).is_empty(),
+		"campaign submission depends on completion time, not the unrelated points field")
+	world.points = 8420.5
 	check(body.level == board.track_id and body.layout_hash == board.layout_hash
 		and body.client_build == board.client_builds[0] and body.run.stars_collected == 3,
 		"payload agrees with the reviewed campaign board")
@@ -112,11 +155,15 @@ func _run() -> void:
 	for index in range(10):
 		ten.append({"position": index + 1, "username": "Pilot_%d" % index,
 			"score": 1000 - index, "achieved_at": "2026-11-11T00:00:00.000Z"})
-	check(not CampaignScores.beats_table(991, ten) and CampaignScores.beats_table(992, ten),
-		"a full top ten requires strictly beating tenth place")
-	check(CampaignScores.beats_table(0, []) and CampaignScores.beats_table(0, ten.slice(0, 9)),
-		"empty slots qualify even for zero points")
+	check(not CampaignScores.beats_table(215010, ten) and CampaignScores.beats_table(215009, ten),
+		"a full top ten requires strictly beating tenth place, including legacy responses")
+	check(CampaignScores.beats_table(1200, []) and CampaignScores.beats_table(1200, ten.slice(0, 9)),
+		"empty slots qualify for a valid time")
 	await _test_client(ten)
+	await _test_transport()
+	await _test_identity_resync(ten)
+	await _test_identity_hook()
+	_test_record_owners()
 	await _test_game_hooks()
 	_test_score_avatars()
 	await _test_attract()
@@ -149,18 +196,62 @@ func _time_finish(ticks: int, fuel: float, burns: int) -> FlightWorld:
 	world.step(1.0 / 120.0, false, false)
 	return world
 
+func _test_every_track_ranked() -> void:
+	var unranked: Array[String] = []
+	for index in range(CampaignScoreBoards.BOARDS.size()):
+		var board: Dictionary = CampaignScoreBoards.BOARDS[index]
+		var world := FlightWorld.new()
+		world.reset(Campaign.all()[index], false, false, int(board.seed) if board.seed != null else 0)
+		if CampaignScoreProtocol.begin_run(world, index, "Pilot_7").is_empty():
+			unranked.append(board.track_id)
+	check(unranked.is_empty(), "every campaign track matches its published leaderboard layout: unranked %s" % [unranked])
+	var level: Dictionary = Campaign.all()[1].duplicate(true)
+	var with_satellite := CampaignScoreProtocol.layout_hash_of(level)
+	level.erase("support_satellite")
+	check(with_satellite == CampaignScoreProtocol.layout_hash_of(level),
+		"the cosmetic support satellite does not change a track's ranked layout hash")
+	level.stars = []
+	check(with_satellite != CampaignScoreProtocol.layout_hash_of(level), "gameplay layout changes still change the ranked hash")
+
+func _test_leaderboard_times() -> void:
+	var board: Dictionary = CampaignScoreBoards.BOARDS[0]
+	var body := {"api_version": 1, "level": board.track_id, "ruleset": board.ruleset_id,
+		"verification": "unverified", "identity": "username_only", "notice": CampaignScoreProtocol.NOTICE,
+		"entries": [{"position": 1, "username": "FastPilot", "ticks": 1200, "score": 1},
+			{"position": 2, "username": "SlowPilot", "ticks": 2400, "score": 2}]}
+	check(CampaignScores._valid_table(body, board),
+		"leaderboard validation accepts fastest-first times even when legacy points disagree")
+	body.entries[0].score = 2
+	body.entries[1].score = 1
+	body.entries[1].ticks = 1199
+	check(not CampaignScores._valid_table(body, board),
+		"leaderboard validation rejects a slower run ahead of a faster run")
+	body.entries = [{"position": 1, "username": "LegacyPilot", "score": 214801}]
+	check(CampaignScores._valid_table(body, board) and CampaignScores.completion_ticks(body.entries[0]) == 1200,
+		"old score-only responses remain readable during a staged rollout")
+	body.entries[0].ticks = 0
+	check(not CampaignScores._valid_table(body, board), "invalid explicit times never fall back to legacy points")
+	var ten: Array = []
+	for index in range(10):
+		ten.append({"position": index + 1, "username": "Pilot_%d" % index,
+			"ticks": 1200 + index * 10, "score": 1000 - index})
+	check(CampaignScores.beats_table(1289, ten) and not CampaignScores.beats_table(1290, ten)
+		and not CampaignScores.beats_table(1291, ten),
+		"a full leaderboard accepts only a strictly faster tenth-place time")
+
 func _test_time_scoring() -> void:
 	var fast := _time_finish(2400, 1.0, 99)
 	var slow := _time_finish(2401, 100.0, 1)
 	var same := _time_finish(2400, 100.0, 1)
-	check(fast.state == FlightWorld.State.COMPLETE and fast.points == 213601,
-		"campaign finish replaces accumulated bonuses with 216001 minus exact completion ticks")
-	check(fast.points == same.points and fast.points == slow.points + 1,
-		"one tick faster always wins, regardless of fuel, burns or accumulated bonuses")
-	check(_time_finish(1, 100, 1).points == 216000
-		and _time_finish(216000, 100, 1).points == 1
-		and _time_finish(216001, 100, 1).points == 0,
-		"campaign scores cover the ranked tick boundaries and give overlong runs zero")
+	check(fast.state == FlightWorld.State.COMPLETE and fast.points == 0,
+		"campaign finishes do not retain points or bonuses")
+	check(fast.ticks == same.ticks and fast.ticks + 1 == slow.ticks
+		and fast.points == same.points and same.points == slow.points,
+		"one tick faster wins, regardless of fuel, burns or accumulated bonuses")
+	check(FlightWorld.campaign_score(1) == 216000
+		and FlightWorld.campaign_score(216000) == 1
+		and FlightWorld.campaign_score(216001) == 0,
+		"the compatibility submission value covers the ranked tick boundaries")
 	var world := FlightWorld.new()
 	var level := Campaign.endless_level()
 	level.bounds = Rect2(0, 0, 20000, 20000)
@@ -182,7 +273,7 @@ func _test_score_migration() -> void:
 	var store := FlightProgress.new()
 	store.save_path = "user://score-migration-%d.json" % Time.get_ticks_usec()
 	store.data.records["0"] = {"time": 12.0, "score": 439975, "thrusts": 4,
-		"stars": 3, "medal": "GOLD", "efficient": true,
+		"stars": 3, "efficient": true,
 		"all_stars_time": 12.0, "all_stars_ghost": [[0.05, 220.0, 500.0, 0.0]]}
 	store.data.unlocked = 2
 	store.data.endless_forward_best = 777
@@ -220,15 +311,157 @@ func _wait_idle(client: CampaignScores, id: String) -> void:
 	for frame in range(500):
 		await process_frame
 		if not client.pending.has(id) or not client.pending[id].busy:
+			await process_frame
+			await process_frame
 			return
 	check(false, "client completed within the test frame budget")
+
+func _local_record(index: int, score: int) -> Dictionary:
+	var board: Dictionary = CampaignScoreBoards.BOARDS[index]
+	return {"score": score, "score_ruleset": FlightWorld.CAMPAIGN_RULESET,
+		"layout_revision": Campaign.LAYOUT_REVISION, "stars": int(board.required_stars), "seed": board.seed}
+
+func _posts(client: StubScores) -> Array:
+	return client.requests.filter(func(request: Dictionary) -> bool:
+		return request.method == HTTPClient.METHOD_POST).map(func(request: Dictionary) -> Dictionary:
+		return JSON.parse_string(request.body))
+
+func _test_identity_resync(ten: Array) -> void:
+	var client := StubScores.new()
+	root.add_child(client)
+	client.entries = ten
+	var records := {0: _local_record(0, 5000), 1: _local_record(1, 990), 22: _local_record(22, 4000)}
+	var lookup := func(index: int, seed_value: int) -> Dictionary:
+		var board: Dictionary = CampaignScoreBoards.BOARDS[index]
+		check(seed_value == (int(board.seed) if board.get("seed") != null else -1),
+			"saved bests are read for the published ranked seed")
+		return records.get(index, {})
+	await client.resubmit_local_bests(lookup, "NewPilot")
+	var fetched := {}
+	for request: Dictionary in client.requests:
+		if request.method == HTTPClient.METHOD_GET:
+			fetched[str(request.path).get_slice("/", 3).get_slice("?", 0)] = true
+	check(fetched.size() == 1 and client.requests[0].path.begins_with("/v1/leaderboards?"),
+		"changing username refreshes all boards in one batch, without post-submission GETs")
+	var posts := _posts(client)
+	check(posts.size() == 2 and posts[0].level == CampaignScoreBoards.BOARDS[0].track_id
+		and posts[1].level == CampaignScoreBoards.BOARDS[22].track_id,
+		"saved bests that beat tenth place are submitted after a username change, including the ranked maze")
+	check(posts.all(func(post: Dictionary) -> bool: return post.username == "NewPilot"),
+		"resubmitted saved bests use the new username")
+	check(posts[0].score == 5000 and posts[0].run.ticks == FlightWorld.CAMPAIGN_MAX_TICKS + 1 - 5000
+		and posts[0].layout_hash == CampaignScoreBoards.BOARDS[0].layout_hash and posts[1].seed == 0,
+		"resubmitted payloads carry the saved time, reviewed layout and ranked seed")
+	client.requests.clear()
+	var listed := ten.duplicate(true)
+	listed[0] = {"position": 1, "username": "newpilot", "score": 7000, "achieved_at": "2026-11-11T00:00:00.000Z"}
+	listed.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.score > b.score)
+	for index in range(listed.size()):
+		listed[index].position = index + 1
+	client.entries = listed
+	records.clear()
+	records.merge({0: _local_record(0, 6000), 2: _local_record(2, 8000)})
+	await client.resubmit_local_bests(lookup, "NewPilot")
+	posts = _posts(client)
+	check(posts.size() == 1 and posts[0].level == CampaignScoreBoards.BOARDS[2].track_id and posts[0].score == 8000,
+		"a saved best is only sent when it improves the name's existing leaderboard time")
+	client.requests.clear()
+	client.entries = []
+	records.clear()
+	records.merge({0: _local_record(0, 5000)})
+	client.resubmit_local_bests(lookup, "FirstPilot")
+	await client.resubmit_local_bests(lookup, "SecondPilot")
+	posts = _posts(client)
+	check(posts.size() == 1 and posts[0].username == "SecondPilot",
+		"a newer username change cancels the previous resubmission pass")
+	client.requests.clear()
+	client.read_fails = true
+	await client.resubmit_local_bests(lookup, "ThirdPilot")
+	check(_posts(client).is_empty(), "unreadable tables never trigger blind bulk resubmission")
+	client.read_fails = false
+	client.requests.clear()
+	records.clear()
+	records.merge({0: _local_record(0, 5000)})
+	records[0].score_ruleset = "campaign-flow-v1"
+	await client.resubmit_local_bests(lookup, "FourthPilot")
+	check(_posts(client).is_empty(), "saved bests from a retired ruleset are never resubmitted")
+	client.free()
+
+class IdentityScores extends StubScores:
+	var resyncs: Array[String] = []
+	var lookups: Array[Callable] = []
+
+	func resubmit_local_bests(records: Callable, username: String) -> void:
+		resyncs.append(username)
+		lookups.append(records)
+
+func _test_identity_hook() -> void:
+	ProjectSettings.set_setting("scores/environment", "offline")
+	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	var game := display.get_node("Source/Game")
+	game.progress.save_path = "user://score-identity-%d.json" % Time.get_ticks_usec()
+	root.add_child(display)
+	game.set_process(false)
+	game.set_physics_process(false)
+	var stub := IdentityScores.new()
+	game.add_child(stub)
+	game.scores = stub
+	game.progress.data.pilot_username = "OldPilot"
+	game.progress.data.records["0"] = _local_record(0, 5000).merged({"score_pilot": "oldpilot"})
+	game.progress.data.records["1"] = _local_record(1, 5000).merged({"score_pilot": "newpilot"})
+	game.pilot.login = "NewPilot"
+	game._save_pilot_identity()
+	game._save_pilot_identity()
+	game.pilot.login = ""
+	game._save_pilot_identity()
+	check(stub.resyncs == ["NewPilot"],
+		"only a change to a valid new username resyncs leaderboards and saved bests")
+	check(stub.lookups[0].call(0, -1).is_empty() and not stub.lookups[0].call(1, -1).is_empty(),
+		"a username change never uploads another pilot's saved best under the new name")
+	var save_path: String = game.progress.save_path
+	display.free()
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(save_path)
+
+func _test_record_owners() -> void:
+	var save_path := "user://score-owners-%d.json" % Time.get_ticks_usec()
+	var progress := FlightProgress.new()
+	progress.save_path = save_path
+	var world := _completed_world()
+	world.ticks = 7200
+	progress.data.pilot_username = "LeeReilly"
+	progress.finish(0, world)
+	check(progress.data.records["0"].score_pilot == "leereilly", "a saved best remembers the pilot who set its score")
+	progress.data.pilot_username = "CallumReilly"
+	world.ticks = 7300
+	progress.finish(0, world)
+	check(progress.claimable_record(0, -1, "CallumReilly").is_empty()
+		and not progress.claimable_record(0, -1, "leereilly").is_empty(),
+		"a slower run by another pilot leaves the best, and its upload rights, with the original pilot")
+	world.ticks = 7100
+	progress.finish(0, world)
+	check(not progress.claimable_record(0, -1, "CallumReilly").is_empty(), "a faster run passes ownership to its pilot")
+	progress.data.pilot_username = ""
+	progress.finish(1, _completed_world())
+	check(not progress.claimable_record(1, -1, "AnyPilot").is_empty(), "a guest's saved best can be claimed by a new name")
+	for named in [true, false]:
+		progress.data.pilot_username = "LeeReilly" if named else ""
+		progress.data.records["0"].erase("score_pilot")
+		progress.save()
+		var reloaded := FlightProgress.new()
+		reloaded.save_path = save_path
+		reloaded.load_save()
+		check(reloaded.claimable_record(0, -1, "CallumReilly").is_empty() == named,
+			"older untagged bests upload only from a device that never had a named pilot" if named else
+			"older untagged bests from a guest-only device stay claimable")
+	DirAccess.remove_absolute(save_path)
 
 func _test_client(ten: Array) -> void:
 	var client := StubScores.new()
 	root.add_child(client)
 	await client.warm_tables()
-	check(client.tables.size() == 23 and client.requests.size() == 23,
-		"startup downloads all 23 campaign tables, never Endless")
+	check(client.tables.size() == 23 and client.requests.size() == 1,
+		"startup downloads all 23 campaign tables in one request, never Endless")
 	var world := _completed_world()
 	var initial := FlightWorld.new()
 	initial.reset(Campaign.all()[0])
@@ -238,8 +471,9 @@ func _test_client(ten: Array) -> void:
 	world.ticks = 215010
 	var id := client.submit_run(context, world)
 	await _wait_idle(client, id)
-	check(client.messages[id].contains("did not beat tenth") and client.requests[-1].method == HTTPClient.METHOD_GET,
-		"a freshly checked table suppresses a tied or lower tenth-place score")
+	check(client.messages[id].contains("accepted") and client.requests[-1].method == HTTPClient.METHOD_POST,
+		"leaderboard cutoffs do not suppress legitimate runs; the server decides")
+	client.requests.clear()
 	client.entries = []
 	world.points = 5000
 	world.ticks = 211001
@@ -261,6 +495,7 @@ func _test_client(ten: Array) -> void:
 	check(JSON.parse_string(posts[0].body).score == 5000 and client.messages[id].contains("accepted"),
 		"asynchronous submission uses the captured run, not mutable world or saved records")
 	client.read_fails = true
+	client.receipt_standings = false
 	world.points = 6000
 	world.ticks = 210001
 	id = client.submit_run(context, world)
@@ -278,6 +513,81 @@ func _test_client(ten: Array) -> void:
 	world.practice = true
 	check(client.submit_run(context, world).is_empty(), "practice never enters the HTTP submission path")
 	client.free()
+
+func _test_transport() -> void:
+	var client := StubScores.new()
+	root.add_child(client)
+	client.warm_tables()
+	await client.warm_tables()
+	check(client.requests.size() == 1 and client.tables.size() == 23, "concurrent warmups share one batch")
+	for mutation: String in ["missing", "duplicate", "wrong_ruleset"]:
+		client.batch_mutation = mutation
+		client.tables.clear()
+		await client.warm_tables()
+		check(client.tables.is_empty(), "invalid batch is rejected atomically: " + mutation)
+	client.batch_mutation = ""
+	client.batch_code = 404
+	client.requests.clear()
+	await client.warm_tables()
+	check(client.requests.size() == 24 and client.tables.size() == 23, "older backends fall back to individual reads")
+	client.batch_code = 503
+	client.requests.clear()
+	await client.warm_tables()
+	check(client.requests.size() == 1, "batch failure never fans out into 23 retries")
+	client.batch_code = 200
+	client.requests.clear()
+	var world := _completed_world()
+	world.ticks = 7200
+	var initial := FlightWorld.new()
+	initial.reset(Campaign.all()[0])
+	var context := CampaignScoreProtocol.begin_run(initial, 0, "Pilot_7")
+	var id := client.submit_run(context, world)
+	await _wait_idle(client, id)
+	check(client.requests.size() == 1 and client.tables.has(0), "accepted standings avoid both preflight and follow-up GETs")
+	client.requests.clear()
+	context.username = "pILOT_7"
+	id = client.submit_run(context, world)
+	await _wait_idle(client, id)
+	check(client.requests.is_empty(), "equal server-acknowledged best is skipped case-insensitively")
+	world.ticks = 8000
+	id = client.submit_run(context, world)
+	await _wait_idle(client, id)
+	check(client.requests.is_empty(), "slower server-acknowledged best is skipped")
+	context.username = "OtherPilot"
+	client.receipt_outcome = "unchanged"
+	client.receipt_best = 216001 - 6000
+	id = client.submit_run(context, world)
+	await _wait_idle(client, id)
+	check(client.requests.size() == 1, "another username submits; unchanged receipt causes no GET")
+	client.requests.clear()
+	world.ticks = 7000
+	id = client.submit_run(context, world)
+	await _wait_idle(client, id)
+	check(client.requests.is_empty(), "unchanged receipt remembers the better server best, not the submitted run")
+	world.ticks = 5000
+	client.receipt_outcome = "improved"
+	client.invalid_standings = true
+	id = client.submit_run(context, world)
+	await _wait_idle(client, id)
+	check(client.requests.size() == 2 and client.requests[1].method == HTTPClient.METHOD_GET,
+		"invalid attached standings fall back to one GET after an improvement")
+	client.free()
+	var delayed := DelayedBatchScores.new()
+	root.add_child(delayed)
+	delayed.warm_tables()
+	await delayed.batch_ready
+	delayed.entries = [{"position": 1, "username": "OtherPilot", "ticks": 5000}]
+	id = delayed.submit_run(context, world)
+	await _wait_idle(delayed, id)
+	delayed.release_batch.emit()
+	check(delayed.tables[0].size() == 1, "late startup batch cannot overwrite newer submission standings")
+	var payload := CampaignScoreProtocol.submission(context, world)
+	var receipt := {"api_version": 1, "submission_id": payload.submission_id,
+		"verification": "unverified", "identity": "username_only", "notice": CampaignScoreProtocol.NOTICE,
+		"outcome": "unchanged", "best_at_submission": {"username": "WrongPilot", "level": payload.level,
+			"ruleset": payload.ruleset, "score": payload.score}}
+	check(not CampaignScores._valid_receipt(receipt, payload), "another username's receipt cannot poison acknowledged bests")
+	delayed.free()
 
 func _test_game_hooks() -> void:
 	ProjectSettings.set_setting("scores/environment", "offline")
@@ -316,8 +626,8 @@ func _test_game_hooks() -> void:
 	game.pilot.login = "Pilot_7"
 	game.progress.data.settings.practice = true
 	game._launch(22, false, 42)
-	check(game.flight_seed == 42 and game._score_context.is_empty(),
-		"practice retains normal procedural behavior without ranked submission")
+	check(game.flight_seed == 0 and not game.world.practice and not game._score_context.is_empty(),
+		"retired practice settings cannot bypass the ranked procedural seed")
 	game.progress.data.settings.practice = false
 	game._launch(0, false)
 	check(not game._score_context.is_empty(), "authored campaign layouts also pass the launch-time hash check")
@@ -331,7 +641,10 @@ func _test_game_hooks() -> void:
 	var captions := ""
 	for label: Node in game.ui.root.find_children("*", "Label", true, false):
 		captions += (label as Label).text + "\n"
-	check(captions.contains(CampaignScoreProtocol.NOTICE), "campaign results display the exact unverified/name-only notice")
+	check(not captions.contains(CampaignScoreProtocol.NOTICE) and not captions.contains("STYLE") and not captions.contains("PREVIOUS BEST"),
+		"campaign results omit the unverified notice, style grade and previous best")
+	check(captions.contains("1.000s") and not captions.contains("TIME SCORE"),
+		"campaign results show flight time without a points score")
 	check(_buttons_fit(game.ui), "results buttons remain inside the 1440x900 UI with online status")
 	var result_actions := ""
 	for button: Button in game.ui.buttons:
@@ -345,26 +658,28 @@ func _test_game_hooks() -> void:
 	for label: Node in game.ui.root.find_children("*", "Label", true, false):
 		hud_captions += (label as Label).text + "\n"
 	check(not hud_captions.contains("BRONZE") and not hud_captions.contains("SILVER")
-		and not hud_captions.contains("GOLD"), "live HUD omits medal target times")
+		and not hud_captions.contains("GOLD"), "live HUD omits tiered target times")
 	var rows: Array = []
 	for index in range(10):
 		rows.append({"position": index + 1, "username": "Pilot_%02d" % index,
-			"score": 5000 - index, "achieved_at": "2026-11-11T00:00:00.000Z"})
+			"ticks": 1200 + index * 120, "score": 5000 - index,
+			"achieved_at": "2026-11-11T00:00:00.000Z"})
 	game.scores.tables[0] = rows
 	game.ui.scores_view(0)
 	await process_frame
 	check(game.ui.screen == "scores", "results have a separate top-10 table surface")
+	var board_captions := ""
+	for label: Node in game.ui.root.find_children("*", "Label", true, false):
+		board_captions += (label as Label).text + "\n"
+	check(board_captions.contains("10.000s") and not board_captions.contains("005000"),
+		"the leaderboard displays elapsed time instead of legacy points")
 	check(_buttons_fit(game.ui), "all ten scores and navigation fit on the leaderboard screen")
 	for label: Node in game.ui.root.find_children("*", "Label", true, false):
 		check(not (label as Label).text.contains(CampaignScoreProtocol.NOTICE),
 			"top-10 table omits the community-score disclaimer")
 	game._prompt_campaign(0)
-	var prompt := game.ui.root.get_child(0) as CampaignPilotPrompt
-	prompt._dismiss_security_notice()
-	prompt.username.text = "Pilot_7"
-	prompt._use_name()
-	check(game.pilot.login == "Pilot_7" and not game._score_context.is_empty(),
-		"a name without any GitHub lookup can launch a ranked campaign")
+	check(game.ui.screen == "game" and game.pilot.login == "Pilot_7" and not game._score_context.is_empty(),
+		"a known pilot launches a ranked campaign without another prompt or GitHub lookup")
 	await _test_record_celebration(game.ui)
 	var save_path: String = game.progress.save_path
 	display.free()
@@ -382,8 +697,8 @@ func _test_record_celebration(ui: FlightInterface) -> void:
 		await process_frame
 		var effect := ui.root.find_child("HighScoreCelebration", true, false) as Control
 		var banner := ui.root.find_child("HighScoreBanner", true, false) as Label
-		check(effect != null and banner != null and banner.text == "NEW HIGH SCORE!",
-			"new campaign records get a prominent high-score banner and celebration")
+		check(effect != null and banner != null and banner.text == "NEW BEST TIME!",
+			"new campaign records get a prominent best-time banner and celebration")
 		if effect != null:
 			check(effect.mouse_filter == Control.MOUSE_FILTER_IGNORE and effect.focus_mode == Control.FOCUS_NONE,
 				"record effects never block result navigation")
@@ -456,6 +771,10 @@ func _test_score_avatars() -> void:
 	client.free()
 
 func _test_score_alignment(game: Node, rows: Array) -> void:
+	var environment: String = game.scores.environment
+	var base_url: String = game.scores.base_url
+	game.scores.environment = "production"
+	game.scores.base_url = "https://example.invalid"
 	for attract: bool in [true, false]:
 		var reference: Dictionary = {}
 		for count: int in [10, 3, 1, 0]:
@@ -466,6 +785,20 @@ func _test_score_alignment(game: Node, rows: Array) -> void:
 				game.ui.scores_view(1)
 			await process_frame
 			await process_frame
+			if count == 10:
+				var header := game.ui.root.find_child("ScoreHeader", true, false) as HBoxContainer
+				var name_label := game.ui.root.find_child("ScoreName01", true, false) as Label
+				check(header != null and (header.get_child(0) as Label).text == "RANK"
+					and (header.get_child(1) as Label).text == "USERNAME"
+					and (header.get_child(2) as Label).text == "FLIGHT TIME",
+					"leaderboard headers place username second and time third (attract=%s)" % attract)
+				if name_label != null:
+					var row := name_label.get_parent() as HBoxContainer
+					check(row.get_child(2) == name_label and row.get_child(3) is Label
+						and (row.get_child(3) as Label).text == "10.000s",
+						"leaderboard values follow the same rank, username, time order (attract=%s)" % attract)
+				else:
+					check(false, "leaderboard renders a username row (attract=%s)" % attract)
 			for node: Node in game.ui.root.find_children("*", "Label", true, false):
 				var label := node as Label
 				if not label.get_parent() is Container:
@@ -477,6 +810,8 @@ func _test_score_alignment(game: Node, rows: Array) -> void:
 						"%s stays at the same height with %d scores (attract=%s)" % [
 							label.text, count, attract])
 	game.scores.tables[1] = rows
+	game.scores.environment = environment
+	game.scores.base_url = base_url
 	game.ui.attract_scores_view(1)
 	await process_frame
 	await process_frame
@@ -495,7 +830,7 @@ func _test_attract() -> void:
 		return
 	var scores_option: Button
 	for button: Button in game.ui.buttons:
-		if button.text.ends_with("HIGH SCORES"):
+		if button.text.ends_with("LEADERBOARDS"):
 			scores_option = button
 	check(scores_option != null, "the main menu includes a High Scores option")
 	if scores_option != null:
@@ -556,7 +891,8 @@ func _test_attract() -> void:
 	portrait.fill(Color.WHITE)
 	for index in range(10):
 		var username := "Pilot_%02d" % index
-		rows.append({"position": index + 1, "username": username, "score": 5000 - index})
+		rows.append({"position": index + 1, "username": username,
+			"ticks": 1200 + index * 120, "score": 5000 - index})
 		game.scores.avatars[username.to_lower()] = GitHubPilot.amber_avatar(portrait)
 	game.scores.tables[1] = rows
 	game._score_table_updated(1)
@@ -567,9 +903,10 @@ func _test_attract() -> void:
 	for label: Node in game.ui.root.find_children("*", "Label", true, false):
 		captions += (label as Label).text + "\n"
 		check(bounds.encloses((label as Label).get_global_rect()), "attract text fits the viewport")
-	check(captions.contains("Pilot_09") and captions.contains("004991")
+	check(captions.contains("Pilot_09") and captions.contains("19.000s")
+		and not captions.contains("004991") and not captions.contains("TIME SCORE")
 		and not captions.contains(CampaignScoreProtocol.NOTICE),
-		"the full top ten shows usernames and scores without the community-score disclaimer")
+		"the full top ten shows usernames and times without the community-score disclaimer")
 	check(captions.contains("BROWSE MAPS") and not captions.contains("10s")
 		and not captions.contains("AUTO ADVANCE"),
 		"high scores omit the automatic-advance message")
@@ -618,6 +955,16 @@ func _test_attract() -> void:
 	game._on_action("settings", 0)
 	game._advance_attract(20.0)
 	check(game.screens.back() == "settings", "settings are never interrupted by score screens")
+	var cached := StubScores.new()
+	game.add_child(cached)
+	game.scores = cached
+	game.screens.assign(["title"])
+	game._enter_attract()
+	for index in range(50):
+		game._browse_attract(1)
+	check(cached.requests.is_empty(), "repeated carousel rotations never download leaderboards")
+	await process_frame
+	await process_frame
 	var save_path: String = game.progress.save_path
 	display.free()
 	if FileAccess.file_exists(save_path):

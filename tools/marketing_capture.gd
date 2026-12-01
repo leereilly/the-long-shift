@@ -9,6 +9,12 @@ const TAKES := [
 	{"flight": 19, "stars": 2, "name": "05-shift-happens"},
 ]
 
+class CaptureGame:
+	extends "res://scripts/main.gd"
+
+	func _lose_focus() -> void:
+		pass
+
 var output := ""
 
 func _initialize() -> void:
@@ -55,6 +61,8 @@ func _run() -> void:
 	root.add_child(viewport)
 	var display := (load("res://scenes/main.tscn") as PackedScene).instantiate() as CRTDisplay
 	var game := display.get_node("Source/Game")
+	game.pilot.free()
+	game.set_script(CaptureGame)
 	var save_path := output.path_join("capture-save.json")
 	if FileAccess.file_exists(save_path):
 		_fail("Refusing to overwrite an existing capture save.")
@@ -68,6 +76,8 @@ func _run() -> void:
 	game.set_process_unhandled_input(false)
 	game.progress.data.all_levels_unlocked = true
 	game.progress.data.settings.hdr_enabled = false
+	game.progress.data.settings.color_scheme = "defaultamber"
+	game._apply_color_scheme()
 	game.ui.apply_display_settings(game.progress.data.settings)
 	var report: Array[Dictionary] = []
 	for take: Dictionary in TAKES:
@@ -105,6 +115,9 @@ func _run() -> void:
 				for frame in range(8):
 					await process_frame
 					await RenderingServer.frame_post_draw
+				if game.ui.screen != "game" or game.screens != ["game"]:
+					_fail("Screenshot capture left active gameplay.")
+					return
 				var path := output.path_join(str(take.name) + ".png")
 				var image := viewport.get_texture().get_image()
 				if image.get_size() != Vector2i(3840, 2400) or image.save_png(path) != OK:
@@ -114,7 +127,7 @@ func _run() -> void:
 					"title": w.level.name, "seed": 1982, "seconds": w.elapsed,
 					"stars": w.collected_count(), "speed": w.velocity.length(), "thrusting": w.thrusting,
 					"cargo_attached": w.cargo_attached, "position": [w.position.x, w.position.y],
-					"renderer": RenderingServer.get_current_rendering_method()})
+					"renderer": RenderingServer.get_current_rendering_method(), "screen": game.ui.screen})
 				print("MARKETING_CAPTURED: " + str(take.name))
 				captured = true
 				break

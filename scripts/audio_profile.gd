@@ -46,6 +46,10 @@ const PATCHES := {
 	"resume": {"label": "RESUME", "duration": 0.14, "frequency": 220.0, "triangle": 0.6, "end_frequency": 440.0},
 	"power_on": {"label": "CRT POWER-ON", "duration": 0.48, "frequency": 80.0, "end_frequency": 1200.0, "sine": 0.45, "noise": 0.3, "cutoff": 3000.0},
 	"power_off": {"label": "CRT POWER-OFF", "duration": 0.32, "frequency": 1100.0, "end_frequency": 40.0, "sine": 0.5, "noise": 0.2, "cutoff": 1600.0},
+	"boot_warm": {"label": "BOOT / ELECTRICAL WARM-UP", "duration": 0.3, "frequency": 60.0, "sine": 0.35, "noise": 0.12, "cutoff": 900.0, "decay": 1.0},
+	"boot_godot": {"label": "BOOT / GODOT CHIME", "duration": 0.65, "frequency": 523.251, "sine": 0.45, "triangle": 0.2, "notes": [1.0, 1.5], "pluck": 2.0, "decay": 0.6},
+	"boot_static": {"label": "BOOT / LOGO CHANGE STATIC", "duration": 0.4, "noise": 0.7, "cutoff": 5200.0, "sputter": 0.6, "decay": 1.2},
+	"boot_launch": {"label": "BOOT / SOFT ROCKET IGNITION", "duration": 0.9, "frequency": 110.0, "end_frequency": 45.0, "sine": 0.35, "noise": 0.4, "cutoff": 800.0, "decay": 2.0},
 	"glitch": {"label": "ELECTRICAL GLITCH", "duration": 0.075, "frequency": 120.0, "square": 0.25, "noise": 0.7, "cutoff": 4500.0, "sputter": 0.9},
 	"record": {"label": "NEW HIGH SCORE", "duration": 1.0, "frequency": 587.33, "triangle": 0.55, "square": 0.2, "notes": [1.0, 1.25, 1.5, 2.0, 1.5, 2.0], "pluck": 2.0},
 	"ignition": {"label": "ENGINE IGNITION", "duration": 0.09, "frequency": 100.0, "end_frequency": 65.0, "sine": 0.4, "noise": 0.6, "cutoff": 700.0},
@@ -53,7 +57,49 @@ const PATCHES := {
 	"delivery": {"label": "CARGO DELIVERED", "duration": 0.4, "frequency": 440.0, "triangle": 0.6, "notes": [1.0, 1.25, 1.5], "pluck": 2.0},
 	"checkpoint": {"label": "CHECKPOINT", "duration": 0.25, "frequency": 550.0, "triangle": 0.6, "notes": [1.0, 1.5]},
 	"near": {"label": "CLOSE PASS", "duration": 0.1, "frequency": 360.0, "end_frequency": 180.0, "triangle": 0.2, "noise": 0.3, "cutoff": 1800.0},
-	"music_loop": {"label": "CABINET MUSIC", "duration": 8.0, "frequency": 130.8128, "triangle": 0.4, "sine": 0.2, "notes": [1.0, 1.1892, 1.4983, 1.7818, 1.0, 1.4983, 1.1892, 0.8909], "pluck": 5.0, "loop": true}
+	"story_news": {"label": "STORY / NEWSROOM STING", "duration": 1.1, "frequency": 392.0, "triangle": 0.55, "square": 0.08, "notes": [1.0, 1.25, 1.5, 2.0], "pluck": 2.0, "decay": 0.6},
+	"story_broadcast": {"label": "STORY / BROADCAST BED", "duration": 2.0, "frequency": 196.0, "sine": 0.3, "triangle": 0.2, "notes": [1.0, 1.25, 1.5, 1.25], "pluck": 0.8, "noise": 0.04, "cutoff": 2400.0, "loop": true},
+	"story_static": {"label": "STORY / SIGNAL STATIC", "duration": 1.0, "noise": 0.7, "cutoff": 5200.0, "sputter": 0.35, "loop": true},
+	"story_hum": {"label": "STORY / CABIN HUM", "duration": 1.0, "frequency": 55.0, "sine": 0.5, "triangle": 0.08, "cutoff": 420.0, "modulation": 0.01, "loop": true},
+	"story_signal": {"label": "STORY / INCOMING SIGNAL", "duration": 0.7, "frequency": 900.0, "end_frequency": 300.0, "sine": 0.15, "noise": 0.6, "cutoff": 3800.0, "sputter": 0.8, "decay": 1.5},
+	"story_eligible": {"label": "STORY / ELIGIBILITY CONFIRMED", "duration": 0.9, "frequency": 440.0, "sine": 0.5, "triangle": 0.25, "notes": [1.0, 1.5], "pluck": 1.2, "decay": 0.5},
+	"music_loop": {
+		"label": "CABINET MUSIC", "duration": 32.0, "frequency": 130.8128,
+		"triangle": 0.4, "sine": 0.2,
+		# Four four-bar phrases at 120 BPM; the launch motif returns for the chase.
+		"notes": [
+			1.0, 1.4983, 2.0, 1.4983, 1.1892, 1.4983, 2.0, 2.3784,
+			1.4983, 2.3784, 2.2449, 2.0, 1.4983, 1.7818, 1.4983, 0.0,
+			1.5874, 2.3784, 3.1748, 2.3784, 1.3348, 1.5874, 2.0, 1.5874,
+			1.4983, 2.2449, 2.9966, 2.2449, 1.0, 1.4983, 2.0, 1.4983,
+			1.0, 1.4983, 2.0, 1.4983, 1.1892, 1.4983, 2.0, 2.3784,
+			1.3348, 2.0, 2.6697, 2.0, 1.4983, 2.2449, 2.9966, 2.2449,
+			1.5874, 2.3784, 3.1748, 4.0, 3.5636, 2.9966, 2.3784, 2.9966,
+			2.0, 1.4983, 1.1892, 1.0, 0.0, 1.0, 1.4983, 1.0
+		],
+		"pluck": 5.0, "loop": true
+	}
+}
+
+const MUSIC_LAYERS := {
+	"low_orbit": {
+		"duration": 32.0, "frequency": 65.4064, "triangle": 0.15, "sine": 0.45,
+		"notes": [1.0, 0.0, 1.0, 1.4983, 1.0, 0.0, 1.0, 1.4983,
+			1.5874, 0.0, 1.5874, 2.0, 1.0, 0.0, 1.4983, 1.0],
+		"pluck": 0.12, "loop": true
+	},
+	"signal": {
+		"duration": 32.0, "frequency": 261.6256, "triangle": 0.24, "sine": 0.08,
+		"notes": [1.4983, 0.0, 2.0, 0.0, 1.7818, 0.0, 2.3784, 0.0,
+			1.4983, 0.0, 2.0, 0.0, 2.3784, 0.0, 2.0, 0.0,
+			1.5874, 0.0, 2.3784, 0.0, 2.0, 0.0, 3.1748, 0.0,
+			2.3784, 0.0, 1.7818, 0.0, 1.4983, 0.0, 2.0, 0.0,
+			1.0, 0.0, 1.4983, 0.0, 2.0, 0.0, 2.3784, 0.0,
+			1.3348, 0.0, 2.0, 0.0, 2.6697, 0.0, 2.0, 0.0,
+			1.5874, 0.0, 2.3784, 0.0, 3.1748, 0.0, 2.3784, 0.0,
+			2.0, 0.0, 1.4983, 0.0, 1.0, 0.0, 1.4983, 0.0],
+		"pluck": 5.0, "loop": true
+	}
 }
 
 static func defaults() -> Dictionary:
@@ -72,6 +118,15 @@ static func effect_specs(effect: String) -> Dictionary:
 		"sound_%s_pitch" % effect: ["PITCH", 1.0, 0.5, 1.5, 0.1],
 		"sound_%s_length" % effect: ["LOOP LENGTH" if PATCHES[effect].get("loop", false) else "DURATION", 1.0, 0.5, 1.5, 0.1]
 	}
+
+# Sounds no longer in the game; their saved settings are dropped on load instead of rejecting the save.
+const RETIRED_EFFECTS := ["boot_game_off", "boot_studio"]
+
+static func retired(key: String) -> bool:
+	for effect: String in RETIRED_EFFECTS:
+		if key.begins_with("sound_%s_" % effect):
+			return true
+	return false
 
 static func specs(key: String) -> Array:
 	if PARAMETERS.has(key):

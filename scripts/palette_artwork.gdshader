@@ -2,6 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 
 uniform vec4 phosphor_color : source_color = vec4(1.0);
+uniform vec4 backdrop_ink : source_color = vec4(0.0);
 uniform float ink_value = 0.0;
 uniform bool linear_pipeline = false;
 
@@ -25,5 +26,10 @@ void fragment() {
 		? brightness * ink_value / original_ink
 		: mix(ink_value, peak, (brightness - original_ink) / (1.0 - original_ink));
 	vec3 themed = phosphor * value / max(peak, 0.00001);
+	if (backdrop_ink.a > 0.0) {
+		vec3 dark = linear_pipeline ? to_srgb(backdrop_ink.rgb) : backdrop_ink.rgb;
+		// Keep the brightest part of the photo below the menu text and wordmark.
+		themed = mix(dark, phosphor * 0.74, brightness);
+	}
 	COLOR.rgb = linear_pipeline ? to_linear(themed) : themed;
 }

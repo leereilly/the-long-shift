@@ -1,0 +1,17 @@
+[
+  {
+    "file": "view-source.png",
+    "label": "VIEW SOURCE",
+    "url": "https://github.com/leereilly/the-long-shift"
+  },
+  {
+    "file": "file-a-bug.png",
+    "label": "FILE A BUG",
+    "url": "https://github.com/leereilly/the-long-shift/issues/new?template=bug_report.yml"
+  },
+  {
+    "file": "request-a-feature.png",
+    "label": "REQUEST A FEATURE",
+    "url": "https://github.com/leereilly/the-long-shift/issues/new?template=feature_request.yml"
+  }
+]

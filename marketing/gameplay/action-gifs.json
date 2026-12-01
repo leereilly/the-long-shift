@@ -1,20 +1,9 @@
 {
-  "provenance": "Actual offline Godot renderer and unchanged two-key physics, seed 1982. Vertical shaft, asteroid figure eight, moving gauntlet and twin-well circuit. Moving gauntlet preserves its existing frame sequence and timing, compressed only. Steady flight is established offscreen before collision-checked recording.",
+  "provenance": "Actual offline Godot renderer and unchanged two-key physics, seed 1982. Vertical shaft, asteroid figure eight, moving gauntlet and twin-well circuit. Moving gauntlet is recaptured from its original course and timing. Steady flight is established offscreen before collision-checked recording.",
   "seam": "Twelve overlapping frames close repeated flight phases; wraps use adjacent forward frames.",
   "files": [
     {
       "file": "slalom-near-misses.gif",
-      "width": 640,
-      "height": 400,
-      "frames": 216,
-      "seconds": 7.2,
-      "fps": 30,
-      "loop": 0,
-      "bytes": 2549359,
-      "sha256": "18cd7385643d08aadfd3a16ac3ffa9d9d50e89f8af6b622df38797262342ff73",
-      "seam_mean_rgb_difference": 2.0774,
-      "median_adjacent_difference": 2.035,
-      "palette_colors": 64,
       "capture": {
         "amplitude": 170.0,
         "fps": 30,
@@ -42,21 +31,21 @@
         "speed": 290.0
       },
       "playback_speed": 1,
-      "overlap_seconds": 0.4
+      "overlap_seconds": 0.4,
+      "width": 560,
+      "height": 350,
+      "frames": 216,
+      "seconds": 7.2,
+      "fps": 30,
+      "loop": 0,
+      "bytes": 2354511,
+      "sha256": "60777d16fd35bfe77fc7d921f939a567d083658ad7bb3cc877bad24d78a9abda",
+      "seam_mean_rgb_difference": 3.7863,
+      "median_adjacent_difference": 3.2054,
+      "palette_colors": 31
     },
     {
       "file": "drift-race.gif",
-      "width": 640,
-      "height": 400,
-      "frames": 480,
-      "seconds": 16.0,
-      "fps": 30,
-      "loop": 0,
-      "bytes": 2577218,
-      "sha256": "a5803297b305d9bddd17c3036d92ca3e34ec4661aad26317903eea74ecf6f3af",
-      "seam_mean_rgb_difference": 0.0452,
-      "median_adjacent_difference": 0.0474,
-      "palette_colors": 128,
       "capture": {
         "amplitude": 300.0,
         "fps": 30,
@@ -85,21 +74,21 @@
         "speed": 0.0
       },
       "playback_speed": 1,
-      "overlap_seconds": 0.4
+      "overlap_seconds": 0.4,
+      "width": 560,
+      "height": 350,
+      "frames": 480,
+      "seconds": 16.0,
+      "fps": 30,
+      "loop": 0,
+      "bytes": 985322,
+      "sha256": "1380a220a2869b1d76d06fcf25853fae3e48467d14bb044f7409575fdeed316a",
+      "seam_mean_rgb_difference": 0.3892,
+      "median_adjacent_difference": 0.1937,
+      "palette_colors": 31
     },
     {
       "file": "moving-gauntlet.gif",
-      "width": 480,
-      "height": 300,
-      "frames": 192,
-      "seconds": 6.4,
-      "fps": 30,
-      "loop": 0,
-      "bytes": 2508028,
-      "sha256": "a1c57698714fd64ef58cb6f06f90d2933a8227c095165875e509fb5d50168b47",
-      "seam_mean_rgb_difference": 2.2583,
-      "median_adjacent_difference": 2.5321,
-      "palette_colors": 64,
       "capture": {
         "amplitude": 195.0,
         "fps": 30,
@@ -128,21 +117,20 @@
       },
       "playback_speed": 1,
       "overlap_seconds": 0.4,
-      "preserved_source_sha256": "6fbb1319748f03360667137f2d3330c9ccaa2e3b65ca32510f896f9b7dd653f9"
+      "width": 560,
+      "height": 350,
+      "frames": 192,
+      "seconds": 6.4,
+      "fps": 30,
+      "loop": 0,
+      "bytes": 2954560,
+      "sha256": "fa08537de899f5efb8e4d1255f37e1a40685a9afacd6d6b47a7251d5b6b6d463",
+      "seam_mean_rgb_difference": 3.9601,
+      "median_adjacent_difference": 3.7001,
+      "palette_colors": 23
     },
     {
       "file": "gravity-hairpin.gif",
-      "width": 960,
-      "height": 600,
-      "frames": 240,
-      "seconds": 8.0,
-      "fps": 30,
-      "loop": 0,
-      "bytes": 2556838,
-      "sha256": "3dd37cadf67fd19919468d2b99b0810d9f4a33c483e39c59622483f4abe21b53",
-      "seam_mean_rgb_difference": 0.059,
-      "median_adjacent_difference": 0.0574,
-      "palette_colors": 64,
       "capture": {
         "amplitude": 0.0,
         "fps": 30,
@@ -170,7 +158,18 @@
         "speed": 0.0
       },
       "playback_speed": 1,
-      "overlap_seconds": 0.4
+      "overlap_seconds": 0.4,
+      "width": 560,
+      "height": 350,
+      "frames": 240,
+      "seconds": 8.0,
+      "fps": 30,
+      "loop": 0,
+      "bytes": 738090,
+      "sha256": "ad76a52f80ba861d1acc1499beb15f7eef2c507002a4ade1e074b73d6d4d1d6d",
+      "seam_mean_rgb_difference": 0.6239,
+      "median_adjacent_difference": 0.373,
+      "palette_colors": 31
     }
   ]
 }

@@ -12,9 +12,13 @@ var MUTED := Color("#b7844f")
 var HONEY := Color("#d99a36")
 var REWARD := Color("#ffb32e")
 var STARLIGHT := Color("#ffe1a3")
-const TITLE_ART := preload("res://assets/title/orbital-roadster.svg")
+const TITLE_ART := preload("res://assets/title/roadster1.png")
+# If you find these cheat codes in the source, please don't share them online ;)
 const KONAMI_CODE := [KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_RIGHT, KEY_B, KEY_A]
 const ROCKETMAN_CODE := [KEY_R, KEY_O, KEY_C, KEY_K, KEY_E, KEY_T, KEY_M, KEY_A, KEY_N]
+const LOCKANDLOAD_CODE := [KEY_L, KEY_O, KEY_C, KEY_K, KEY_A, KEY_N, KEY_D, KEY_L, KEY_O, KEY_A, KEY_D]
+const SEASALT_CODE := [KEY_S, KEY_E, KEY_A, KEY_S, KEY_A, KEY_L, KEY_T]
+const CHEAT_CODES := [KONAMI_CODE, ROCKETMAN_CODE, LOCKANDLOAD_CODE, SEASALT_CODE]
 const ATTRACT_SECONDS := 10.0
 
 var world := FlightWorld.new()
@@ -33,12 +37,19 @@ var screens: Array[String] = ["title"]
 var level_index := 0
 var left_down := false
 var right_down := false
+# Physical state of the bound boost keys and the fixed arrow/A/D steering keys, merged per side.
+const ALT_BOOST_KEYS := {KEY_LEFT: 0, KEY_A: 0, KEY_RIGHT: 1, KEY_D: 1}
+const ALT_BOOST_CODES := {KEY_LEFT: "ArrowLeft", KEY_A: "KeyA", KEY_RIGHT: "ArrowRight", KEY_D: "KeyD"}
+var _bound_down := [false, false]
+var _alt_held := {}
+var _web_steer_codes := ""
 var input_armed := false
 var flight_started := false
 var flight_seed := 0
 var camera_center := Vector2(720, 450)
 var camera_focus := Vector2.ZERO
 var zoom := 1.0
+var depth := FlightDepth.new()
 var trauma := 0.0
 var particles: Array[Dictionary] = []
 var rings: Array[Dictionary] = []
@@ -69,11 +80,6 @@ var _attract_track := 0
 var _attract_selection := 0
 var _attract_focused := true
 var _title_art: Sprite2D
-var breath_microphone: Node
-var breath_detector: BreathDetector
-var breath_overlay: BreathOverlay
-var _breath_feedback_clock := 0.0
-var _breath_sample_clock := 0.0
 var style := FlightStyle.new()
 var teslop := TeslopOS.new()
 var skids: Array[Dictionary] = []
@@ -84,15 +90,26 @@ var _skid_clock := 0.0
 var _skid_last := PackedVector2Array()
 var _exit_unlocked := false
 var _title_drift := 0.0
+var _roadster_bank := 0.0
 var _death_span := 0.53
+var _controls_demonstrated := 0
+var _controls_clock := 0.0
+var _controls_action := -1
 var finale: FlightReentry
+var _web_binding_callback: JavaScriptObject
+var _web_input_notice_shown := false
 var _finale_from_title := false
+var _share_card_busy := false
+var _boot: CabinetBoot
 
 func _ready() -> void:
 	_title_art = Sprite2D.new()
 	_title_art.name = "TitleArtwork"
 	_title_art.texture = TITLE_ART
 	_title_art.centered = false
+	var artwork_size := TITLE_ART.get_size()
+	_title_art.scale = Vector2.ONE * maxf(1440.0 / artwork_size.x, 900.0 / artwork_size.y)
+	_title_art.position = (Vector2(1440, 900) - artwork_size * _title_art.scale) * 0.5
 	add_child(_title_art)
 	_rng.seed = 438901
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -108,10 +125,12 @@ func _ready() -> void:
 	audio = FlightSynth.new()
 	audio.settings = progress.data.settings.duplicate()
 	add_child(audio)
-	breath_microphone = BreathMicrophone.new()
-	add_child(breath_microphone)
+	audio.set_flight_music(FlightSynth.MENU_MUSIC)
 	add_child(pilot)
 	pilot.guest("Starman")
+	pilot.login = str(progress.data.get("pilot_username", ""))
+	if not pilot.login.is_empty():
+		pilot.display_name = pilot.login
 	scores = CampaignScores.new()
 	add_child(scores)
 	scores.result_updated.connect(_score_result_updated)
@@ -132,27 +151,106 @@ func _ready() -> void:
 	get_window().close_requested.connect(_close_cabinet)
 	if OS.has_feature("web"):
 		_install_web_input()
+	_boot_on_launch.call_deferred()
 	print("SHIFT_HAPPENS_READY")
+
+func _boot_on_launch() -> void:
+	if get_tree().current_scene == ui.display:
+		_start_boot()
+
+func _start_boot() -> void:
+	if is_instance_valid(_boot):
+		return
+	left_down = false
+	right_down = false
+	_attract_clock = 0.0
+	screens.assign(["boot"])
+	ui.clear("boot")
+	audio.begin_boot()
+	_boot = CabinetBoot.new()
+	_boot.palette = FlightPalette.new(str(progress.data.settings.get("color_scheme", "defaultamber")))
+	_boot.settings = progress.data.settings
+	_boot.cue_requested.connect(func(effect: String) -> void: audio.play_event(effect))
+	_boot.title_requested.connect(_reveal_boot_title)
+	_boot.title_hidden.connect(_hide_boot_title)
+	_boot.finished.connect(_finish_boot)
+	ui.add_child(_boot)
+	queue_redraw()
+
+func _reveal_boot_title() -> void:
+	screens.assign(["title"])
+	ui.title(progress)
+	audio.reveal_boot_title()
+	queue_redraw()
+
+func _hide_boot_title() -> void:
+	screens.assign(["boot"])
+	ui.clear("boot")
+	audio.begin_boot()
+	queue_redraw()
+
+func _finish_boot() -> void:
+	if not is_instance_valid(_boot):
+		return
+	audio.end_boot()
+	if screens.back() != "title":
+		screens.assign(["title"])
+		ui.title(progress)
+	_boot.hide()
+	_boot.queue_free()
+	_boot = null
+	left_down = false
+	right_down = false
+	input_armed = false
+	_attract_clock = 0.0
+	queue_redraw()
+	if OS.has_feature("web"):
+		_show_web_input_notice.call_deferred()
+
+func _show_web_input_notice() -> void:
+	if _web_input_notice_shown or screens.back() != "title":
+		return
+	_web_input_notice_shown = true
+	left_down = false
+	right_down = false
+	screens.append("web_input_notice")
+	ui.web_input_notice()
 
 func _finish_startup() -> void:
 	if screens.back() != "startup":
 		return
 	left_down = false
 	right_down = false
+	var identified := (ui.root.get_child(0) as FlightStartup).identity_confirmed
 	var index := _intro_level
 	_intro_level = -1
 	progress.data.campaign_intro_seen = true
 	progress.save()
 	_on_action("back", 0)
 	if index >= 0:
-		_prompt_campaign(index)
+		if identified:
+			_launch(index, false)
+		else:
+			_prompt_campaign(index)
 
 func _start_intro(index := -1) -> void:
+	audio.set_flight_music(FlightSynth.MENU_MUSIC)
 	left_down = false
 	right_down = false
 	_intro_level = index
 	screens.append("startup")
-	ui.startup_view().finished.connect(_finish_startup)
+	var story := ui.startup_view(audio)
+	story.identity_selected.connect(_save_pilot_identity)
+	story.finished.connect(_finish_startup)
+
+func _save_pilot_identity() -> void:
+	var changed: bool = pilot.login != str(progress.data.get("pilot_username", ""))
+	progress.data.pilot_username = pilot.login
+	if changed and CampaignScoreProtocol.valid_username(pilot.login):
+		var login := pilot.login
+		scores.resubmit_local_bests(func(index: int, seed_value: int) -> Dictionary:
+			return progress.claimable_record(index, seed_value, login), login)
+	progress.save()
 
 func _install_web_input() -> void:
 	_web_callback = JavaScriptBridge.create_callback(_web_key)
@@ -161,14 +259,36 @@ func _install_web_input() -> void:
 	JavaScriptBridge.eval("""
 		(() => {
 			window.shiftHappensTextEntry = false;
+			let bindings = ['ShiftLeft', 'ShiftRight'];
 			const keys = [false, false];
 			const touches = [false, false];
 			const states = [false, false];
+			const altSides = {ArrowLeft: 0, KeyA: 0, ArrowRight: 1, KeyD: 1};
+			const altHeld = new Set();
+			let steerKeys = [];
+			const altDown = side => [...altHeld].some(code => altSides[code] === side);
+			const windowsChromium = /Win/i.test(navigator.platform) && /Chrome|Chromium|Edg/.test(navigator.userAgent);
 			const update = side => {
-				const down = keys[side] || touches[side];
+				const down = keys[side] || touches[side] || altDown(side);
 				if (states[side] === down) return;
 				states[side] = down;
 				window.shiftHappensInput(side, down);
+			};
+			window.shiftHappensSetBindings = value => {
+				bindings = value;
+				window.shiftHappensResetKeys();
+			};
+			window.shiftHappensSetSteerKeys = value => {
+				steerKeys = value;
+				for (const code of [...altHeld]) if (!steerKeys.includes(code)) altHeld.delete(code);
+				update(0);
+				update(1);
+			};
+			window.shiftHappensResetKeys = () => {
+				keys.fill(false);
+				altHeld.clear();
+				update(0);
+				update(1);
 			};
 			window.shiftHappensTouchChanged = (side, down) => {
 				touches[side] = down;
@@ -178,18 +298,59 @@ func _install_web_input() -> void:
 				keys.fill(false);
 				touches.fill(false);
 				states.fill(false);
+				altHeld.clear();
 				window.shiftHappensClearTouch?.();
 				window.shiftHappensInput(2, false);
 			};
 			window.shiftHappensSuspend = clear;
 			const send = (e, down) => {
+				const code = e.code || (e.key === 'Shift' && e.location === 1 ? 'ShiftLeft' :
+					e.key === 'Shift' && e.location === 2 ? 'ShiftRight' : '');
+				if (window.shiftHappensCaptureBinding) {
+					e.preventDefault();
+					e.stopImmediatePropagation();
+					if (down && !e.repeat) window.shiftHappensCaptureBinding(code);
+					return;
+				}
 				if (window.shiftHappensTextEntry) return;
-				if (e.code !== 'ShiftLeft' && e.code !== 'ShiftRight') return;
+				const active = window.shiftHappensGameplay ? bindings : ['ShiftLeft', 'ShiftRight'];
+				const shift = code === 'ShiftLeft' || code === 'ShiftRight';
+				const releaseShifts = () => {
+					active.forEach((binding, side) => {
+						if (binding === 'ShiftLeft' || binding === 'ShiftRight') keys[side] = false;
+					});
+				};
+				// Windows Chromium can omit one Shift release; reconcile the aggregate flag.
+				if (windowsChromium && !shift && !e.shiftKey) {
+					releaseShifts();
+					update(0);
+					update(1);
+				}
+				const side = active.indexOf(code);
+				if (side < 0) {
+					// Arrow keys and A/D steer too; a release always clears a held one.
+					const alt = altSides[code];
+					if (alt === undefined) return;
+					if (!down) {
+						if (altHeld.delete(code)) update(alt);
+						return;
+					}
+					if (!steerKeys.includes(code)) return;
+					e.preventDefault();
+					e.stopImmediatePropagation();
+					if (!e.repeat) {
+						altHeld.add(code);
+						update(alt);
+					}
+					return;
+				}
 				e.preventDefault();
-				if (!e.repeat) {
-					const side = e.code === 'ShiftLeft' ? 0 : 1;
+				e.stopImmediatePropagation();
+				if (!down || !e.repeat) {
 					keys[side] = down;
+					if (windowsChromium && !down && !e.shiftKey) releaseShifts();
 					update(side);
+					update(1 - side);
 				}
 			};
 			window.addEventListener('keydown', e => send(e, true), true);
@@ -203,6 +364,34 @@ func _install_web_input() -> void:
 			window.shiftHappensOrientation?.();
 		})();
 	""")
+	_sync_web_bindings()
+
+func _sync_web_bindings() -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.shiftHappensSetBindings?.(%s);" % JSON.stringify(BoostBindings.codes(progress.data.settings)))
+
+func _capture_binding(code: String) -> void:
+	if screens.back() != "controls_alert":
+		return
+	if code == "Escape":
+		_on_action("back", 0)
+		return
+	var side := ui.control_alert_side
+	if not BoostBindings.valid(code) or code == BoostBindings.codes(progress.data.settings)[1 - side]:
+		ui.binding_error("Choose a different letter, number, or Shift key. H and S are reserved.")
+		return
+	progress.data.settings[BoostBindings.KEYS[side]] = code
+	progress.save()
+	ui.apply_display_settings(progress.data.settings)
+	left_down = false
+	right_down = false
+	_release_held_keys()
+	_sync_web_bindings()
+	_on_action("back", 0)
+
+func _web_capture_binding(arguments: Array) -> void:
+	if not arguments.is_empty():
+		_capture_binding(str(arguments[0]))
 
 func _web_key(arguments: Array) -> void:
 	var side := int(arguments[0])
@@ -212,15 +401,40 @@ func _web_key(arguments: Array) -> void:
 		_attract_focused = true
 		_attract_clock = 0.0
 	elif side == 4:
+		if screens.back() == "startup":
+			var story := ui.root.get_child(0) as FlightStartup
+			if story.editing_identity():
+				story.identity_prompt._cancel()
+			else:
+				story.skip_to_end()
+			return
+		if screens.back() == "finale" and is_instance_valid(finale):
+			finale.skip_to_end()
+			return
 		var escape := InputEventKey.new()
 		escape.physical_keycode = KEY_ESCAPE
 		escape.pressed = true
 		_input(escape)
-	else:
+	elif side in [0, 1]:
 		_key_changed(side, bool(arguments[1]))
 
 func _input(event: InputEvent) -> void:
 	if _closing:
+		return
+	if event is InputEventKey and not event.pressed and _alt_held.has(_key_of(event)):
+		_alt_key(_key_of(event), false)
+	if event is InputEventKey and screens.back() == "controls_alert":
+		if event.pressed and not event.echo:
+			_capture_binding("Escape" if event.physical_keycode == KEY_ESCAPE or event.keycode == KEY_ESCAPE else BoostBindings.event_code(event))
+		get_viewport().set_input_as_handled()
+		return
+	if is_instance_valid(_boot) or screens.back() == "boot":
+		if is_instance_valid(_boot) and event is InputEventKey and event.pressed and not event.echo:
+			var key: int = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+			if key in [KEY_LEFT, KEY_RIGHT]:
+				audio.unlock()
+				_boot.navigate(-1 if key == KEY_LEFT else 1)
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey or event is InputEventMouseButton or event is InputEventMouseMotion:
 		if screens.back() == "title":
@@ -228,20 +442,52 @@ func _input(event: InputEvent) -> void:
 		if screens.back() == "attract" and _attract_input(event):
 			get_viewport().set_input_as_handled()
 			return
+	if event is InputEventKey and not OS.has_feature("web") and screens.back() in ["game", "finale"]:
+		var code := BoostBindings.event_code(event)
+		var side := BoostBindings.codes(progress.data.settings).find(code)
+		if side >= 0 and not code.begins_with("Shift"):
+			if not event.echo:
+				_bound_key(side, event.pressed)
+			get_viewport().set_input_as_handled()
+			return
+	if event is InputEventKey and not OS.has_feature("web") and event.pressed and _alt_boost_side(event) >= 0:
+		if not event.echo:
+			_alt_key(_key_of(event), true)
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and screens.back() == "game" \
 			and (event.physical_keycode == KEY_H or event.keycode == KEY_H) \
 			and world.state == FlightWorld.State.FLYING:
 		_honk()
 		get_viewport().set_input_as_handled()
 		return
+	if event is InputEventKey and event.pressed and not event.echo and screens.back() == "game" \
+			and _controls_reminder_active() and (event.physical_keycode == KEY_S or event.keycode == KEY_S):
+		_on_action("skip_controls", 0)
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and _title_cheat_key(event):
 		get_viewport().set_input_as_handled()
 		return
+	if event is InputEventKey and event.pressed and _key_of(event) == KEY_TAB \
+			and screens.back() in ["settings", "audio", "crt"]:
+		var count := FlightInterface.SETTINGS_CATEGORIES.size()
+		_on_action("settings_category", posmod(ui.settings_category + (-1 if event.shift_pressed else 1), count))
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and (event.physical_keycode == KEY_ESCAPE or event.keycode == KEY_ESCAPE):
-		if event.pressed and not event.echo:
+		if screens.back() == "startup":
+			var story := ui.root.get_child(0) as FlightStartup
+			if story.editing_identity():
+				if event.pressed and not event.echo:
+					story.identity_prompt._cancel()
+			elif not event.echo:
+				story.escape_changed(event.pressed)
+		elif screens.back() == "finale" and is_instance_valid(finale):
+			if not event.echo:
+				finale.escape_changed(event.pressed)
+		elif event.pressed and not event.echo:
 			match screens.back():
-				"startup": _finish_startup()
-				"finale": _finish_finale()
 				"game": _on_action("pause", 0)
 				"pause": _on_action("resume", 0)
 				"pilot": (ui.root.get_child(0) as CampaignPilotPrompt)._cancel()
@@ -254,24 +500,116 @@ func _input(event: InputEvent) -> void:
 		if (event is InputEventKey or event is InputEventMouseButton) and event.pressed:
 			audio.unlock()
 		return
+	if screens.back() == "finale" and event is InputEventKey and is_instance_valid(finale):
+		var key: int = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+		if key in [KEY_LEFT, KEY_RIGHT] and finale.stage != "descent":
+			if event.pressed and not event.echo:
+				finale.navigate_scene(-1 if key == KEY_LEFT else 1)
+			get_viewport().set_input_as_handled()
+			return
+	if screens.back() == "finale" and event is InputEventKey and (event.physical_keycode == KEY_SPACE or event.keycode == KEY_SPACE):
+		if not event.echo and is_instance_valid(finale):
+			finale.space_changed(event.pressed)
+		get_viewport().set_input_as_handled()
+		return
 	if screens.back() == "startup":
 		if (event is InputEventKey or event is InputEventMouseButton) and event.pressed:
 			audio.unlock()
+		var story := ui.root.get_child(0) as FlightStartup
+		if story.editing_identity():
+			return
+		if event is InputEventKey:
+			var key: int = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+			if key in [KEY_LEFT, KEY_RIGHT]:
+				if event.pressed and not event.echo:
+					if key == KEY_LEFT:
+						story.previous_scene()
+					else:
+						story.continue_scene()
+				get_viewport().set_input_as_handled()
+				return
+		if event is InputEventKey and (event.physical_keycode == KEY_SPACE or event.keycode == KEY_SPACE):
+			if not event.echo:
+				story.space_changed(event.pressed)
+			get_viewport().set_input_as_handled()
+			return
+	if event is InputEventKey and screens.back() not in ["startup", "finale", "pilot", "attract"]:
+		var key: int = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+		if key in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]:
+			if screens.back() != "game" and not ui.buttons.is_empty():
+				if event.pressed and not event.echo:
+					audio.unlock()
+					audio.play_event("ui_nav")
+					ui.navigate(key)
+				get_viewport().set_input_as_handled()
+			return
 	if event is InputEventKey and not OS.has_feature("web"):
 		if event.physical_keycode == KEY_SHIFT or event.keycode == KEY_SHIFT:
 			if not event.echo and event.location != KEY_LOCATION_UNSPECIFIED:
 				var side := 0 if event.location == KEY_LOCATION_LEFT else 1
+				var active := BoostBindings.codes(progress.data.settings) if screens.back() in ["game", "finale"] else ["ShiftLeft", "ShiftRight"]
+				side = active.find(BoostBindings.event_code(event))
+				if side < 0:
+					return
 				if OS.has_feature("macos"):
 					# Godot's macOS modifier events report aggregate Shift state,
 					# so releasing one side while holding the other still says pressed.
 					if event.pressed:
-						_key_changed(side, not (left_down if side == 0 else right_down))
+						_bound_key(side, not _bound_down[side])
 					else:
-						_key_changed(0, false)
-						_key_changed(1, false)
+						for index in range(2):
+							if str(active[index]).begins_with("Shift"):
+								_bound_key(index, false)
 				else:
-					_key_changed(side, event.pressed)
+					_bound_key(side, event.pressed)
 			get_viewport().set_input_as_handled()
+
+func _key_of(event: InputEventKey) -> int:
+	return event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+
+func _steering() -> bool:
+	return screens.back() == "game" or (screens.back() == "finale" and is_instance_valid(finale))
+
+# Arrow keys and A/D steer alongside the bound boost keys. Finale arrows browse scenes until the descent.
+func _alt_steer_keys() -> Array:
+	if not _steering():
+		return []
+	var arrows: bool = screens.back() == "game" or finale.stage == "descent"
+	var bound := BoostBindings.codes(progress.data.settings)
+	return ALT_BOOST_KEYS.keys().filter(func(key: int) -> bool:
+		return (arrows or key in [KEY_A, KEY_D]) and ALT_BOOST_CODES[key] not in bound)
+
+func _alt_boost_side(event: InputEventKey) -> int:
+	var key := _key_of(event)
+	return ALT_BOOST_KEYS[key] if key in _alt_steer_keys() else -1
+
+func _sync_web_steering() -> void:
+	var codes := JSON.stringify(_alt_steer_keys().map(func(key: int) -> String: return ALT_BOOST_CODES[key]))
+	if codes != _web_steer_codes:
+		_web_steer_codes = codes
+		JavaScriptBridge.eval("window.shiftHappensSetSteerKeys?.(%s);" % codes)
+
+func _alt_side_down(side: int) -> bool:
+	return _alt_held.keys().any(func(key: int) -> bool: return ALT_BOOST_KEYS[key] == side)
+
+func _alt_key(key: int, down: bool) -> void:
+	var side: int = ALT_BOOST_KEYS[key]
+	if down:
+		_alt_held[key] = true
+		_key_changed(side, true)
+	else:
+		_alt_held.erase(key)
+		if not _bound_down[side] and not _alt_side_down(side):
+			_key_changed(side, false)
+
+func _bound_key(side: int, down: bool) -> void:
+	_bound_down[side] = down
+	if down or not (_steering() and _alt_side_down(side)):
+		_key_changed(side, down)
+
+func _release_held_keys() -> void:
+	_bound_down = [false, false]
+	_alt_held.clear()
 
 func _attract_input(event: InputEvent) -> bool:
 	if event is InputEventKey:
@@ -291,7 +629,7 @@ func _attract_input(event: InputEvent) -> bool:
 	return false
 
 func _advance_attract(dt: float) -> void:
-	if not _attract_focused or _closing:
+	if not _attract_focused or _closing or is_instance_valid(_boot):
 		return
 	if screens.back() not in ["title", "attract"] or (screens.back() == "title" and (left_down or right_down)):
 		_attract_clock = 0.0
@@ -318,8 +656,6 @@ func _browse_attract(direction: int) -> void:
 func _show_attract_track() -> void:
 	_attract_clock = 0.0
 	ui.attract_scores_view(_attract_track)
-	if scores.enabled() and not scores.warming:
-		scores.refresh_track(_attract_track)
 
 func _leave_attract() -> void:
 	_attract_clock = 0.0
@@ -337,11 +673,17 @@ func _title_cheat_key(event: InputEventKey) -> bool:
 		return false
 	var key := int(event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode)
 	_title_cheat_keys.append(key)
-	if _title_cheat_keys.size() > maxi(KONAMI_CODE.size(), ROCKETMAN_CODE.size()):
+	if _title_cheat_keys.size() > CHEAT_CODES.reduce(func(longest: int, code: Array) -> int: return maxi(longest, code.size()), 0):
 		_title_cheat_keys.pop_front()
-	if _title_cheat_keys == KONAMI_CODE:
+	if _title_cheat_keys.slice(-KONAMI_CODE.size()) == KONAMI_CODE:
 		_title_cheat_keys.clear()
 		progress.unlock_all()
+		audio.unlock()
+		audio.play_event("record")
+		ui.title(progress)
+	elif _title_cheat_keys.slice(-LOCKANDLOAD_CODE.size()) == LOCKANDLOAD_CODE:
+		_title_cheat_keys.clear()
+		progress.toggle_unlock_all()
 		audio.unlock()
 		audio.play_event("record")
 		ui.title(progress)
@@ -351,7 +693,24 @@ func _title_cheat_key(event: InputEventKey) -> bool:
 		audio.set_paused(false)
 		_finale_from_title = true
 		_start_finale()
-	return KONAMI_CODE.has(key) or ROCKETMAN_CODE.has(key)
+	elif _title_cheat_keys.slice(-SEASALT_CODE.size()) == SEASALT_CODE:
+		_title_cheat_keys.clear()
+		_restore_default_settings()
+		audio.unlock()
+		audio.play_event("record")
+		ui.title(progress)
+	return key not in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT] and \
+		CHEAT_CODES.any(func(code: Array) -> bool: return code.has(key))
+
+func _restore_default_settings() -> void:
+	progress.data.settings = FlightProgress.default_settings()
+	_roadster_bank = 0.0
+	_apply_color_scheme()
+	depth.apply_settings(progress.data.settings)
+	audio.apply_settings(progress.data.settings)
+	ui.apply_display_settings(progress.data.settings)
+	progress.save()
+	_sync_web_bindings()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and is_instance_valid(ui):
@@ -366,7 +725,6 @@ func _close_cabinet() -> void:
 	if _closing:
 		return
 	_closing = true
-	_stop_breath()
 	audio.set_paused(true)
 	_bank_distance()
 	progress.save()
@@ -389,31 +747,24 @@ func _lose_focus() -> void:
 		finale.release_keys()
 	left_down = false
 	right_down = false
+	_release_held_keys()
 	input_armed = false
-	if world.breath.waiting():
-		return
-	if world.breath.state == BreathRescue.State.ACTIVE:
-		world.breath.fail("Microphone stopped when focus was lost.")
-		_stop_breath()
 	if screens.back() == "game" and world.state == FlightWorld.State.FLYING:
 		audio.set_paused(true)
 		audio.play_event("pause")
 		screens.append("pause")
-		ui.pause_view(world.level)
+		ui.pause_view(world.level, world.endless, world.practice)
 		_bank_distance()
 		progress.save()
 
 func _key_changed(side: int, down: bool) -> void:
-	if _closing or screens.back() == "pilot":
+	if _closing or screens.back() in ["pilot", "controls_alert"]:
+		return
+	if is_instance_valid(_boot) or screens.back() == "boot":
 		return
 	_attract_clock = 0.0
 	if screens.back() == "startup":
 		audio.unlock()
-		if side == 0:
-			left_down = down
-		else:
-			right_down = down
-		(ui.root.get_child(0) as FlightStartup).shift_changed(side, down)
 		return
 	if screens.back() == "finale":
 		audio.unlock()
@@ -434,17 +785,7 @@ func _key_changed(side: int, down: bool) -> void:
 		if down and not was_down:
 			_browse_attract(-1 if side == 0 else 1)
 		return
-	if screens.back() == "game" and world.breath.waiting() and is_instance_valid(breath_overlay):
-		if down and not was_down:
-			if side == 0:
-				breath_overlay.cycle()
-			else:
-				breath_overlay.confirm()
-		return
 	if down and not was_down and screens.back() != "game":
-		if screens.back() == "exit":
-			_on_action("exit_confirm" if side == 0 else "back", 0)
-			return
 		if side == 0:
 			audio.play_event("ui_nav")
 			ui.cycle()
@@ -455,34 +796,29 @@ func _on_action(action: String, value: int) -> void:
 	_attract_clock = 0.0
 	_title_cheat_keys.clear()
 	audio.unlock()
-	if action in ["pause", "title", "levels", "settings", "replay_intro"]:
-		world.breath.fail("Emergency propulsion cancelled.")
-		_stop_breath()
 	if action != "audio_preview":
 		audio.play_event("ui_select")
 	match action:
-		"breath_enable":
-			if world.breath.request():
-				breath_detector = BreathDetector.new(world.breath.config)
-				_breath_sample_clock = 0.0
-				breath_microphone.start()
-		"breath_skip":
-			world.breath.fail("Microphone challenge skipped.")
-			_stop_breath()
 		"replay_intro":
 			_start_intro()
-		"finale":
-			if screens.back() == "results" and _has_finale():
-				_start_finale()
 		"exit":
 			if screens.back() == "title":
-				screens.append("exit")
-				ui.exit_view()
+				if progress.data.settings.get("skip_exit_confirmation", false):
+					_close_cabinet()
+				else:
+					screens.append("exit")
+					ui.exit_view()
 		"exit_confirm":
 			if screens.back() == "exit":
+				progress.data.settings.skip_exit_confirmation = ui.skip_exit_confirmation.button_pressed
+				progress.save()
 				_close_cabinet()
 		"play":
-			_request_campaign(mini(int(progress.data.unlocked) - 1, levels.size() - 1))
+			var unlocked := int(progress.data.get("locked_unlocked", 1)) if progress.data.get("all_levels_locked", false) else int(progress.data.unlocked)
+			var index := mini(unlocked - 1, levels.size() - 1)
+			_request_campaign(index if progress.is_unlocked(index) else 0)
+		"pilot":
+			_prompt_campaign(-1)
 		"endless":
 			_launch(0, true)
 		"new_course":
@@ -502,6 +838,28 @@ func _on_action(action: String, value: int) -> void:
 			audio.set_paused(true)
 			screens.append("settings")
 			ui.settings_view(progress.data.settings)
+		"settings_category":
+			if screens.back() in ["audio", "crt"]:
+				screens.pop_back()
+			ui.settings_view(progress.data.settings, value)
+		"control_rebind":
+			if screens.back() == "settings" and value in [0, 1]:
+				left_down = false
+				right_down = false
+				screens.append("controls_alert")
+				ui.controls_alert(value)
+				if OS.has_feature("web"):
+					_web_binding_callback = JavaScriptBridge.create_callback(_web_capture_binding)
+					JavaScriptBridge.get_interface("window").shiftHappensCaptureBinding = _web_binding_callback
+		"control_defaults":
+			progress.data.settings.merge(BoostBindings.DEFAULTS, true)
+			progress.save()
+			ui.apply_display_settings(progress.data.settings)
+			_sync_web_bindings()
+			ui.settings_view(progress.data.settings, FlightInterface.SettingsCategory.CONTROLS)
+		"dismiss_web_input_notice":
+			if screens.back() == "web_input_notice":
+				_on_action("back", 0)
 		"audio":
 			screens.append("audio")
 			ui.audio_settings_view(progress.data.settings)
@@ -516,6 +874,8 @@ func _on_action(action: String, value: int) -> void:
 			audio.preview(ArcadeAudioProfile.PATCHES.keys()[value])
 		"setting":
 			_change_setting(value)
+		"depth_setting":
+			_change_depth_setting(value)
 		"crt":
 			screens.append("crt")
 			ui.crt_settings_view(progress.data.settings)
@@ -525,17 +885,26 @@ func _on_action(action: String, value: int) -> void:
 			_change_crt_setting(value)
 		"pause":
 			if world.state == FlightWorld.State.FLYING:
+				left_down = false
+				right_down = false
 				audio.set_paused(true)
 				audio.play_event("pause")
 				screens.append("pause")
-				ui.pause_view(world.level)
+				ui.pause_view(world.level, world.endless, world.practice)
 		"resume":
+			left_down = false
+			right_down = false
 			audio.set_paused(false)
 			audio.play_event("resume")
 			screens = ["game"]
 			input_armed = false
-			ui.game_hud(world.level, level_index, world.endless, world.practice)
-			_emit_hud()
+			_show_flight_hud()
+		"skip_controls":
+			if screens.back() == "game" and _controls_reminder_active():
+				_controls_demonstrated = 7
+				progress.data.controls_demonstrated = 7
+				progress.save()
+				_emit_hud()
 		"retry":
 			_bank_distance()
 			_launch(level_index, world.endless, flight_seed if world.endless or world.level.get("procedural", false) else -1)
@@ -546,6 +915,9 @@ func _on_action(action: String, value: int) -> void:
 		"next":
 			if progress.is_unlocked(level_index + 1):
 				_launch(level_index + 1, false)
+		"share_card":
+			if screens.back() == "results":
+				_save_share_card()
 		"scores":
 			_score_track = value
 			screens.append("scores")
@@ -553,15 +925,14 @@ func _on_action(action: String, value: int) -> void:
 			scores.refresh_track(_score_track)
 		"refresh_scores":
 			scores.refresh_track(_score_track)
-		"retry_score":
-			scores.retry(_score_submission_id)
 		"score_back":
 			screens = ["game", "results"]
-			ui.results(world, _result_record, false, level_index)
+			ui.results(world, _result_record, world.endless, level_index)
 			_score_result_updated(_score_submission_id)
 		"title":
+			depth.reset()
 			audio.set_paused(true)
-			audio.set_endless_music(false)
+			audio.set_flight_music(FlightSynth.MENU_MUSIC)
 			audio.play_event("power_off")
 			_bank_distance()
 			progress.save()
@@ -570,22 +941,34 @@ func _on_action(action: String, value: int) -> void:
 			rings.clear()
 			ui.title(progress)
 		"back":
+			if screens.back() == "controls_alert" and OS.has_feature("web"):
+				JavaScriptBridge.get_interface("window").shiftHappensCaptureBinding = null
+				_web_binding_callback = null
+			if screens.back() == "audio" and ui.audio_page >= 3:
+				var sound_page := ui.audio_page
+				ui.audio_settings_view(progress.data.settings, 2)
+				ui.focus_setting("audio_page", sound_page)
+				return
+			var previous_screen: String = screens.back()
 			if screens.size() > 1:
 				screens.pop_back()
 			match screens.back():
 				"game": _on_action("resume", 0)
-				"pause": ui.pause_view(world.level)
+				"pause": ui.pause_view(world.level, world.endless, world.practice)
 				"levels": ui.level_select(levels, progress)
-				"settings": ui.settings_view(progress.data.settings)
+				"settings":
+					ui.settings_view(progress.data.settings)
+					if previous_screen == "controls_alert":
+						ui.focus_setting("control_rebind", ui.control_alert_side)
+					elif previous_screen in ["audio", "crt"]:
+						ui.focus_setting(previous_screen, 0)
 				"results":
-					ui.results(world, _result_record, false, level_index)
+					ui.results(world, _result_record, world.endless, level_index)
 					_score_result_updated(_score_submission_id)
 				_: ui.title(progress)
 
 func _change_setting(index: int) -> void:
-	var keys := ["sfx", "music", "mute", "reduced_motion", "shake", "contrast", "practice", "ghost",
-		"burn_in", "scanlines", "motion_blur", "curvature", "color_scheme"]
-	var key: String = keys[index]
+	var key: String = FlightInterface.SETTING_KEYS[index]
 	if key == "color_scheme":
 		progress.data.settings[key] = FlightPalette.next(progress.data.settings[key])
 		_apply_color_scheme()
@@ -594,11 +977,22 @@ func _change_setting(index: int) -> void:
 		progress.data.settings[key] = 0.0 if value > 1.01 else snappedf(value, 0.05)
 	else:
 		progress.data.settings[key] = not progress.data.settings[key]
+	if progress.data.settings.reduced_motion:
+		_roadster_bank = 0.0
+	depth.apply_settings(progress.data.settings)
 	audio.apply_settings(progress.data.settings)
 	ui.apply_display_settings(progress.data.settings)
 	progress.save()
 	ui.settings_view(progress.data.settings)
-	ui.focus_option(index)
+	ui.focus_setting("setting", index)
+
+func _change_depth_setting(index: int) -> void:
+	var key: String = FlightDepth.OPTIONS.keys()[index]
+	progress.data.settings[key] = not progress.data.settings.get(key, false)
+	depth.apply_settings(progress.data.settings)
+	progress.save()
+	ui.settings_view(progress.data.settings)
+	ui.focus_setting("depth_setting", index)
 
 func _apply_color_scheme() -> void:
 	palette = FlightPalette.new(progress.data.settings.get("color_scheme", "defaultamber"))
@@ -614,7 +1008,7 @@ func _apply_color_scheme() -> void:
 	particles.clear()
 	rings.clear()
 	ui.apply_palette(palette)
-	_title_art.material = palette.artwork_material()
+	_title_art.material = palette.backdrop_material()
 	queue_redraw()
 
 func _change_audio_setting(key: String) -> void:
@@ -629,8 +1023,7 @@ func _apply_audio_preferences() -> void:
 	audio.apply_settings(progress.data.settings)
 	progress.save()
 	ui.audio_settings_view(progress.data.settings, ui.audio_page)
-	ui.selected = mini(selected, ui.buttons.size() - 1)
-	ui.buttons[ui.selected].grab_focus()
+	ui.focus_option(mini(selected, ui.buttons.size() - 1))
 
 func _change_crt_setting(index: int) -> void:
 	var key: String = CRTProfile.PARAMETERS.keys()[index]
@@ -639,13 +1032,12 @@ func _change_crt_setting(index: int) -> void:
 	ui.apply_display_settings(progress.data.settings)
 	progress.save()
 	ui.crt_settings_view(progress.data.settings, ui.crt_page)
-	ui.selected = focus_index
-	ui.buttons[focus_index].grab_focus()
+	ui.focus_option(focus_index)
 
 func _request_campaign(index: int) -> void:
 	if not progress.is_unlocked(index):
 		return
-	if index == 0 or not progress.data.campaign_intro_seen:
+	if index == 0 and (not progress.data.campaign_intro_seen or not progress.record_for(0).is_empty()):
 		_start_intro(index)
 	else:
 		_prompt_campaign(index)
@@ -653,14 +1045,21 @@ func _request_campaign(index: int) -> void:
 func _prompt_campaign(index: int) -> void:
 	left_down = false
 	right_down = false
+	if index >= 0 and not pilot.login.is_empty():
+		_launch(index, false)
+		return
 	screens.append("pilot")
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("window.shiftHappensTextEntry = true;")
-	var prompt := ui.pilot_view()
+	var prompt := ui.pilot_view(index < 0)
 	prompt.finished.connect(func() -> void:
+		_save_pilot_identity()
 		if OS.has_feature("web"):
 			JavaScriptBridge.eval("window.shiftHappensTextEntry = false;")
-		_launch(index, false))
+		if index < 0:
+			_on_action("back", 0)
+		else:
+			_launch(index, false))
 	prompt.cancelled.connect(func() -> void:
 		if OS.has_feature("web"):
 			JavaScriptBridge.eval("window.shiftHappensTextEntry = false;")
@@ -671,17 +1070,24 @@ func _fresh_seed() -> int:
 	return seed_value if seed_value != flight_seed else (seed_value + 1) & 0x7fffffff
 
 func _launch(index: int, endless: bool, seed_value := -1) -> void:
+	if index < 0 or index >= levels.size():
+		return
+	if endless and not progress.is_endless_unlocked():
+		return
 	if not endless and not progress.is_unlocked(index):
 		return
-	_stop_breath()
+	left_down = false
+	right_down = false
 	crash_messages.clear_history()
 	level_index = index
 	flight_seed = seed_value if seed_value >= 0 else _fresh_seed()
-	var ranked_seed := scores.ranked_seed(index, pilot.login, bool(progress.data.settings.practice)) if not endless else -1
+	var ranked_seed := scores.ranked_seed(index, pilot.login, false) if not endless else -1
 	if ranked_seed >= 0:
 		flight_seed = ranked_seed
-	world.reset(Campaign.endless_level() if endless else levels[index],
-		bool(progress.data.settings.practice), endless, flight_seed)
+	world.reset(Campaign.endless_level() if endless else levels[index], false, endless, flight_seed)
+	_controls_demonstrated = int(progress.data.get("controls_demonstrated", 0))
+	_controls_clock = 0.0
+	_controls_action = -1
 	_prepare_score_run()
 	world.level.course_seed = flight_seed
 	world.level.ranked_campaign = not _score_context.is_empty()
@@ -701,42 +1107,42 @@ func _launch(index: int, endless: bool, seed_value := -1) -> void:
 	best_ghost = []
 	ghost_cursor = 0
 	if not endless and not world.level.get("procedural", false):
-		var record := progress.record_for(index)
-		best_ghost = record.get("all_stars_ghost", [])
+		best_ghost = progress.pilot_record(index).get("all_stars_ghost", [])
 	camera_focus = world.position
 	zoom = 1.0
 	_snap_camera()
 	screens = ["game"]
-	ui.game_hud(world.level, index, endless, world.practice)
-	audio.set_endless_music(endless)
+	_show_flight_hud()
+	audio.set_flight_music(FlightSynth.ENDLESS_MUSIC if endless else FlightSynth.CAMPAIGN_LOOPS[index % FlightSynth.CAMPAIGN_LOOPS.size()])
 	audio.begin_flight()
+
+func _show_flight_hud() -> void:
+	ui.game_hud(world.level, level_index, world.endless, world.practice)
 	_emit_hud()
 
 func _restart_after_death() -> void:
-	_stop_breath()
 	ui.display.reset_history()
 	audio.begin_flight()
-	if world.practice and not world.checkpoint_snapshot.is_empty():
-		world.respawn_checkpoint()
-		banked_distance = world.distance
-	else:
-		world.reset(Campaign.endless_level() if world.endless else levels[level_index],
-			world.practice, world.endless, flight_seed)
-		_prepare_score_run()
-		world.level.course_seed = flight_seed
-		world.level.ranked_campaign = not _score_context.is_empty()
-		if world.level.get("procedural", false):
-			ui.game_hud(world.level, level_index, false, world.practice)
-		banked_distance = 0.0
-		ghost_cursor = 0
-		flight_started = left_down or right_down
+	world.reset(Campaign.endless_level() if world.endless else levels[level_index],
+		false, world.endless, flight_seed)
+	_prepare_score_run()
+	world.level.course_seed = flight_seed
+	world.level.ranked_campaign = not _score_context.is_empty()
+	banked_distance = 0.0
+	ghost_cursor = 0
+	flight_started = left_down or right_down
+	_controls_clock = 0.0
+	_controls_action = -1
 	input_armed = true
 	_reset_tutorial()
 	_reset_flair(_wreck_key)
 	camera_focus = world.position
 	_snap_camera()
 	transition = 0.15
-	_emit_hud()
+	if world.level.get("procedural", false):
+		_show_flight_hud()
+	else:
+		_emit_hud()
 
 func _physics_process(dt: float) -> void:
 	if _closing or screens.back() != "game":
@@ -748,6 +1154,11 @@ func _physics_process(dt: float) -> void:
 	if not flight_started or not input_armed:
 		return
 	world.step(dt, left_down, right_down)
+	if progress.data.settings.reduced_motion:
+		_roadster_bank = 0.0
+	else:
+		var bank_target := world.turning * VectorArt.MAX_BANK
+		_roadster_bank = lerpf(_roadster_bank, bank_target, 1.0 - exp(-14.0 * dt))
 	audio.update_fuel(world.fuel, world.practice or world.endless)
 	peak_speed = maxf(peak_speed, world.velocity.length())
 	style.observe(world, dt)
@@ -757,18 +1168,8 @@ func _physics_process(dt: float) -> void:
 	_flair_tick(dt)
 	if world.state == FlightWorld.State.FLYING and world.thrusting:
 		_emit_exhaust()
-	if world.state == FlightWorld.State.FLYING and world.breath.state == BreathRescue.State.ACTIVE \
-			and world.breath.strength > 0.05:
-		_breath_feedback_clock += dt
-		if _breath_feedback_clock >= 0.06:
-			_breath_feedback_clock = 0.0
-			_particle(world.position - Vector2.from_angle(world.angle) * 15,
-				-Vector2.from_angle(world.angle) * 45 + world.velocity * 0.2,
-				AMBER, 0.3, 1.2, false, "thruster")
-			if world.breath.strength > 0.8 and progress.data.settings.crt_audio_sync \
-					and not progress.data.settings.reduced_motion:
-				ui.display.impact_glitch(0.12)
 	_update_tutorial(dt)
+	_update_controls_reminder(dt)
 	_hud_clock += dt
 	if _hud_clock >= 0.08:
 		_hud_clock = 0.0
@@ -783,15 +1184,15 @@ func _feedback(event: Dictionary) -> void:
 				ui.display.impact_glitch(clampf(float(event.impact_speed) / 440.0, 0.0, 1.0))
 		else:
 			audio.play_event("failed")
-	elif kind == "breath_offer":
+	elif kind == "satellite_support":
 		audio.play_event("ui_nav")
 	else:
 		audio.play_event("star" if kind in ["salvage", "flow"] else ("ui_nav" if kind == "salvage_lost" else kind))
 	match kind:
-		"breath_offer":
-			left_down = false
-			right_down = false
-			_show_breath()
+		"satellite_support":
+			_ring(event.position, REWARD, 80.0, 0.8)
+			_notice("STARLEAK SUPPORT / ESTIMATED WAIT: 14 LIGHT-YEARS")
+			notice_timer = 4.5
 		"flow":
 			_ring(event.position, REWARD, 75.0, 0.5)
 			_notice(event.text)
@@ -816,8 +1217,9 @@ func _feedback(event: Dictionary) -> void:
 					_ring(world.level.exit, REWARD, 150.0, 0.7)
 			_notice("+%d  /  STAR ACQUIRED" % roundi(float(event.get("points", 200.0))) if world.endless else "STAR ACQUIRED")
 		"ignition":
+			depth.ignition(world.angle, progress.data.settings)
 			trauma = maxf(trauma, 0.2)
-			for nozzle: Vector2 in VectorArt.nozzles(world.position, world.angle, VectorArt.CAR_SCALE):
+			for nozzle: Vector2 in VectorArt.nozzles(world.position, world.angle, VectorArt.CAR_SCALE, _roadster_bank):
 				_sparks(nozzle, PHOSPHOR, 5, 240.0, -Vector2.from_angle(world.angle) * 170.0 + world.velocity * 0.4, 0.5)
 			_ring(world.position - Vector2.from_angle(world.angle) * 30.0, EMBER, 30.0, 0.22)
 		"near":
@@ -838,8 +1240,7 @@ func _feedback(event: Dictionary) -> void:
 			_ring(event.position, REWARD, 90.0, 0.6)
 			_notice("PRACTICE CHECKPOINT SAVED")
 		"death":
-			world.breath.fail("Flight ended.")
-			_stop_breath()
+			audio.stop_music()
 			trauma = 0.8
 			death_timer = 0.53
 			progress.data.deaths = int(progress.data.deaths) + 1
@@ -861,10 +1262,8 @@ func _feedback(event: Dictionary) -> void:
 			_notice(crash_messages.select(event, near_dock, "%d:%d" % [level_index, flight_seed]))
 			notice_timer = 4.5
 		"complete":
-			if world.breath.state == BreathRescue.State.WON:
-				_ring(event.position, REWARD, 100.0, 0.45)
-			_stop_breath()
 			_bank_distance()
+			var themes_were_unlocked := progress.is_endless_unlocked()
 			var record := {"new_best": false, "previous_time": 0.0}
 			if not world.practice:
 				record = progress.finish(level_index, world)
@@ -876,27 +1275,41 @@ func _feedback(event: Dictionary) -> void:
 			if not world.practice:
 				record.style.best = progress.record_style(level_index, int(record.style.points))
 			record.next_unlocked = progress.is_unlocked(level_index + 1)
+			record.goal = FlightGoals.for_run(world, record, scores.tables.get(level_index, []), pilot.login)
 			_result_record = record.duplicate(true)
 			_score_submission_id = scores.submit_run(_score_context, world)
 			if _has_finale():
 				# The run is already saved and submitted; the results wait until the rocket is down.
-				_start_finale()
+				_start_finale(not themes_were_unlocked and progress.is_endless_unlocked())
 			else:
 				screens.append("results")
 				ui.results(world, record, false, level_index)
 				_score_result_updated(_score_submission_id)
 
+func _save_share_card() -> void:
+	if _share_card_busy:
+		return
+	_share_card_busy = true
+	ui.update_share_card("", true)
+	var card := ResultCard.details(world, world.endless, level_index, pilot.login, ui.pilot_avatar_texture())
+	var image: Image = await ResultCard.render(self, card)
+	_share_card_busy = false
+	ui.update_share_card(ResultCard.save(image, str(card.filename)))
+
 func _has_finale() -> bool:
 	return not world.endless and level_index == levels.size() - 1
 
 # Campaign finale: dock with the rocket, ride it to orbit, then land it on the tower.
-func _start_finale() -> void:
+func _start_finale(themes_newly_unlocked := false) -> void:
+	audio.set_flight_music(FlightSynth.MENU_MUSIC)
 	left_down = false
 	right_down = false
 	if screens.back() == "results":
 		screens.pop_back()
 	screens.append("finale")
 	finale = ui.finale_view(_fresh_seed(), audio)
+	finale.boost_settings = progress.data.settings.duplicate()
+	finale.themes_newly_unlocked = themes_newly_unlocked
 	finale.finished.connect(_finish_finale)
 
 func _finish_finale() -> void:
@@ -916,54 +1329,6 @@ func _finish_finale() -> void:
 	screens.append("results")
 	ui.results(world, _result_record, false, level_index)
 	_score_result_updated(_score_submission_id)
-
-func _show_breath() -> void:
-	if is_instance_valid(breath_overlay):
-		return
-	breath_overlay = BreathOverlay.new()
-	breath_overlay.rescue = world.breath
-	breath_overlay.palette = palette
-	breath_overlay.reduced_motion = bool(progress.data.settings.reduced_motion)
-	breath_overlay.requested.connect(func(): _on_action("breath_enable", 0))
-	breath_overlay.declined.connect(func(): _on_action("breath_skip", 0))
-	ui.root.add_child(breath_overlay)
-
-func _stop_breath() -> void:
-	if is_instance_valid(breath_microphone):
-		breath_microphone.stop()
-	breath_detector = null
-	if is_instance_valid(breath_overlay):
-		breath_overlay.queue_free()
-		breath_overlay = null
-	_breath_sample_clock = 0.0
-
-func _poll_breath(dt: float) -> void:
-	if breath_detector == null or not is_instance_valid(breath_microphone):
-		return
-	if screens.back() != "game":
-		_stop_breath()
-		return
-	if not _attract_focused:
-		return
-	_breath_sample_clock += dt
-	if is_instance_valid(breath_overlay):
-		breath_overlay.exit_distance = world.position.distance_to(world.level.exit)
-	var sample: Dictionary = breath_microphone.poll(dt, world.breath.config.device_timeout)
-	if sample.status == "error":
-		world.breath.fail(str(sample.error))
-		_notice(str(sample.error))
-		_stop_breath()
-	elif sample.status == "live":
-		breath_detector.feed(sample, minf(_breath_sample_clock, 0.1))
-		_breath_sample_clock = 0.0
-		if breath_detector.ready:
-			world.breath.activate()
-			world.breath.strength = breath_detector.strength
-		else:
-			world.breath.state = BreathRescue.State.CALIBRATING
-
-func _exit_tree() -> void:
-	_stop_breath()
 
 func _prepare_score_run() -> void:
 	_score_context = {}
@@ -1001,6 +1366,26 @@ func _bank_distance() -> void:
 func _notice(text: String) -> void:
 	notice_text = text
 	notice_timer = 1.5
+
+func _controls_reminder_active() -> bool:
+	return level_index == 0 and not world.endless and _controls_demonstrated != 7
+
+func _update_controls_reminder(dt: float) -> void:
+	if not _controls_reminder_active() or world.state != FlightWorld.State.FLYING:
+		return
+	var action := 1 if left_down != right_down and world.turning != 0 else \
+		2 if world.thrusting else 4 if not left_down and not right_down and world.velocity.length() > 30.0 else 0
+	if action != _controls_action:
+		_controls_clock = 0.0
+		_controls_action = action
+	if action == 0 or _controls_demonstrated & action:
+		return
+	_controls_clock += dt
+	if _controls_clock >= (0.4 if action == 4 else 0.14):
+		_controls_demonstrated |= action
+		progress.data.controls_demonstrated = _controls_demonstrated
+		progress.save()
+		_emit_hud()
 
 func _reset_tutorial() -> void:
 	tutorial_step = 0
@@ -1053,7 +1438,12 @@ func _update_tutorial(dt: float) -> void:
 		tutorial_clock = 0.0
 
 func _prompt() -> String:
-	if level_index <= 2 and not world.endless and (tutorial_step < 6 or world.velocity.length() < 30.0):
+	if _controls_reminder_active():
+		return "LEFT / RIGHT SHIFT: TURN %s   BOTH: THRUST %s   RELEASE BOTH: COAST %s" % [
+			"[OK]" if _controls_demonstrated & 1 else "[ ]",
+			"[OK]" if _controls_demonstrated & 2 else "[ ]",
+			"[OK]" if _controls_demonstrated & 4 else "[ ]"]
+	if level_index in [1, 2] and not world.endless and (tutorial_step < 6 or world.velocity.length() < 30.0):
 		var lesson := "BOTH SHIFTS / Burn to build speed."
 		if world.velocity.length() > 75.0:
 			match tutorial_step:
@@ -1083,13 +1473,24 @@ func _emit_hud() -> void:
 		"stars": world.collected_count(), "total_stars": world.level.stars.size(),
 		"fuel": world.fuel, "speed": world.velocity.length(), "distance": world.distance,
 		"storm_distance": world.position.x - world.storm_front(),
-		"unlimited": world.practice or world.endless, "prompt": _prompt()})
+		"unlimited": world.endless, "prompt": BoostBindings.describe(_prompt(), progress.data.settings), "controls_reminder": _controls_reminder_active()})
+
+func _brake_lesson_guide() -> Dictionary:
+	if screens.back() != "game" or world.endless or level_index != 2 or not flight_started \
+			or world.state != FlightWorld.State.FLYING or tutorial_step >= 6:
+		return {}
+	var guides: Array = world.level.get("guides", [])
+	if guides.is_empty() or guides[0].get("kind", "") != "brake":
+		return {}
+	var delta := world.position - (guides[0].position as Vector2)
+	return guides[0] if delta.x >= -590.0 and delta.x <= 320.0 and absf(delta.y) <= 200.0 else {}
 
 func _process(dt: float) -> void:
 	if _closing:
 		return
-	_poll_breath(dt)
 	_advance_attract(dt)
+	if OS.has_feature("web"):
+		_sync_web_steering()
 	var visual_dt := minf(dt, 0.05)
 	visual_time += visual_dt
 	var is_game: bool = screens.back() == "game"
@@ -1102,6 +1503,8 @@ func _process(dt: float) -> void:
 	else:
 		audio.update_flight(live and audible_power and left_down, live and audible_power and right_down,
 			clampf(world.velocity.length() / FlightWorld.MAX_SPEED, 0.0, 1.0))
+	audio.update_music_progress(float(world.elapsed) if is_game else 0.0,
+		level_index if is_game else 0, is_game and world.endless)
 	teslop.update(visual_dt, is_game and not flight_started and world.state == FlightWorld.State.FLYING,
 		live and flight_started and not world.thrusting and world.coast_time > 1.0)
 	_title_drift += visual_dt
@@ -1128,21 +1531,27 @@ func _process(dt: float) -> void:
 					var record := progress.finish_endless(world)
 					if record.new_best:
 						audio.play_event("record")
-					record.style = style.summary()
-					screens.append("results")
-					ui.results(world, record, true, level_index)
-				else:
-					_restart_after_death()
+				_restart_after_death()
 	if death_timer < _death_span - 0.05:
 		_update_particles(visual_dt)
 	ui.update_display_motion(world.velocity * zoom if live else Vector2.ZERO)
 	queue_redraw()
 
 func _snap_camera() -> void:
+	depth.reset()
 	camera_center = _clamp_camera(camera_focus, zoom)
 
 func _clamp_camera(target: Vector2, scale_value: float) -> Vector2:
 	var half := Vector2(720, 450) / scale_value
+	var roll_margin := FlightDepth.MAX_ROLL if progress.data.settings.get("turn_lean", false) and not progress.data.settings.reduced_motion else 0.0
+	if roll_margin > 0.0:
+		half = Vector2(half.x * cos(roll_margin) + half.y * sin(roll_margin),
+			half.y * cos(roll_margin) + half.x * sin(roll_margin))
+	if progress.data.settings.get("thrust_recoil", false) and not progress.data.settings.reduced_motion:
+		half += Vector2.ONE * FlightDepth.RECOIL_PIXELS / scale_value
+	if not progress.data.settings.reduced_motion and (roll_margin > 0.0 or progress.data.settings.get("thrust_recoil", false)):
+		var shake_margin := 12.0 * float(progress.data.settings.shake) * (cos(roll_margin) + sin(roll_margin))
+		half += Vector2.ONE * shake_margin / scale_value
 	var bounds: Rect2 = world.level.bounds
 	var center := bounds.get_center()
 	return Vector2(
@@ -1150,6 +1559,7 @@ func _clamp_camera(target: Vector2, scale_value: float) -> Vector2:
 		clampf(target.y, bounds.position.y + half.y, bounds.end.y - half.y) if bounds.size.y > half.y * 2.0 else center.y)
 
 func _update_camera(dt: float) -> void:
+	depth.update(world, progress.data.settings, dt)
 	if progress.data.settings.reduced_motion:
 		zoom = 0.9
 		camera_center = _clamp_camera(world.position, zoom)
@@ -1168,7 +1578,7 @@ func _emit_exhaust() -> void:
 	if progress.data.settings.reduced_motion and Engine.get_physics_frames() % 3 != 0:
 		return
 	var forward := Vector2.from_angle(world.angle)
-	var tails := VectorArt.nozzles(world.position, world.angle, VectorArt.CAR_SCALE)
+	var tails := VectorArt.nozzles(world.position, world.angle, VectorArt.CAR_SCALE, _roadster_bank)
 	for i in range(2):
 		var velocity := -forward.rotated(_rng.randf_range(-0.16, 0.16)) * _rng.randf_range(110.0, 260.0) + world.velocity * 0.35
 		_particle(tails[i], velocity, ORANGE if _rng.randf() < 0.5 else AMBER, _rng.randf_range(0.18, 0.46),
@@ -1212,6 +1622,7 @@ func _reset_flair(key: String) -> void:
 	popups.clear()
 	_skid_last = PackedVector2Array()
 	_exit_unlocked = false
+	_roadster_bank = 0.0
 
 # Presentation that follows the simulation: style callouts and tyre marks in a vacuum.
 func _flair_tick(dt: float) -> void:
@@ -1230,7 +1641,7 @@ func _flair_tick(dt: float) -> void:
 	if _skid_clock < 0.022:
 		return
 	_skid_clock = 0.0
-	var tyres := VectorArt.rear_wheels(world.position, world.angle, VectorArt.CAR_SCALE)
+	var tyres := VectorArt.rear_wheels(world.position, world.angle, VectorArt.CAR_SCALE, _roadster_bank)
 	if _skid_last.size() == 2:
 		for i in range(2):
 			if skids.size() >= 320:
@@ -1304,23 +1715,32 @@ func _update_particles(dt: float) -> void:
 
 func _draw() -> void:
 	if is_instance_valid(_title_art):
-		_title_art.visible = screens.back() == "title"
+		_title_art.visible = screens.back() in ["title", "web_input_notice"]
 	if ui != null:
 		ui.display.effects_canvas.queue_redraw()
 	draw_rect(Rect2(0, 0, 1440, 900), INK)
 	var screen: String = screens.back()
-	if screen in ["startup", "pilot", "finale"]:
+	if screen == "web_input_notice":
+		screen = "title"
+	if screen == "startup":
 		return
+	if screen in ["boot", "pilot", "finale"]:
+		return
+	var background_transform := Transform2D(depth.roll, Vector2(720, 450))
+	background_transform.origin -= Vector2(720, 450).rotated(depth.roll)
+	background_transform.origin += depth.recoil.rotated(depth.roll) * 0.1
+	draw_set_transform_matrix(background_transform)
+	FlightDepth.draw_background(self, camera_center, progress.data.settings, AMBER, screens.has("game"))
 	_draw_stars()
-	if screen == "attract":
+	draw_set_transform(Vector2.ZERO)
+	if screen in ["attract", "credits"]:
 		return
 	if screen in ["title", "levels", "settings", "crt", "audio"] and not screens.has("game"):
 		_draw_title_art()
 	else:
 		if world.level.is_empty():
 			return
-		var offset := _world_draw_offset()
-		draw_set_transform(offset, 0.0, Vector2.ONE * zoom)
+		draw_set_transform_matrix(_world_draw_transform())
 		_draw_world()
 		draw_set_transform(Vector2.ZERO)
 		_draw_navigation()
@@ -1335,23 +1755,28 @@ func _world_draw_offset() -> Vector2:
 	var shake := Vector2.ZERO
 	if not progress.data.settings.reduced_motion:
 		shake = Vector2(sin(visual_time * 63.0), cos(visual_time * 79.0)) * trauma * trauma * 12.0 * float(progress.data.settings.shake)
-	return Vector2(720, 450) - camera_center * zoom + shake
+	return Vector2(720, 450) - (camera_center * zoom).rotated(depth.roll) + shake + depth.recoil.rotated(depth.roll)
+
+func _world_draw_transform() -> Transform2D:
+	return Transform2D(depth.roll, Vector2.ONE * zoom, 0.0, _world_draw_offset())
 
 func _draw_hdr_effects() -> void:
 	if not is_visible_in_tree() or screens.back() != "game" or world.level.is_empty():
 		return
 	var canvas: Node2D = ui.display.effects_canvas
-	canvas.draw_set_transform(_world_draw_offset(), 0.0, Vector2.ONE * zoom)
+	canvas.draw_set_transform_matrix(_world_draw_transform())
 	_draw_particles(canvas, true)
 	if world.state != FlightWorld.State.DEAD and progress.data.settings.hdr_thrusters:
 		var p := world.previous_position.lerp(world.position, Engine.get_physics_interpolation_fraction())
-		_draw_rocket_jets(canvas, p, world.angle, 1.0, world.thrusting, world.turning, 1.0, true)
+		_draw_rocket_jets(canvas, p, world.angle, 1.0, world.thrusting, world.turning, 1.0, true, _roadster_bank)
 	canvas.draw_set_transform(Vector2.ZERO)
 
-func _draw_stars() -> void:
-	var in_flight := screens.has("game")
+func _draw_stars(chart_grid := true, cinematic := false) -> void:
+	var in_flight := screens.has("game") and not cinematic
 	var still: bool = progress.data.settings.reduced_motion
 	var drift := camera_center if in_flight else Vector2(visual_time * 6.0, visual_time * 2.0)
+	if cinematic:
+		drift = Vector2.ZERO if still else Vector2(visual_time * 30.0, visual_time * 8.0)
 	var intensity := 0.3 if screens.back() == "title" else 1.0
 	for star: Dictionary in starfield:
 		var p: Vector2 = star.position - drift * float(star.depth)
@@ -1364,6 +1789,8 @@ func _draw_stars() -> void:
 			var arm := float(star.size) * 3.2 * twinkle
 			draw_line(p - Vector2(arm, 0), p + Vector2(arm, 0), Color(STARLIGHT, alpha * 0.45), 1, true)
 			draw_line(p - Vector2(0, arm), p + Vector2(0, arm), Color(STARLIGHT, alpha * 0.45), 1, true)
+	if not chart_grid:
+		return
 	# A chart grid that slides with the camera gives empty space a sense of speed.
 	var shift := Vector2(60, 60) if not in_flight else Vector2(60, 60) - drift * 0.3
 	for x in range(-1, 14):
@@ -1418,6 +1845,11 @@ func _draw_world() -> void:
 	var hazard_color := PHOSPHOR if progress.data.settings.contrast else ORANGE
 	var bounds: Rect2 = l.bounds
 	draw_rect(bounds.grow(-2), Color(ORANGE, 0.28), false, 3)
+	if l.has("support_satellite"):
+		var satellite: Vector2 = l.support_satellite
+		var satellite_rect := Rect2(satellite - Vector2(24, 40), Vector2(48, 80))
+		if _visible(satellite_rect):
+			_draw_satellite(satellite_rect, hazard_color)
 	for wall: Rect2 in l.walls:
 		if _visible(wall):
 			if world.endless:
@@ -1489,10 +1921,6 @@ func _draw_world() -> void:
 				var intercept := world.star_position(i, world.elapsed + 2.0)
 				draw_circle(intercept, 5, Color(REWARD, 0.4), false, 1, true)
 			_draw_collectible(world.star_position(i), 10, visual_time * 1.3 + i, REWARD)
-	if world.practice:
-		for i in range(l.checkpoints.size()):
-			var color := REWARD if i <= world.checkpoint else MUTED
-			_draw_pad(l.checkpoints[i], color, 42, "CHECKPOINT", false)
 	if l.has("cargo"):
 		var bay_color := REWARD if world.cargo_delivered else ORANGE
 		_draw_pad(l.delivery, bay_color, 59, "DELIVERY  /  <95 m/s", true)
@@ -1523,14 +1951,27 @@ func _draw_world() -> void:
 		_text(Vector2(front - 95, 145), "THE STORM", 14, EMBER)
 	if not world.endless:
 		_draw_exit()
+	var brake_guide := _brake_lesson_guide()
+	if not brake_guide.is_empty():
+		_draw_brake_zone(brake_guide.position, brake_guide.direction)
 	_draw_ghost()
 	_draw_particles(self)
 	if world.state != FlightWorld.State.DEAD:
 		var interpolation := Engine.get_physics_interpolation_fraction()
 		var p := world.previous_position.lerp(world.position, interpolation)
 		_draw_rocket(p, world.angle, 1.0, world.thrusting and screens.back() == "game",
-			world.turning if screens.back() == "game" else 0, 1.0)
+			world.turning if screens.back() == "game" else 0, 1.0, _roadster_bank)
 	_draw_popups()
+
+func _draw_brake_zone(p: Vector2, direction: Vector2) -> void:
+	var side := direction.orthogonal()
+	var color := Color(PHOSPHOR, 0.82 if progress.data.settings.contrast else 0.62)
+	for edge: float in [-1.0, 1.0]:
+		var mark := p + side * (90.0 * edge)
+		for i in range(3):
+			var start := mark + direction * (i * 10.0)
+			draw_line(start, start + side * (16.0 * edge), color, 2.0, true)
+	_text(p + Vector2(-48, 142), "BRAKE ZONE", 16, color)
 
 func _draw_particles(canvas: CanvasItem, hdr_only := false) -> void:
 	for particle: Dictionary in particles:
@@ -1693,9 +2134,15 @@ func _art_colors(hazard: Variant = null) -> Dictionary:
 func _draw_wall(rect: Rect2, color: Color) -> void:
 	var colors := _art_colors(color)
 	colors.ink = palette.color("#27180f")
-	VectorArt.girder(self, rect, colors)
+	var relief := FlightDepth.relief_offset(rect.get_center(), camera_center, progress.data.settings,
+		minf(3.0, minf(rect.size.x, rect.size.y) * 0.08))
+	if progress.data.settings.get("extruded_girders", false):
+		FlightDepth.draw_extrusion(self, rect, colors, relief)
+	VectorArt.girder(self, rect, colors, relief)
 
 func _draw_satellite(rect: Rect2, color: Color) -> void:
+	if progress.data.settings.get("extruded_girders", false):
+		FlightDepth.draw_extrusion(self, rect, _art_colors(color))
 	# Keep the complete lethal rectangle visible, including the narrow array supports.
 	draw_rect(rect, palette.color("#1c140d"))
 	draw_rect(rect, Color(color, 0.5), false, 1.5)
@@ -1736,7 +2183,8 @@ func _draw_solar_array(rect: Rect2, color: Color) -> void:
 		y += 12.0
 
 func _draw_asteroid(p: Vector2, radius: float, color: Color, key := -1) -> void:
-	VectorArt.asteroid(self, p, radius, _art_colors(color), key if key >= 0 else int(radius * 7.0), visual_time)
+	var relief := FlightDepth.relief_offset(p, camera_center, progress.data.settings, minf(3.0, radius * 0.035))
+	VectorArt.asteroid(self, p, radius, _art_colors(color), key if key >= 0 else int(radius * 7.0), visual_time, relief)
 
 func _draw_collectible(p: Vector2, radius: float, spin: float, color: Color) -> void:
 	var points := PackedVector2Array()
@@ -1820,39 +2268,42 @@ func _draw_ghost_run(samples: Array, cursor: int) -> int:
 		_text(p + Vector2(-28, 48), "ALL STARS", 12, Color(color, 0.7))
 	return cursor
 
-func _draw_rocket(p: Vector2, heading: float, scale_value: float, thrust: bool, turn: int, alpha: float) -> void:
+func _draw_rocket(p: Vector2, heading: float, scale_value: float, thrust: bool, turn: int,
+		alpha: float, bank := 0.0) -> void:
 	var colors := _art_colors()
 	colors.ink = palette.color("#302010")
 	var live: bool = screens.back() == "game" and world.state == FlightWorld.State.FLYING
 	var braking: bool = thrust and live and world.velocity.length() > 30.0 \
 		and Vector2.from_angle(heading).dot(world.velocity.normalized()) < -0.5
-	scale_value *= VectorArt.CAR_SCALE
-	VectorArt.roadster(self, p, heading, scale_value, colors, {"turn": turn, "alpha": alpha,
+	VectorArt.roadster(self, p, heading, scale_value * VectorArt.CAR_SCALE, colors,
+		{"turn": turn, "bank": bank, "alpha": alpha,
 		"time": visual_time, "brake": braking, "beams": alpha >= 1.0,
 		"hazard": live and not flight_started and teslop.hazard_lights()})
-	_draw_rocket_jets(self, p, heading, scale_value / VectorArt.CAR_SCALE, thrust, turn, alpha)
+	_draw_rocket_jets(self, p, heading, scale_value, thrust, turn, alpha, false, bank)
 
 func _draw_rocket_jets(canvas: CanvasItem, p: Vector2, heading: float, scale_value: float,
-		thrust: bool, turn: int, alpha: float, mask := false) -> void:
+		thrust: bool, turn: int, alpha: float, mask := false, bank := 0.0) -> void:
 	scale_value *= VectorArt.CAR_SCALE
-	var forward := Vector2.from_angle(heading)
-	var side := forward.orthogonal()
-	var back := p - forward * 17.5 * scale_value
 	if thrust:
+		var forward := Vector2.from_angle(heading) * scale_value
+		var side := forward.orthogonal() * cos(bank)
+		var nozzles := VectorArt.nozzles(p, heading, scale_value, bank)
+		var back := (nozzles[0] + nozzles[1]) * 0.5 + forward * 2.7
 		var flutter := 0.8 + 0.2 * sin(visual_time * 83.0)
 		# One merged plume behind the twin boosters, with a hot core at each nozzle.
-		var plume := PackedVector2Array([back + side * 5.8 * scale_value,
-			back - forward * (27 * flutter) * scale_value, back - side * 5.8 * scale_value])
+		var plume := PackedVector2Array([back + side * 5.8,
+			back - forward * (27 * flutter), back - side * 5.8])
 		canvas.draw_colored_polygon(plume, Color(Color.WHITE if mask else ORANGE, alpha * (1.0 if mask else 0.6)))
-		for nozzle: Vector2 in VectorArt.nozzles(p, heading, scale_value):
-			canvas.draw_line(nozzle, nozzle - forward * 15 * flutter * scale_value,
+		for nozzle: Vector2 in nozzles:
+			canvas.draw_line(nozzle, nozzle - forward * 15 * flutter,
 				Color(Color.WHITE if mask else PHOSPHOR, alpha), 2.2 * scale_value, true)
 		if not mask:
-			canvas.draw_line(back - forward * 26 * flutter * scale_value, back - forward * (38 + 6 * sin(visual_time * 51.0)) * scale_value,
+			canvas.draw_line(back - forward * 26 * flutter, back - forward * (38 + 6 * sin(visual_time * 51.0)),
 				Color(ORANGE, alpha * 0.35), 1.5 * scale_value, true)
 	if turn != 0:
-		var jet_p := p + side * turn * 9 * scale_value - forward * 5 * scale_value
-		canvas.draw_line(jet_p, jet_p + side * turn * 9 * scale_value,
+		var deck := VectorArt.roadster_plane(p, heading, scale_value, bank, VectorArt.DECK_HEIGHT)
+		# Bow thruster: exhaust out of one nose flank pushes the nose toward the other side.
+		canvas.draw_line(deck * Vector2(VectorArt.TURN_JET_AHEAD, turn * 7), deck * Vector2(VectorArt.TURN_JET_AHEAD, turn * 16),
 			Color(Color.WHITE if mask else AMBER, alpha * 0.9), 2 * scale_value, true)
 
 func _draw_navigation() -> void:
@@ -1874,7 +2325,7 @@ func _draw_navigation() -> void:
 				nearest = distance
 				target = pickup
 				label = "STAR"
-	var screen_target := (target - camera_center) * zoom + Vector2(720, 450)
+	var screen_target := Vector2(720, 450) + ((target - camera_center) * zoom + depth.recoil).rotated(depth.roll)
 	var inset := Rect2(65, 155, 1310, 550)
 	if not inset.has_point(screen_target):
 		var p := screen_target.clamp(inset.position, inset.end)

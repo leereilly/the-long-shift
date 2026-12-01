@@ -4,6 +4,7 @@ extends Node
 signal table_updated(index: int)
 signal result_updated(submission_id: String)
 signal avatar_updated(username: String)
+signal warming_completed(success: bool)
 
 const MAX_PENDING := 8
 const RETRY_LIMIT := 3
@@ -14,10 +15,12 @@ var table_errors: Dictionary = {}
 var pending: Dictionary = {}
 var messages: Dictionary = {}
 var warming := false
-var _warming_generation := 0
+var _acknowledged_bests: Dictionary = {}
+var _table_versions: Dictionary = {}
 var avatars: Dictionary = {}
 var _avatar_attempted: Dictionary = {}
 var _avatar_lookups: Dictionary = {}
+var _identity_generation := 0
 
 func ensure_avatar(username: String) -> void:
 	var key := username.to_lower()
@@ -77,28 +80,86 @@ func ranked_seed(index: int, username: String, practice: bool) -> int:
 	return int(board.seed) if board.get("seed") != null else -1
 
 func warm_tables() -> void:
-	if not enabled() or warming:
-		return
+	await refresh_tables()
+
+func refresh_tables() -> bool:
+	if not enabled():
+		return false
+	if warming:
+		return await warming_completed
 	warming = true
-	_warming_generation += 1
-	var generation := _warming_generation
-	for index in range(CampaignScoreBoards.BOARDS.size()):
-		if generation != _warming_generation:
-			return
-		await refresh_track(index)
+	var versions := _table_versions.duplicate()
+	var response := await _request_json("/v1/leaderboards?ruleset=" + FlightWorld.CAMPAIGN_RULESET)
+	var body: Variant = response.get("body")
+	var success := false
+	if int(response.get("code", 0)) in [404, 405]:
+		# Older deployed Workers can still serve the existing single-board contract.
+		success = true
+		for index in range(CampaignScoreBoards.BOARDS.size()):
+			if not await refresh_track(index):
+				success = false
+	elif int(response.get("code", 0)) == 200 and _valid_batch(body):
+		var by_level := {}
+		for table: Dictionary in body.boards:
+			by_level[table.level] = table
+		for index in range(CampaignScoreBoards.BOARDS.size()):
+			if versions.get(index, 0) == _table_versions.get(index, 0):
+				_store_table(index, by_level[CampaignScoreBoards.BOARDS[index].track_id])
+		success = true
+	else:
+		var message := "Invalid leaderboard batch." if int(response.get("code", 0)) == 200 else _error_text(response)
+		for index in range(CampaignScoreBoards.BOARDS.size()):
+			if versions.get(index, 0) != _table_versions.get(index, 0):
+				continue
+			table_errors[index] = message
+			tables.erase(index)
+			table_updated.emit(index)
 	warming = false
+	warming_completed.emit(success)
+	return success
+
+static func _valid_batch(body: Variant) -> bool:
+	if not body is Dictionary or body.get("api_version") != 1 or body.get("ruleset") != FlightWorld.CAMPAIGN_RULESET:
+		return false
+	if body.get("verification") != "unverified" or body.get("identity") != "username_only" or body.get("notice") != CampaignScoreProtocol.NOTICE:
+		return false
+	var boards: Variant = body.get("boards")
+	if not boards is Array or boards.size() != CampaignScoreBoards.BOARDS.size():
+		return false
+	var seen := {}
+	for table: Variant in boards:
+		if not table is Dictionary or not table.get("level") is String or seen.has(table.level):
+			return false
+		var index := -1
+		for candidate in range(CampaignScoreBoards.BOARDS.size()):
+			if CampaignScoreBoards.BOARDS[candidate].track_id == table.level:
+				index = candidate
+				break
+		if index < 0 or not _valid_table(table, CampaignScoreBoards.BOARDS[index]):
+			return false
+		seen[table.level] = true
+	return true
+
+func _store_table(index: int, body: Dictionary) -> void:
+	_table_versions[index] = int(_table_versions.get(index, 0)) + 1
+	tables[index] = body.entries.duplicate(true)
+	for entry: Dictionary in tables[index]:
+		entry.ticks = completion_ticks(entry)
+	table_errors.erase(index)
+	table_updated.emit(index)
 
 func refresh_track(index: int) -> bool:
 	var board := CampaignScoreProtocol.board_at(index)
 	if not enabled() or board.is_empty():
 		return false
+	var version := int(_table_versions.get(index, 0))
 	var response := await _request_json("/v1/leaderboards/%s?ruleset=%s&limit=10" % [
 		board.track_id, board.ruleset_id])
+	if version != int(_table_versions.get(index, 0)):
+		return tables.has(index) and not table_errors.has(index)
 	var body: Variant = response.get("body")
 	if int(response.get("code", 0)) == 200 and _valid_table(body, board):
-		tables[index] = body.entries.duplicate(true)
-		table_errors.erase(index)
-		table_updated.emit(index)
+		_store_table(index, body)
 		return true
 	var message := _error_text(response)
 	if int(response.get("code", 0)) == 200:
@@ -112,6 +173,14 @@ func refresh_track(index: int) -> bool:
 static func _integer(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value) == floor(float(value))
 
+static func completion_ticks(entry: Dictionary) -> int:
+	if entry.has("ticks"):
+		return int(entry.ticks) if _integer(entry.ticks) else -1
+	var score: Variant = entry.get("score")
+	if not _integer(score) or score < 1 or score > FlightWorld.CAMPAIGN_MAX_TICKS:
+		return -1
+	return FlightWorld.CAMPAIGN_MAX_TICKS + 1 - int(score)
+
 static func _valid_table(body: Variant, board: Dictionary) -> bool:
 	if not body is Dictionary or body.get("api_version") != 1 or body.get("level") != board.track_id:
 		return false
@@ -122,21 +191,21 @@ static func _valid_table(body: Variant, board: Dictionary) -> bool:
 	var entries: Variant = body.get("entries")
 	if not entries is Array or entries.size() > 10:
 		return false
-	var previous_score := 1000001
+	var previous_ticks := 0
 	for index in range(entries.size()):
 		var entry: Variant = entries[index]
 		if not entry is Dictionary or entry.get("position") != index + 1:
 			return false
 		if not entry.get("username") is String or not CampaignScoreProtocol.valid_username(entry.username):
 			return false
-		var score: Variant = entry.get("score")
-		if not _integer(score) or score < 0 or score > previous_score or score > int(board.max_score):
+		var ticks := completion_ticks(entry)
+		if ticks < 1 or ticks < previous_ticks or ticks > int(board.max_ticks):
 			return false
-		previous_score = int(score)
+		previous_ticks = ticks
 	return true
 
-static func beats_table(score: int, entries: Array) -> bool:
-	return entries.size() < 10 or score > int(entries[9].score)
+static func beats_table(ticks: int, entries: Array) -> bool:
+	return entries.size() < 10 or ticks < completion_ticks(entries[9])
 
 func submit_run(context: Dictionary, world: FlightWorld) -> String:
 	if not enabled():
@@ -144,7 +213,17 @@ func submit_run(context: Dictionary, world: FlightWorld) -> String:
 	var body := CampaignScoreProtocol.submission(context, world)
 	if body.is_empty():
 		return ""
+	var id := _enqueue(body)
+	if pending.has(id):
+		_set_message(id, "Preparing online score...")
+		_first_submission.call_deferred(id)
+	return id
+
+func _enqueue(body: Dictionary) -> String:
 	var id: String = body.submission_id
+	if int(body.run.ticks) >= int(_acknowledged_bests.get(_best_key(body), FlightWorld.CAMPAIGN_MAX_TICKS + 1)):
+		_set_message(id, "Not submitted: this time does not improve your server-acknowledged best.")
+		return id
 	if pending.size() >= MAX_PENDING:
 		messages[id] = "Online submission queue is full. This run was not sent."
 		result_updated.emit(id)
@@ -154,20 +233,46 @@ func submit_run(context: Dictionary, world: FlightWorld) -> String:
 		"index": int(str(body.level).trim_prefix("campaign-")) - 1,
 		"attempts": 0, "busy": true, "created_ms": Time.get_ticks_msec(),
 		"retry_at_ms": 0}
-	_set_message(id, "Checking this track's top 10...")
-	_first_submission.call_deferred(id)
 	return id
 
-func _first_submission(id: String) -> void:
-	var item: Dictionary = pending[id]
-	var refreshed := await refresh_track(int(item.index))
-	if refreshed and not beats_table(int(item.payload.score), tables[item.index]):
-		_set_message(id, "Not submitted: this score did not beat tenth place.")
-		pending.erase(id)
+# After a username change, batch-refresh tables and enter eligible saved bests.
+# records(index, seed) returns the local record for that board's ranked seed (-1 if static).
+func resubmit_local_bests(records: Callable, username: String) -> void:
+	if not enabled() or not CampaignScoreProtocol.valid_username(username):
 		return
-	if not refreshed:
-		_set_message(id, "Leaderboard lookup failed (%s). Submitting for server validation anyway." % str(table_errors.get(item.index, "unavailable")))
+	_identity_generation += 1
+	var generation := _identity_generation
+	var candidates: Array[Dictionary] = []
+	for index in range(CampaignScoreBoards.BOARDS.size()):
+		var board := CampaignScoreProtocol.board_at(index)
+		var seed_value := int(board.seed) if board.get("seed") != null else -1
+		var payload := CampaignScoreProtocol.record_submission(index, records.call(index, seed_value), username)
+		if not payload.is_empty():
+			candidates.append({"index": index, "payload": payload})
+	if candidates.is_empty() or not await refresh_tables() or generation != _identity_generation:
+		return
+	for candidate: Dictionary in candidates:
+		var index: int = candidate.index
+		var payload: Dictionary = candidate.payload
+		if not tables.has(index) or not _improves_table(int(payload.run.ticks), username, tables[index]):
+			continue
+		var id := _enqueue(payload)
+		if pending.has(id):
+			await _send(id)
+			if generation != _identity_generation:
+				return
+
+static func _improves_table(ticks: int, username: String, entries: Array) -> bool:
+	for entry: Dictionary in entries:
+		if str(entry.username).to_lower() == username.to_lower():
+			return ticks < completion_ticks(entry)
+	return beats_table(ticks, entries)
+
+func _first_submission(id: String) -> void:
 	await _send(id)
+
+func _best_key(payload: Dictionary) -> String:
+	return "%s|%s|%s|%s" % [base_url, payload.ruleset, payload.level, str(payload.username).to_lower()]
 
 func retry(id: String) -> void:
 	if not pending.has(id):
@@ -195,10 +300,17 @@ func _send(id: String) -> void:
 	var code := int(response.get("code", 0))
 	var body: Variant = response.get("body")
 	if code == 200 and _valid_receipt(body, item.payload):
+		var key := _best_key(item.payload)
+		var ticks := FlightWorld.CAMPAIGN_MAX_TICKS + 1 - int(body.best_at_submission.score)
+		_acknowledged_bests[key] = mini(ticks, int(_acknowledged_bests.get(key, FlightWorld.CAMPAIGN_MAX_TICKS + 1)))
 		_set_message(id, "Online score accepted / " + str(body.outcome).to_upper())
 		var index := int(item.index)
 		pending.erase(id)
-		await refresh_track(index)
+		if body.outcome != "unchanged":
+			if _valid_table(body.get("leaderboard"), CampaignScoreProtocol.board_at(index)):
+				_store_table(index, body.leaderboard)
+			else:
+				await refresh_track(index)
 		return
 	var retryable := code == 0 or code == 429 or code >= 500 or code == 200
 	if not retryable:
@@ -229,7 +341,8 @@ static func _valid_receipt(body: Variant, payload: Dictionary) -> bool:
 	var best: Variant = body.get("best_at_submission")
 	return body.get("outcome") in ["inserted", "improved", "unchanged"] and best is Dictionary \
 		and best.get("level") == payload.level and best.get("ruleset") == payload.ruleset \
-		and _integer(best.get("score")) and best.score >= payload.score
+		and best.get("username") is String and best.username.to_lower() == str(payload.username).to_lower() \
+		and _integer(best.get("score")) and best.score >= payload.score and best.score <= FlightWorld.CAMPAIGN_MAX_TICKS
 
 static func _retry_after(headers: PackedStringArray) -> float:
 	for header: String in headers:
@@ -255,7 +368,7 @@ func _request_json(path: String, method := HTTPClient.METHOD_GET,
 		headers := PackedStringArray(), body := "") -> Dictionary:
 	var request := HTTPRequest.new()
 	request.timeout = 10.0
-	request.body_size_limit = 65536
+	request.body_size_limit = 262144
 	add_child(request)
 	var error := request.request(base_url + path, headers, method, body)
 	if error != OK:

@@ -1,6 +1,7 @@
 extends RefCounted
 
 var catalog: Dictionary = {}
+var repeated_obstacle := false
 var _hits: Dictionary = {}
 var _told: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
@@ -51,6 +52,7 @@ static func parse_yaml(text: String) -> Dictionary:
 	return result
 
 func clear_history() -> void:
+	repeated_obstacle = false
 	_hits.clear()
 	_told.clear()
 
@@ -59,13 +61,13 @@ func select(event: Dictionary, near_dock := false, course := "") -> String:
 	var speed := float(event.impact_speed)
 	var kind: String = event.get("obstacle_kind", "")
 	var identity: String = event.get("obstacle_id", "")
-	var repeated := false
+	repeated_obstacle = false
 	if reason == "HULL BREACH" and not identity.is_empty():
 		var key := course + "/" + identity
 		_hits[key] = int(_hits.get(key, 0)) + 1
-		repeated = int(_hits[key]) > 1
+		repeated_obstacle = int(_hits[key]) > 1
 	var condition := "generic"
-	if repeated:
+	if repeated_obstacle:
 		condition = "repeat_obstacle"
 	elif near_dock and speed > FlightWorld.LANDING_SPEED and reason in ["HULL BREACH", "CARGO LOST"]:
 		condition = "fast_dock"

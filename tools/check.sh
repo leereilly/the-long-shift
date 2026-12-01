@@ -13,6 +13,11 @@ cat build/tests.log
 if grep -E 'SCRIPT ERROR:|^ERROR:' build/tests.log; then
   exit 1
 fi
+"$GODOT_BIN" --headless --path . --script res://tests/engagement.gd > build/engagement-tests.log 2>&1
+cat build/engagement-tests.log
+if grep -E 'SCRIPT ERROR:|^ERROR:' build/engagement-tests.log; then
+  exit 1
+fi
 "$GODOT_BIN" --headless --path . --script res://tests/crash_messages.gd > build/crash-messages-tests.log 2>&1
 cat build/crash-messages-tests.log
 if grep -E 'SCRIPT ERROR:|^ERROR:' build/crash-messages-tests.log; then

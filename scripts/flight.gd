@@ -12,9 +12,10 @@ const DRAG := 0.035
 const FUEL_BURN := 5.5
 const TETHER_LENGTH := 66.0
 const LANDING_SPEED := 95.0
-const CAMPAIGN_RULESET := "campaign-flow-v3"
+const CAMPAIGN_RULESET := "campaign-flow-v4"
 const CAMPAIGN_MAX_TICKS := 216000
 
+# The v1 submission contract still encodes completion ticks as an inverted score.
 static func campaign_score(completion_ticks: int) -> int:
 	return CAMPAIGN_MAX_TICKS + 1 - completion_ticks if completion_ticks >= 1 and completion_ticks <= CAMPAIGN_MAX_TICKS else 0
 
@@ -48,7 +49,6 @@ var cargo_position := Vector2.ZERO
 var cargo_velocity := Vector2.ZERO
 var trajectory: Array = []
 var events: Array[Dictionary] = []
-var breath := BreathRescue.new()
 var checkpoint := -1
 var checkpoint_snapshot: Dictionary = {}
 var exhausted_time := 0.0
@@ -61,13 +61,18 @@ var _rng := RandomNumberGenerator.new()
 var flow_awards: Dictionary = {}
 var _braking_loss := 0.0
 var _endless_bag: Array[int] = []
+var _support_called := false
+var _support_tracking := false
+var _support_previous := Vector2.ZERO
+var _support_angle := 0.0
+var _support_time := 0.0
 
 func reset(data: Dictionary, is_practice := false, is_endless := false, seed_value := 0) -> void:
 	_rng.seed = seed_value
 	level = ProceduralCourse.generate(data, _rng) if data.get("procedural", false) else data.duplicate(true)
 	if data.get("procedural", false):
 		level.course_seed = seed_value
-		Campaign.set_medal_times(level, float(level.medal_reference))
+		Campaign.set_par_time(level, float(level.time_reference))
 	practice = is_practice
 	endless = is_endless
 	course_seed = seed_value
@@ -99,7 +104,6 @@ func reset(data: Dictionary, is_practice := false, is_endless := false, seed_val
 	stars_taken.fill(false)
 	trajectory.clear()
 	events.clear()
-	breath.reset()
 	checkpoint = -1
 	checkpoint_snapshot.clear()
 	exhausted_time = 0.0
@@ -111,6 +115,8 @@ func reset(data: Dictionary, is_practice := false, is_endless := false, seed_val
 	flow_awards.clear()
 	_braking_loss = 0.0
 	_endless_bag.clear()
+	_support_called = false
+	_reset_support_orbit()
 	if endless:
 		for i in range(7):
 			_add_endless_chunk()
@@ -119,21 +125,13 @@ func step(dt: float, left: bool, right: bool) -> void:
 	events.clear()
 	if state != State.FLYING:
 		return
-	if breath.state == BreathRescue.State.FAILED:
-		_die("OUT OF FUEL")
-		return
-	if breath.consider(self):
-		events.append({"type": "breath_offer", "position": position})
-	if breath.waiting():
-		return
 	ticks += 1
 	fixed_tick_run = fixed_tick_run and absf(dt - 1.0 / 120.0) < 0.0000001
 	previous_position = position
 	FlightHazards.step(hazards, dt, position)
 	elapsed += dt
 	_near_cooldown = maxf(0.0, _near_cooldown - dt)
-	var powered := left and right and breath.state != BreathRescue.State.ACTIVE \
-		and (fuel > 0.0 or practice or endless)
+	var powered := left and right and (fuel > 0.0 or practice or endless)
 	var previous_speed := velocity.length()
 	if powered and not thrusting:
 		thrust_activations += 1
@@ -150,9 +148,6 @@ func step(dt: float, left: bool, right: bool) -> void:
 		coast_time += dt
 		if velocity.length() > 100.0:
 			streak = minf(5.0, streak + dt * 0.025)
-	if breath.state == BreathRescue.State.ACTIVE:
-		breath.remaining = maxf(0, breath.remaining - dt)
-		velocity += Vector2.from_angle(angle) * breath.config.maximum_force * clampf(breath.strength, 0, 1) * dt
 	for well: Dictionary in level.gravity:
 		var to_well: Vector2 = well.position - position
 		var r2 := maxf(to_well.length_squared(), 6400.0)
@@ -223,25 +218,20 @@ func step(dt: float, left: bool, right: bool) -> void:
 	if state != State.FLYING:
 		return
 	_update_checkpoint()
+	_update_support_orbit(dt)
 	if not endless:
 		var exit_distance := position.distance_to(level.exit)
 		var slow_enough: bool = velocity.length() <= LANDING_SPEED or not level.get("precision", false)
 		if exit_distance < float(level.get("exit_radius", 43.0)) and slow_enough and cargo_delivered and collected_count() >= 3:
 			state = State.COMPLETE
 			thrusting = false
-			points = float(campaign_score(ticks))
-			if breath.state == BreathRescue.State.ACTIVE:
-				breath.state = BreathRescue.State.WON
-				breath.strength = 0.0
+			points = 0.0
 			if level.get("precision", false) and velocity.length() <= 45.0:
 				_award_flow("smooth", "SOFT DOCK / CLEAN ARRIVAL")
 			if level.get("number", 0) == 1 and thrust_activations <= 3:
 				_award_flow("burns", "CLEAN FLIGHT / THREE BURNS OR FEWER")
 			events.append({"type": "complete", "position": position})
-	if breath.state == BreathRescue.State.ACTIVE and breath.remaining <= 0 and state == State.FLYING:
-		breath.fail("Time is up.")
-		_die("OUT OF FUEL")
-	if fuel <= 0.0 and not practice and not endless and breath.state != BreathRescue.State.ACTIVE:
+	if fuel <= 0.0 and not practice and not endless:
 		exhausted_time += dt
 		if exhausted_time > 5.0:
 			_die("OUT OF FUEL")
@@ -263,6 +253,30 @@ func star_position(index: int, at_time := -1.0) -> Vector2:
 		return level.stars[index]
 	var time := elapsed if at_time < 0.0 else at_time
 	return orbit.center + (orbit.offset as Vector2).rotated(time * float(orbit.speed))
+
+func _reset_support_orbit() -> void:
+	_support_tracking = false
+	_support_previous = Vector2.ZERO
+	_support_angle = 0.0
+	_support_time = 0.0
+
+func _update_support_orbit(dt: float) -> void:
+	if _support_called or not level.has("support_satellite"):
+		return
+	var offset: Vector2 = position - (level.support_satellite as Vector2)
+	var radius := offset.length()
+	if radius < 60.0 or radius > 180.0:
+		_reset_support_orbit()
+		return
+	if _support_tracking:
+		_support_angle += _support_previous.angle_to(offset)
+		_support_time += dt
+	else:
+		_support_tracking = true
+	_support_previous = offset
+	if _support_time >= 2.0 and absf(_support_angle) >= TAU - 0.05:
+		_support_called = true
+		events.append({"type": "satellite_support", "position": level.support_satellite})
 
 func _award_flow(key: String, text: String) -> void:
 	if flow_awards.has(key):
@@ -321,6 +335,7 @@ func _update_checkpoint() -> void:
 func respawn_checkpoint() -> void:
 	if checkpoint_snapshot.is_empty():
 		return
+	_reset_support_orbit()
 	position = checkpoint_snapshot.position
 	previous_position = position
 	angle = checkpoint_snapshot.angle
@@ -476,15 +491,7 @@ static func barrier_ends(mover: Dictionary, at_time: float) -> PackedVector2Arra
 func collected_count() -> int:
 	return stars_taken.count(true)
 
-func medal() -> String:
-	if state != State.COMPLETE or collected_count() < 3 or not level.has("medal_times"):
-		return "NO MEDAL"
-	for tier: String in ["gold", "silver", "bronze"]:
-		if elapsed <= float(level.medal_times[tier]):
-			return tier.to_upper()
-	return "NO MEDAL"
-
-func efficient_medal() -> bool:
+func fuel_efficient() -> bool:
 	return fuel >= 90.0 and state == State.COMPLETE
 
 func goals() -> Dictionary:

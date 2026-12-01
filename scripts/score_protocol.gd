@@ -25,7 +25,7 @@ static func begin_run(world: FlightWorld, index: int, username: String) -> Dicti
 		return {}
 	if world.level.get("procedural", false) and world.course_seed != int(board.seed):
 		return {}
-	var layout_hash := "sha256:" + JSON.stringify(canonical_layout(world.level), "", true, true).sha256_text()
+	var layout_hash := layout_hash_of(world.level)
 	if layout_hash != board.layout_hash:
 		return {}
 	return {"board": board, "username": username, "layout_hash": layout_hash}
@@ -36,7 +36,7 @@ static func submission(context: Dictionary, world: FlightWorld) -> Dictionary:
 	var board: Dictionary = context.board
 	if world.collected_count() != int(board.required_stars) or world.ticks < 1 or world.ticks > int(board.max_ticks):
 		return {}
-	if not world.fixed_tick_run or not is_finite(world.points) or world.points < 0:
+	if not world.fixed_tick_run:
 		return {}
 	if board.ruleset_id != FlightWorld.CAMPAIGN_RULESET:
 		return {}
@@ -53,6 +53,48 @@ static func submission(context: Dictionary, world: FlightWorld) -> Dictionary:
 		"run": {"mode": "campaign", "completed": true, "practice": false,
 			"stars_collected": world.collected_count(), "ticks": world.ticks}
 	}
+
+# Rebuild a submission from a saved local best, e.g. to enter it under a new username.
+static func record_submission(index: int, record: Dictionary, username: String) -> Dictionary:
+	var board := board_at(index)
+	if board.is_empty() or board.ruleset_id != FlightWorld.CAMPAIGN_RULESET:
+		return {}
+	if record.get("score_ruleset") != board.ruleset_id or record.get("layout_revision") != Campaign.LAYOUT_REVISION:
+		return {}
+	var score: Variant = record.get("score")
+	if not (score is int or score is float) or float(score) != floorf(float(score)):
+		return {}
+	var ticks := FlightWorld.CAMPAIGN_MAX_TICKS + 1 - int(score)
+	if int(score) < 1 or int(score) > int(board.max_score) or ticks < 1 or ticks > int(board.max_ticks):
+		return {}
+	if int(record.get("stars", 0)) < int(board.required_stars):
+		return {}
+	if board.seed != null and record.get("seed") != board.seed:
+		return {}
+	# The saved best must match the layout this board publishes today.
+	var world := FlightWorld.new()
+	world.reset(Campaign.all()[index], false, false, int(board.seed) if board.seed != null else 0)
+	var context := begin_run(world, index, username)
+	if context.is_empty():
+		return {}
+	return {
+		"submission_id": uuid_v4(), "username": username,
+		"level": board.track_id, "ruleset": board.ruleset_id,
+		"client_build": board.client_builds[0], "layout_hash": context.layout_hash,
+		"seed": board.seed, "score": int(score),
+		"run": {"mode": "campaign", "completed": true, "practice": false,
+			"stars_collected": int(board.required_stars), "ticks": ticks}
+	}
+
+# Cosmetic level keys that cannot change a run's time are left out of the ranked hash, so
+# adding one does not silently unrank a track whose published manifest predates it.
+const UNRANKED_LAYOUT_KEYS := ["support_satellite"]
+
+static func layout_hash_of(level: Dictionary) -> String:
+	var ranked := level.duplicate(true)
+	for key: String in UNRANKED_LAYOUT_KEYS:
+		ranked.erase(key)
+	return "sha256:" + JSON.stringify(canonical_layout(ranked), "", true, true).sha256_text()
 
 static func uuid_v4() -> String:
 	var bytes := Crypto.new().generate_random_bytes(16)

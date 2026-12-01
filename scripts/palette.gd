@@ -14,6 +14,7 @@ const SCHEMES := {
 	"solarflare": ["Solar Flare", "#24170D", "#FFF6D6"],
 	"bubblegumarcade": ["Bubblegum Arcade", "#190D1C", "#FFBCE6"],
 	"electricblueprint": ["Electric Blueprint", "#06112B", "#A7DFFF"],
+	"redalert": ["Red Alert", "#1A0508", "#FF8888"],
 }
 const ARTWORK_SHADER := preload("res://scripts/palette_artwork.gdshader")
 
@@ -41,8 +42,8 @@ func _init(value := "defaultamber") -> void:
 	hazard = Color("#ff8c24") if id == "defaultamber" else primary.darkened(0.15)
 	reward = primary if id == "defaultamber" else primary.lightened(0.12)
 
-func artwork_material() -> ShaderMaterial:
-	if id == "defaultamber":
+func artwork_material(tint_amber := false) -> ShaderMaterial:
+	if id == "defaultamber" and not tint_amber:
 		return null
 	if _artwork_material == null:
 		_artwork_material = ShaderMaterial.new()
@@ -52,6 +53,11 @@ func artwork_material() -> ShaderMaterial:
 		_artwork_material.set_shader_parameter("linear_pipeline",
 			RenderingServer.get_current_rendering_method() != "gl_compatibility")
 	return _artwork_material
+
+func backdrop_material() -> ShaderMaterial:
+	var material := artwork_material(true).duplicate() as ShaderMaterial
+	material.set_shader_parameter("backdrop_ink", background)
+	return material
 
 # Preserve every original amber shade, deriving secondary tones only for new schemes.
 func color(original: String) -> Color:

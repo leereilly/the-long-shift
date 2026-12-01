@@ -12,8 +12,20 @@ class RenderGame extends "res://scripts/main.gd":
 		if presentation_draw.is_empty():
 			super._draw()
 			return
+		if is_instance_valid(_title_art):
+			_title_art.hide()
 		draw_rect(Rect2(0, 0, 1440, 900), INK)
 		match presentation_draw:
+			"depth-background":
+				FlightDepth.draw_background(self, camera_center, progress.data.settings, AMBER, true)
+			"depth-obstacles":
+				_draw_wall(Rect2(300, 260, 70, 340), ORANGE)
+				_draw_asteroid(Vector2(950, 420), 90.0, ORANGE, 17)
+			"depth-baseline":
+				var colors := _art_colors(ORANGE)
+				colors.ink = palette.color("#27180f")
+				VectorArt.girder(self, Rect2(300, 260, 70, 340), colors)
+				VectorArt.asteroid(self, Vector2(950, 420), 90.0, _art_colors(ORANGE), 17, visual_time)
 			"stars": _draw_stars()
 			"world": _draw_world()
 			"popups": _draw_popups()
@@ -21,6 +33,14 @@ class RenderGame extends "res://scripts/main.gd":
 			"roadster":
 				VectorArt.roadster(self, Vector2(300, 300), 0.0, 1.0, _art_colors(),
 					{"beams": test_beams})
+			"roadster-bank":
+				draw_set_transform(Vector2(0, -98000))
+				for index in range(48):
+					var bank := lerpf(0.0151, VectorArt.MAX_BANK, float(index) / 47.0)
+					for side: int in [-1, 1]:
+						VectorArt.roadster(self, Vector2(90 + (index % 12) * 110,
+							98110 + floori(index / 12.0) * 200 + side * 40),
+							index * 0.13, 1.45, _art_colors(), {"bank": bank * side})
 
 	func _lose_focus() -> void:
 		# Desktop focus must not replace a scene staged by the rendering harness.
@@ -29,22 +49,6 @@ class RenderGame extends "res://scripts/main.gd":
 	func _close_cabinet() -> void:
 		push_error("CRT rendering window closed before checks finished.")
 		get_tree().quit(1)
-
-class FakeBreathMicrophone extends Node:
-	var starts := 0
-	var stops := 0
-	var live := false
-	var blowing := false
-
-	func start() -> void:
-		starts += 1
-
-	func stop() -> void:
-		stops += 1
-
-	func poll(_dt: float, _timeout: float) -> Dictionary:
-		return {"status": "live", "rms": 0.15 if blowing else 0.005,
-			"tonality": 0.1, "low_ratio": 0.3} if live else {"status": "requesting"}
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -80,12 +84,309 @@ func _check_story_layout(display: CRTDisplay, screen: Control, stage: String) ->
 		await _frames(display, 2)
 		var fits := true
 		for label: Node in screen.find_children("*", "Label", true, false):
-			if (label as Label).is_visible_in_tree():
+			if (label as Label).is_visible_in_tree() and not str(label.name).begins_with("NewsTicker"):
 				fits = fits and Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(
 					(label as Label).get_global_rect())
 		check(fits, "%s story text stays inside the viewport at %s" % [stage, viewport_size])
 	root.size = original_size
 	await _frames(display, 2)
+
+func _story_frame(display: CRTDisplay, startup: FlightStartup, until: float, name: String, stage: String) -> void:
+	startup._process(maxf(0.0, until - startup._elapsed))
+	await _frames(display, 3)
+	await _check_story_layout(display, startup, stage)
+	check(root.get_texture().get_image().save_png("res://build/qa/opening/%s.png" % name) == OK,
+		"capture the opening: " + stage)
+
+func _space_region(display: CRTDisplay) -> PackedByteArray:
+	# Empty sky between the counter, the roadster, and Earth.
+	return display.source.get_texture().get_image().get_region(Rect2i(400, 180, 400, 260)).get_data()
+
+func _test_opening_story(display: CRTDisplay, game: Node) -> void:
+	DirAccess.make_dir_recursive_absolute("res://build/qa/opening")
+	game._on_action("replay_intro", 0)
+	var startup := game.ui.root.get_child(0) as FlightStartup
+	startup.set_process(false)
+	await _frames(display, 4)
+	check(startup.cutscene == FlightStartup.Scene.LAUNCH_NEWS and startup.skip_hint.visible
+		and startup.skip_hint.text.contains("HOLD ESC"),
+		"the opening renders straight into the launch broadcast with its controls")
+	await _story_frame(display, startup, FlightStartup.LAUNCH_CAPTION_TIMES[1] + 0.6, "01-launch-broadcast", "launch broadcast")
+	var anchor := startup.find_child("NewsAnchor", true, false) as TextureRect
+	var inset := startup.find_child("NewsInset", true, false) as PanelContainer
+	var strip := startup.find_child("NewsLowerThird", true, false) as PanelContainer
+	var logo := startup.find_child("NewsLogo", true, false) as TextureRect
+	var ticker_window := startup.find_child("TickerWindow", true, false) as Control
+	var badge := startup.find_child("NewsBadge", true, false) as Control
+	check(anchor.get_global_rect().encloses(inset.get_global_rect())
+		and inset.position.x > anchor.size.x * 0.5 and inset.position.y < anchor.size.y * 0.15,
+		"the roadster is inset in the right side of the broadcast")
+	check(strip.get_global_rect().encloses(logo.get_global_rect())
+		and strip.get_global_rect().encloses(ticker_window.get_global_rect())
+		and logo.get_global_rect().end.x < ticker_window.get_global_rect().position.x,
+		"the logo sits to the left of the clipped ticker along the bottom of the broadcast")
+	check(anchor.get_global_rect().encloses(badge.get_global_rect())
+		and not badge.get_global_rect().intersects(inset.get_global_rect()),
+		"the 2018 broadcast label sits inside the picture, clear of the inset")
+	var picture_bottom := strip.get_global_rect().end.y
+	for caption: Control in startup.captions:
+		check(caption.get_global_rect().position.y >= picture_bottom
+			and _has_color(display.source.get_texture(), caption.get_global_rect(), startup.TEXT),
+			"the broadcast caption reads below the picture: " + (caption as RichTextLabel).get_parsed_text())
+	_play_until(startup, FlightStartup.Scene.ADRIFT)
+	await _story_frame(display, startup, 0.4, "02-adrift-cut", "cut to the roadster")
+	var sky := _space_region(display)
+	var car_rect := startup.adrift_car.get_global_rect()
+	check(startup.adrift_car.flip_h, "the drifting roadster faces away from Earth")
+	check(car_rect.size.x <= 240.0 and car_rect.get_area() < CRTDisplay.CONTENT_SIZE.x * CRTDisplay.CONTENT_SIZE.y * 0.05
+		and Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(car_rect),
+		"the roadster is small against substantial empty space")
+	check(_has_color(display.source.get_texture(), Rect2(40, 520, 460, 360), startup.INK.lerp(startup.AMBER, 0.55), 0.1),
+		"Earth's limb glows in the lower left")
+	check(_has_color(display.source.get_texture(), Rect2(105, 630, 90, 100), startup.AMBER * Color(0.52, 0.52, 0.52), 0.08),
+		"Earth has visible continental detail inside its limb")
+	await _story_frame(display, startup, FlightStartup.STATIC_END + 0.4, "03-adrift-quiet", "quiet before the counter")
+	check(sky != _space_region(display), "the starfield drifts with parallax")
+	await _story_frame(display, startup, FlightStartup.COUNTER_TIME + FlightStartup.COUNTER_ROLL + 0.4, "04-adrift-counter", "years adrift")
+	var counter := startup.find_child("AdriftCounter", true, false) as Control
+	check(not counter.get_global_rect().intersects(car_rect)
+		and _has_color(display.source.get_texture(), startup.adrift_label.get_global_rect(), startup.TEXT),
+		"the time-adrift counter reads clearly away from the roadster")
+	await _story_frame(display, startup, FlightStartup.DASHBOARD_TIMES[1] + 1.5, "05-adrift-dashboard", "destination not set")
+	var dashboard_rect := startup.dashboard.get_global_rect()
+	check(not dashboard_rect.intersects(startup.adrift_car.get_global_rect())
+		and not dashboard_rect.intersects(counter.get_global_rect())
+		and _has_color(display.source.get_texture(), startup.dashboard_lines[1].get_global_rect(), startup.TEXT),
+		"the dim dashboard is readable without covering the roadster")
+	startup.reduced_motion = true
+	startup._process(0.1)
+	await _frames(display, 2)
+	var frozen := _space_region(display)
+	startup._process(1.0)
+	check(startup.cutscene == FlightStartup.Scene.ADRIFT, "the reduced-motion probe stays within the shot")
+	await _frames(display, 2)
+	check(frozen == _space_region(display), "Reduced Motion freezes the drifting shot")
+	startup.reduced_motion = false
+	_play_until(startup, FlightStartup.Scene.RETURN_NEWS)
+	await _story_frame(display, startup, 0.45, "06-signal", "incoming signal")
+	check(startup.find_child("SignalStatic", true, false).visible, "static covers the picture before it resolves")
+	await _story_frame(display, startup, FlightStartup.RETURN_CAPTION_TIMES[1] + 0.4, "07-existing-owners", "existing owners")
+	await _story_frame(display, startup, FlightStartup.RETURN_CAPTION_TIMES[1] + FlightStartup.OWNERS_BEAT + 1.0, "08-years-later", "years later broadcast")
+	var label := startup.find_child("NewsBadgeText", true, false) as Label
+	check(label.text == "YEARS LATER" and label.is_visible_in_tree(), "the second report is labelled YEARS LATER")
+	_play_until(startup, FlightStartup.Scene.ELIGIBLE)
+	await _story_frame(display, startup, 0.6, "09-nothing-yet", "nothing has changed")
+	var dim := display.source.get_texture().get_image().get_region(Rect2i(dashboard_rect)).get_data()
+	await _story_frame(display, startup, FlightStartup.ELIGIBLE_TIME + 1.0, "10-eligible", "vehicle eligible")
+	check(dim != display.source.get_texture().get_image().get_region(Rect2i(dashboard_rect)).get_data()
+		and _has_color(display.source.get_texture(), startup.dashboard_lines[0].get_global_rect(), startup.AMBER),
+		"the dashboard illuminates warmly for the eligibility notice")
+	_play_until(startup, FlightStartup.Scene.UPDATE)
+	await _story_frame(display, startup, 2.4, "11-update", "rocket upgrade installing")
+	await _story_frame(display, startup, FlightStartup.THRUSTERS_TIME + 0.6, "12-thrusters", "thrusters online")
+	await _story_frame(display, startup, FlightStartup.BRAKES_TIME + 1.2, "13-brakes", "brakes not supported")
+	_play_until(startup, FlightStartup.Scene.TERMINAL)
+	await _story_frame(display, startup, FlightStartup.MISSION_TIMES[1] + 0.8, "14-come-home", "come home")
+	check((startup.find_child("HomeMessage", true, false) as Label).modulate.a == 0.0,
+		"Come home holds the screen before the obligation")
+	await _story_frame(display, startup, FlightStartup.MISSION_READY - 0.05, "15-mission", "the mission")
+	startup._process(0.1)
+	await _frames(display, 3)
+	check(startup.editing_identity() and not startup.skip_hint.visible
+		and startup.identity_prompt.inline_entry and is_instance_valid(startup.identity_prompt.security_notice),
+		"the mission hands over to inline username entry with its explanation")
+	await _check_story_layout(display, startup, "username explanation dialog")
+	check(root.get_texture().get_image().save_png("res://build/qa/opening/16-avatar-notice.png") == OK,
+		"capture the username explanation")
+	startup.identity_prompt._dismiss_security_notice()
+	await _frames(display, 3)
+	check(startup.identity_prompt.username.has_focus(), "the username field receives keyboard focus")
+	check(root.get_texture().get_image().save_png("res://build/qa/opening/17-username.png") == OK,
+		"capture username entry below the mission")
+	startup.identity_prompt._guest()
+	await _story_frame(display, startup, startup._elapsed + 4.0, "18-reply", "Starman's reply")
+	check(startup.skip_hint.visible and startup.cutscene == FlightStartup.Scene.TERMINAL,
+		"the reply holds before the story hands over")
+	startup._process(FlightStartup.REPLY_HOLD)
+	await _frames(display, 3)
+	check(game.screens.back() == "title", "story replay returns to its menu on its own")
+
+func _play_until(startup: FlightStartup, scene: int) -> void:
+	for i in range(1000):
+		if startup.cutscene == scene:
+			return
+		startup._process(0.05)
+
+func _test_inline_installer(display: CRTDisplay, game: Node) -> void:
+	game._on_action("replay_intro", 0)
+	var startup := game.ui.root.get_child(0) as FlightStartup
+	startup.set_process(false)
+	startup.cutscene = FlightStartup.Scene.TERMINAL
+	startup._show_cutscene()
+	startup._process(FlightStartup.MISSION_TIMES[2] + 0.5)
+	await _frames(display, 3)
+	check(not startup.editing_identity()
+		and (startup.find_child("HomeMessage", true, false) as Label).modulate.a == 1.0,
+		"the whole mission is readable before a reply is requested")
+	startup._process(FlightStartup.MISSION_READY - startup._elapsed)
+	await _frames(display, 3)
+	var prompt := startup.identity_prompt
+	check(prompt != null and prompt.inline_entry and is_instance_valid(prompt.security_notice),
+		"the mission message opens an inline reply field with its explanation dialog")
+	var slot := startup.find_child("InstallationIdentity", true, false) as VBoxContainer
+	check(slot.is_ancestor_of(prompt) and prompt.security_notice.get_parent() == startup,
+		"reply entry belongs to the terminal while the explanation dialog covers the whole screen")
+	check(root.get_texture().get_image().save_png("res://build/qa/installer-reply-notice.png") == OK,
+		"capture the explanation dialog above the reply field")
+	var escape := InputEventKey.new()
+	escape.physical_keycode = KEY_ESCAPE
+	escape.pressed = true
+	root.push_input(escape, true)
+	escape.pressed = false
+	root.push_input(escape, true)
+	await _frames(display, 3)
+	check(prompt.username.has_focus() and not is_instance_valid(prompt.security_notice),
+		"Escape dismisses only the dialog and focuses inline reply entry")
+	var mission_body := startup.find_child("HomeMessage", true, false) as Label
+	check(mission_body.get_global_rect().end.y < prompt.username.get_global_rect().position.y,
+		"the username field sits below the last paragraph of the mission")
+	await _check_story_layout(display, startup, "inline username below the mission")
+	check(root.get_texture().get_image().save_png("res://build/qa/installer-inline-empty.png") == OK,
+		"capture the inline reply field below the mission")
+	for character: String in "@OrbitPilot":
+		var key := InputEventKey.new()
+		key.keycode = KEY_AT if character == "@" else character.to_upper().unicode_at(0)
+		key.unicode = character.unicode_at(0)
+		key.pressed = true
+		root.push_input(key, true)
+		key.pressed = false
+		root.push_input(key, true)
+	await _frames(display, 2)
+	check(prompt.username.text == "OrbitPilot" and startup.editing_identity(),
+		"native GUI text events normalize a redundant @ without skipping the story")
+	prompt.username.caret_column = 5
+	var arrow := InputEventKey.new()
+	arrow.physical_keycode = KEY_LEFT
+	arrow.keycode = KEY_LEFT
+	arrow.pressed = true
+	root.push_input(arrow, true)
+	arrow.pressed = false
+	root.push_input(arrow, true)
+	check(prompt.username.caret_column == 4 and startup.editing_identity(),
+		"left arrow edits the username caret instead of navigating the story")
+	check(root.get_texture().get_image().save_png("res://build/qa/installer-inline-entered.png") == OK,
+		"capture the typed GitHub username within the terminal")
+	var enter := InputEventKey.new()
+	enter.keycode = KEY_ENTER
+	enter.physical_keycode = KEY_ENTER
+	enter.pressed = true
+	root.push_input(enter, true)
+	enter.echo = true
+	root.push_input(enter, true)
+	enter.echo = false
+	enter.pressed = false
+	root.push_input(enter, true)
+	await _frames(display, 3)
+	check(startup.identity_confirmed and startup.terminal_prompt.text == "OrbitPilot@roadsterv1:~$"
+		and startup.cutscene == FlightStartup.Scene.TERMINAL,
+		"Enter updates the shell prompt once without advancing the completed installation")
+	startup._process(1.0)
+	await _frames(display, 2)
+	check(startup.reply_sender.text == "Message from @OrbitPilot:" and startup.reply_text.visible_characters > 0
+		and startup.reply_text.visible_characters < startup.reply_text.text.length(),
+		"the entered user's reply types progressively into the terminal")
+	check(root.get_texture().get_image().save_png("res://build/qa/installer-reply-typing.png") == OK,
+		"capture the partially typed user reply")
+	startup._process(5.0)
+	await _frames(display, 2)
+	check(startup.reply_text.visible_characters == FlightStartup.PILOT_REPLY.length(),
+		"the requested user reply finishes typing")
+	await _check_story_layout(display, startup, "accepted username and completed reply")
+	check(root.get_texture().get_image().save_png("res://build/qa/installer-inline-saved.png") == OK,
+		"capture the updated username shell prompt")
+	game._on_action("title", 0)
+
+func _test_ending_anchors(display: CRTDisplay, game: Node) -> void:
+	for state: int in [ReentryDescent.State.CAUGHT, ReentryDescent.State.WRECKED]:
+		game._finale_from_title = true
+		game._start_finale()
+		var view: FlightReentry = game.finale
+		view.set_process(false)
+		view.set_physics_process(false)
+		view.stage = "outcome"
+		view.sim.state = state as ReentryDescent.State
+		view._continue_outcome()
+		await _frames(display, 3)
+		var anchor := view.find_child("NewsAnchor", true, false) as TextureRect
+		var landed := state == ReentryDescent.State.CAUGHT
+		var name := "happy" if landed else "sad"
+		check(anchor.texture.resource_path.ends_with("good-news.png" if landed else "bad-news.png"),
+			"the rendered ending uses the %s newscaster" % name)
+		var inset := view.find_child("NewsInset", true, false) as PanelContainer
+		var strip := view.find_child("NewsLowerThird", true, false) as Control
+		var cabinet := view.find_child("BroadcastCabinet", true, false) as PanelContainer
+		check(cabinet.get_global_rect() == Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE)
+			and (cabinet.get_theme_stylebox("panel") as StyleBoxFlat).border_width_left > 0,
+			"the final newsroom fills the screen while retaining the faux TV border")
+		check(view.find_children("*", "Button", true, false).is_empty(),
+			"the final newsroom has no controls footer")
+		check(anchor.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			and not anchor.get_global_rect().intersects(strip.get_global_rect()),
+			"the full news image is shown above the ticker without cropping or overlap")
+		check(inset.get_global_rect().end.x < anchor.get_global_rect().get_center().x,
+			"the finale inset stays on the left so the newscaster's expression is visible")
+		check(view._broadcast.headline == (FlightReentry.RETURN_HEADLINE if landed else FlightReentry.CRASH_HEADLINE),
+			"the rendered news headline matches the landing outcome")
+		await _check_story_layout(display, view, "ending anchor " + name)
+		check(root.get_texture().get_image().save_png("res://build/qa/ending-anchor-%s.png" % name) == OK,
+			"capture the %s ending newscaster in context" % name)
+		var ticker := view.find_child("NewsTicker", true, false) as Label
+		var window := ticker.get_parent() as Control
+		var face := ticker.get_theme_font("font")
+		var font_size := ticker.get_theme_font_size("font_size")
+		var prefix := view._broadcast.headline + "   |   "
+		var prefix_width := face.get_string_size(prefix, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		var stocks_width := face.get_string_size(view._broadcast.ticker_followup, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		var seconds := (prefix_width - maxf(0.0, (window.size.x - stocks_width) / 2.0)) / FlightBroadcast.TICKER_SPEED
+		view.advance(seconds)
+		await _frames(display, 2)
+		check(seconds > 0.0 and seconds < FlightReentry.BROADCAST_SECONDS
+			and stocks_width <= window.size.x and ticker.position.x + prefix_width >= -1.0
+			and ticker.position.x + prefix_width + stocks_width <= window.size.x + 1.0,
+			"all three stock prices appear together before the ending broadcast finishes")
+		check(root.get_texture().get_image().save_png("res://build/qa/ending-stocks-%s.png" % name) == OK,
+			"capture the %s outcome stock ticker" % name)
+		view.space_changed(true)
+		await _frames(display, 2)
+		check(game.screens == ["title"], "either ending news can return safely to the title")
+	for state: int in [ReentryDescent.State.CAUGHT, ReentryDescent.State.WRECKED]:
+		game._finale_from_title = true
+		game._start_finale()
+		var view: FlightReentry = game.finale
+		view.set_process(false)
+		view.set_physics_process(false)
+		view.reduced_motion = true
+		view.stage = "outcome"
+		view.sim.state = state as ReentryDescent.State
+		view._continue_outcome()
+		view.advance(FlightReentry.BROADCAST_SECONDS / 2.0)
+		await _frames(display, 3)
+		var ticker := view.find_child("NewsTicker", true, false) as Label
+		var window := ticker.get_parent() as Control
+		var width := ticker.get_theme_font("font").get_string_size(ticker.text, HORIZONTAL_ALIGNMENT_LEFT,
+			-1, ticker.get_theme_font_size("font_size")).x
+		check(ticker.text == view._broadcast.ticker_followup and ticker.position.x == 0.0 and width <= window.size.x,
+			"reduced-motion ending shows all stock prices without scrolling or clipping")
+		var name := "happy" if state == ReentryDescent.State.CAUGHT else "sad"
+		check(root.get_texture().get_image().save_png("res://build/qa/ending-stocks-static-%s.png" % name) == OK,
+			"capture the stationary %s stock ticker" % name)
+		view.space_changed(true)
+		await _frames(display, 2)
+	game._on_action("credits", 0)
+	await _frames(display, 3)
+	await _check_story_layout(display, game.ui.root, "credits with newscaster attribution")
+	check(root.get_texture().get_image().save_png("res://build/qa/credits-newscaster.png") == OK,
+		"capture the modeling credit")
 
 func _sample(texture: Texture2D, content_position: Vector2) -> Color:
 	var image := texture.get_image()
@@ -106,6 +407,35 @@ func _has_color(texture: Texture2D, area: Rect2, expected: Color, tolerance := 0
 				absf(pixel.b - expected.b))) < tolerance:
 				return true
 	return false
+
+func _test_satellite_support(display: CRTDisplay, game: Node) -> void:
+	game._launch(1, false)
+	game.transition = 0.0
+	var satellite: Vector2 = game.world.level.support_satellite
+	game.camera_center = satellite
+	game.world.position = satellite + Vector2(110, 0)
+	game.world.previous_position = game.world.position
+	game.queue_redraw()
+	await _frames(display, 3)
+	var with_satellite := display.source.get_texture().get_image().get_data()
+	game.world.level.erase("support_satellite")
+	game.queue_redraw()
+	await _frames(display, 2)
+	check(with_satellite != display.source.get_texture().get_image().get_data(),
+		"the orbitable campaign satellite is visible in the world")
+	game.world.level.support_satellite = satellite
+	game._feedback({"type": "satellite_support", "position": satellite})
+	game._process(0.01)
+	await _frames(display, 3)
+	var toast: Label = game.ui.toast
+	check(toast.text == "STARLEAK SUPPORT / ESTIMATED WAIT: 14 LIGHT-YEARS"
+		and Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(toast.get_global_rect())
+		and toast.get_minimum_size().x <= CRTDisplay.CONTENT_SIZE.x - 320,
+		"satellite support reaches the HUD without overflowing")
+	check(_has_color(display.source.get_texture(), Rect2(toast.global_position, Vector2(toast.size.x, 35)), game.AMBER),
+		"satellite support text is visibly rendered")
+	check(root.get_texture().get_image().save_png("res://build/qa/satellite-support.png") == OK,
+		"capture satellite support in context")
 
 func _test_crash_messages(display: CRTDisplay, game: Node) -> void:
 	game._launch(0, false)
@@ -129,15 +459,138 @@ func _test_crash_messages(display: CRTDisplay, game: Node) -> void:
 	root.size = original_size
 	game._launch(0, false)
 
+func _test_finale_cutscene_controls(display: CRTDisplay, game: Node) -> void:
+	game._finale_from_title = true
+	game._start_finale(true)
+	var view: FlightReentry = game.finale
+	view.set_process(false)
+	view.set_physics_process(false)
+	view.queue_redraw()
+	await _frames(display, 2)
+	check(root.get_texture().get_image().save_png("res://build/qa/finale-dock-immediate-hint.png") == OK,
+		"capture the finale next/skip hint before playback advances")
+	var space := InputEventKey.new()
+	space.physical_keycode = KEY_SPACE
+	space.pressed = true
+	Input.parse_input_event(space.duplicate())
+	await _frames(display, 2)
+	check(view.stage == "orbit" and view.clock == 0.0,
+		"native engine Space events advance a cinematic immediately")
+	space.echo = true
+	Input.parse_input_event(space.duplicate())
+	await _frames(display, 1)
+	check(view.stage == "orbit", "native Space repeats cannot skip another cinematic")
+	space.echo = false
+	space.pressed = false
+	Input.parse_input_event(space.duplicate())
+	space.pressed = true
+	Input.parse_input_event(space.duplicate())
+	await _frames(display, 1)
+	view.stage = "outcome"
+	view.sim.state = ReentryDescent.State.CAUGHT
+	space.pressed = false
+	Input.parse_input_event(space.duplicate())
+	space.pressed = true
+	Input.parse_input_event(space.duplicate())
+	await _frames(display, 2)
+	check(view.stage == "broadcast" and view.find_children("*", "Button", true, false).is_empty(),
+		"closing broadcast renders without control buttons")
+	await _check_story_layout(display, view, "full-screen return broadcast")
+	check(root.get_texture().get_image().save_png("res://build/qa/return-broadcast-fullscreen.png") == OK,
+		"capture the return broadcast without controls")
+	view.advance(FlightReentry.BROADCAST_SECONDS)
+	await _frames(display, 2)
+	check(view.stage == "theme_notice" and view.find_child("ThemeNoticeOK", true, false).is_visible_in_tree(),
+		"new themes are announced only after the broadcast")
+	await _check_story_layout(display, view, "finale theme notice")
+	check(root.get_texture().get_image().save_png("res://build/qa/finale-theme-notice.png") == OK,
+		"capture the post-news theme notice")
+	var escape := InputEventKey.new()
+	escape.physical_keycode = KEY_ESCAPE
+	escape.pressed = true
+	Input.parse_input_event(escape.duplicate())
+	await _frames(display, 1)
+	view.advance(0.3)
+	escape.pressed = false
+	Input.parse_input_event(escape.duplicate())
+	await _frames(display, 1)
+	view.advance(0.7)
+	check(game.screens.back() == "finale", "native Escape release cancels a partial skip")
+	escape.pressed = true
+	Input.parse_input_event(escape.duplicate())
+	await _frames(display, 1)
+	view.advance(FlightReentry.SKIP_HOLD)
+	escape.pressed = false
+	Input.parse_input_event(escape.duplicate())
+	await _frames(display, 2)
+	check(game.screens == ["title"], "native Escape hold safely finishes the cutscene sequence")
+	game._finale_from_title = true
+	game._start_finale(true)
+	view = game.finale
+	view.set_process(false)
+	view.set_physics_process(false)
+	view.stage = "outcome"
+	view.sim.state = ReentryDescent.State.WRECKED
+	view._continue_outcome()
+	await _frames(display, 3)
+	check(view.stage == "broadcast" and view._broadcast.palette.id == game.progress.data.settings.color_scheme,
+		"the crash broadcast precedes its unlock notice in the selected theme")
+	view.advance(FlightReentry.BROADCAST_SECONDS)
+	await _frames(display, 2)
+	var ok := view.find_child("ThemeNoticeOK", true, false) as Button
+	_click_menu_point(display, ok.get_global_rect().get_center())
+	await _frames(display, 2)
+	check(game.screens == ["title"] and display.settings.color_scheme == game.progress.data.settings.color_scheme,
+		"a GUI click on the post-news notice returns to the title in the selected theme")
+
+func _test_loader_percentage(display: CRTDisplay) -> void:
+	var loader := (load("res://scenes/loader.tscn") as PackedScene).instantiate() as BootLoader
+	loader.switch_scene = false
+	root.add_child(loader)
+	loader.set_process(false)
+	loader.loaded_scene = load(BootLoader.TARGET) as PackedScene
+	loader.shown = 0.5
+	loader._process(0.0)
+	await _frames(display, 2)
+	var percentage := loader.get_node("LoadingPercentage") as Label
+	var bounds := percentage.get_global_rect()
+	check(percentage.is_visible_in_tree() and percentage.text == "50%"
+		and bounds.position.y > BootLoader.TRACK_Y
+		and absf(bounds.get_center().x - loader.get_viewport_rect().size.x * 0.5) <= 1.0,
+		"loading percentage is centered below the roadster")
+	check(root.get_texture().get_image().save_png("res://build/qa/loading-percent.png") == OK,
+		"capture the loading roadster and percentage")
+	loader.shown = 1.0
+	loader._process(0.0)
+	check(percentage.text == "100%", "the completed loader visibly displays 100%")
+	loader.free()
+
+func _test_gameplay_hints(display: CRTDisplay, game: Node) -> void:
+	game._launch(0, false)
+	game.transition = 0.0
+	game.queue_redraw()
+	await _frames(display, 3)
+	var instructions := game.ui.root.find_child("FirstFlightInstructions", true, false) as Label
+	check(instructions != null and instructions.is_visible_in_tree()
+		and instructions.get_global_rect().get_center().distance_to(Vector2(CRTDisplay.CONTENT_SIZE) * 0.5) <= 1.0,
+		"first flight centers a short controls note over the action")
+	check(game.ui.tutorial == null and game.ui.controls_skip == null
+		and game.ui.thrust_left == null and game.ui.thrust_right == null,
+		"flight intro omits long coaching copy and bottom key prompts")
+	check(root.get_texture().get_image().save_png("res://build/qa/first-flight-instructions.png") == OK,
+		"capture the brief centered first-flight instruction")
+
 func _test_all_stars_ghost(display: CRTDisplay, game: Node) -> void:
 	game.progress.data.records["0"] = {
 		"layout_revision": Campaign.LAYOUT_REVISION,
 		"ghost": [[0.0, 400.0, 450.0, 0.0], [1.0, 500.0, 450.0, 0.0], [2.0, 600.0, 450.0, 0.0]],
-		"all_stars_ghost": [[0.0, 800.0, 450.0, 0.0], [1.0, 900.0, 450.0, 0.0], [2.0, 1000.0, 450.0, 0.0]]
 	}
+	game.progress.data.pilot_bests = {game.progress.pilot_key(): {"0": {"time": 2.0, "all_stars_time": 2.0,
+		"layout_revision": Campaign.LAYOUT_REVISION,
+		"all_stars_ghost": [[0.0, 800.0, 450.0, 0.0], [1.0, 900.0, 450.0, 0.0], [2.0, 1000.0, 450.0, 0.0]]}}}
 	game.progress.data.settings.ghost = false
 	game._launch(0, false)
-	check(game.best_ghost == game.progress.data.records["0"].all_stars_ghost,
+	check(game.best_ghost == game.progress.pilot_record(0).all_stars_ghost,
 		"only the all-stars replay loads even when initially hidden by settings")
 	var level: Dictionary = game.levels[0].duplicate(true)
 	level.bounds = Rect2(0, 0, 1440, 900)
@@ -306,6 +759,166 @@ func _test_clean_flight(display: CRTDisplay, game: Node) -> void:
 	game._launch(0, false)
 	game._on_action("title", 0)
 
+func _test_roadster_bank_render(display: CRTDisplay, game: Node) -> void:
+	game._launch(0, false)
+	game.transition = 0.0
+	game.ui.root.hide()
+	game.presentation_draw = "roadster-bank"
+	game.queue_redraw()
+	await _frames(display, 3)
+	check(_has_color(display.source.get_texture(), Rect2(40, 30, 1320, 830), game.PHOSPHOR),
+		"both banking directions render at large flight coordinates")
+	check(root.get_texture().get_image().save_png("res://build/qa/roadster-bank.png") == OK,
+		"capture the banking sweep without polygon triangulation errors")
+	game.presentation_draw = ""
+	game.ui.root.show()
+
+func _test_depth_render(display: CRTDisplay, game: Node) -> void:
+	game._launch(0, false, 7)
+	game.transition = 0.0
+	game.visual_time = 5.0
+	game.camera_center = Vector2(720, 450)
+	game.progress.data.settings = _display_defaults()
+	game.ui.root.hide()
+	game.presentation_draw = "depth-baseline"
+	game.queue_redraw()
+	await _frames(display, 2)
+	var original := display.source.get_texture().get_image().get_data()
+	game.presentation_draw = "depth-obstacles"
+	game.queue_redraw()
+	await _frames(display, 2)
+	check(display.source.get_texture().get_image().get_data() == original,
+		"all depth switches off preserve the existing obstacle pixels exactly")
+	check(display.source.get_texture().get_image().save_png("res://build/qa/depth-obstacles-off.png") == OK,
+		"capture baseline obstacle depth")
+	var boundary := _sample(display.source.get_texture(), Vector2(300, 400))
+	for key: String in ["extruded_girders", "obstacle_relief"]:
+		game.progress.data.settings[key] = true
+		game.queue_redraw()
+		await _frames(display, 2)
+		check(display.source.get_texture().get_image().get_data() != original,
+			key + " produces visible obstacle depth")
+		check(_sample(display.source.get_texture(), Vector2(300, 400)).is_equal_approx(boundary),
+			key + " preserves the bright front collision edge")
+		check(display.source.get_texture().get_image().save_png("res://build/qa/depth-%s.png" % key) == OK,
+			"capture " + key)
+		game.progress.data.settings[key] = false
+		game.queue_redraw()
+		await _frames(display, 2)
+		check(display.source.get_texture().get_image().get_data() == original,
+			"disabling " + key + " restores original pixels")
+	game.presentation_draw = "depth-background"
+	game.queue_redraw()
+	await _frames(display, 2)
+	var empty := display.source.get_texture().get_image().get_data()
+	for key: String in ["distant_structures", "space_haze"]:
+		game.progress.data.settings[key] = true
+		game.queue_redraw()
+		await _frames(display, 2)
+		var moving := display.source.get_texture().get_image().get_data()
+		check(moving != empty, key + " adds visible background layers")
+		check(display.source.get_texture().get_image().save_png("res://build/qa/depth-%s.png" % key) == OK,
+			"capture " + key)
+		game.camera_center += Vector2(300, 200)
+		game.queue_redraw()
+		await _frames(display, 2)
+		check(display.source.get_texture().get_image().get_data() != moving,
+			key + " moves with camera parallax")
+		game.progress.data.settings.reduced_motion = true
+		game.queue_redraw()
+		await _frames(display, 2)
+		var still := display.source.get_texture().get_image().get_data()
+		game.camera_center += Vector2(300, 200)
+		game.queue_redraw()
+		await _frames(display, 2)
+		check(display.source.get_texture().get_image().get_data() == still,
+			key + " stays static under Reduced Motion")
+		game.progress.data.settings.contrast = true
+		game.queue_redraw()
+		await _frames(display, 2)
+		check(display.source.get_texture().get_image().get_data() == empty,
+			"High Contrast hides " + key)
+		game.progress.data.settings[key] = false
+		game.progress.data.settings.reduced_motion = false
+		game.progress.data.settings.contrast = false
+	game.presentation_draw = ""
+	game.progress.data.settings = _display_defaults()
+	for key: String in FlightDepth.OPTIONS:
+		game.progress.data.settings[key] = true
+	game._launch(2, false, 7)
+	game.transition = 0.0
+	game.world.position = Vector2(1300, 1000)
+	game.world.previous_position = game.world.position
+	game.world.angle = 0.4
+	game.world.turning = 1
+	game.world.thrusting = true
+	game.camera_focus = game.world.position
+	game.depth.ignition(game.world.angle, game.progress.data.settings)
+	game._update_camera(0.03)
+	game.ui.root.show()
+	game.queue_redraw()
+	await _frames(display, 3)
+	check(root.get_texture().get_image().save_png("res://build/qa/depth-all-effects.png") == OK,
+		"capture all six effects with the upright flight HUD")
+	var room: Dictionary = game.world.level.duplicate(true)
+	room.bounds = Rect2(0, 0, 7000, 5000)
+	room.start = Vector2(3200, 2500)
+	room.exit = Vector2(6500, 4600)
+	for key: String in ["walls", "circles", "movers", "gravity", "hazards", "shutters"]:
+		room[key] = []
+	room.stars = [Vector2(6000, 4000), Vector2(6200, 4200), Vector2(6400, 4400)]
+	game.world.reset(room, false, false, 7)
+	game.camera_focus = game.world.position
+	game._snap_camera()
+	game._show_flight_hud()
+	game._physics_process(1.0 / 120.0)
+	var plain := FlightWorld.new()
+	plain.reset(room, false, false, 7)
+	for phase: Array in [[60, true, true], [24, false, true], [24, false, false], [12, true, false], [12, true, true]]:
+		game._key_changed(0, phase[1])
+		game._key_changed(1, phase[2])
+		for frame in range(phase[0]):
+			for tick in range(2):
+				game._physics_process(1.0 / 120.0)
+				plain.step(1.0 / 120.0, phase[1], phase[2])
+			game._process(1.0 / 60.0)
+			await _frames(display, 1)
+		check(game.world.position == plain.position and game.world.velocity == plain.velocity
+			and game.world.angle == plain.angle and game.world.fuel == plain.fuel,
+			"rendered two-key replay preserves the baseline flight during each input phase")
+		if phase[1] != phase[2]:
+			check(signf(game.depth.roll) == (-1.0 if phase[1] else 1.0),
+				"rendered camera lean follows the steering direction")
+		elif not phase[1]:
+			check(absf(game.depth.roll) < 0.0002, "rendered camera settles upright while coasting")
+	check(root.get_texture().get_image().save_png("res://build/qa/depth-movement-replay.png") == OK,
+		"capture the completed real-time movement replay")
+	game._on_action("pause", 0)
+	game._on_action("settings", 0)
+	game._on_action("settings_category", FlightInterface.SettingsCategory.CAMERA)
+	var original_size := root.size
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		for i in range(FlightDepth.OPTIONS.size()):
+			game.ui.focus_setting("depth_setting", i)
+			await _frames(display, 3)
+			var button: Button = game.ui.buttons[game.ui.selected]
+			var scroll := button.get_parent().get_parent() as ScrollContainer
+			check(scroll.get_global_rect().encloses(button.get_global_rect()) and button.has_focus(),
+				"camera/depth option %d scrolls into keyboard focus at %s" % [i, viewport_size])
+		game.ui.focus_option(game.ui.buttons.size() - 1)
+		await _frames(display, 2)
+		check(Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(game.ui.buttons[-1].get_global_rect()),
+			"Settings Back stays visible at %s" % viewport_size)
+	check(root.get_texture().get_image().save_png("res://build/qa/depth-settings.png") == OK,
+		"capture the six independent settings")
+	root.size = original_size
+	game.progress.data.settings = _display_defaults()
+	game._on_action("title", 0)
+	await _frames(display, 2)
+	check(not _has_color(display.source.get_texture(), Rect2(64, 26, 180, 20), game.AMBER),
+		"title no longer draws the top-left SH / FLIGHT SYSTEMS mark")
+
 func _off_palette_pixels(image: Image, foreground: Color) -> int:
 	var count := 0
 	for y in range(8, image.get_height() - 8, 4):
@@ -367,9 +980,11 @@ func _test_monochrome_title(display: CRTDisplay, game: Node) -> void:
 		var startup: FlightStartup = game.ui.startup_view()
 		startup.set_process(false)
 		game.queue_redraw()
-		for stage: int in [-1, 0, 1]:
+		for stage: FlightStartup.Scene in [FlightStartup.Scene.LAUNCH_NEWS, FlightStartup.Scene.ADRIFT,
+				FlightStartup.Scene.RETURN_NEWS, FlightStartup.Scene.ELIGIBLE, FlightStartup.Scene.UPDATE]:
 			startup.cutscene = stage
 			startup._show_cutscene()
+			startup._process(2.5)
 			await _frames(display, 3)
 			_check_palette_frame(display, game, "story cutscene %d" % stage)
 		game.screens.assign(["title", "pilot"])
@@ -391,7 +1006,7 @@ func _test_monochrome_title(display: CRTDisplay, game: Node) -> void:
 	original.save_png("res://build/qa/title-defaultamber-source.png")
 	restored.save_png("res://build/qa/title-defaultamber-restored.png")
 	check(game.palette.id == "defaultamber" and restored.get_data() == original.get_data(),
-		"returning to default restores the original yellow title artwork and menu pixel-for-pixel")
+		"returning to Default Amber restores its title artwork and menu pixel-for-pixel")
 
 func _test_palettes(display: CRTDisplay, game: Node, final_texture: Texture2D) -> void:
 	game._launch(0, false)
@@ -415,18 +1030,15 @@ func _test_palettes(display: CRTDisplay, game: Node, final_texture: Texture2D) -
 		game.progress.data.settings.color_scheme = id
 		game._apply_color_scheme()
 		game.ui.apply_display_settings(game.progress.data.settings)
-		game.ui.settings_view(game.progress.data.settings)
+		game.ui.settings_view(game.progress.data.settings, FlightInterface.SettingsCategory.DISPLAY)
 		await _frames(display, 2)
-		if game.ui.buttons.size() <= 12:
-			check(false, "palette settings were interrupted by %s / %s" % [game.ui.screen, game.screens])
-			return
-		game.ui.selected = 12
-		game.ui.buttons[12].grab_focus()
+		game.ui.focus_setting("setting", FlightInterface.SETTING_KEYS.find("color_scheme"))
 		await _frames(display, 2)
 		var palette := FlightPalette.new(id)
+		var scheme_button: Button = game.ui.buttons[game.ui.selected]
 		check(not display.effects_enabled and not display._history_valid
-			and game.ui.buttons[12].text.contains(str(FlightPalette.SCHEMES[id][0]).to_upper())
-			and _has_color(display.source.get_texture(), Rect2(125, 96, 800, 60), game.ui.TEXT),
+			and scheme_button.accessibility_name.contains(str(FlightPalette.SCHEMES[id][0]).to_upper())
+			and _has_color(display.source.get_texture(), scheme_button.get_global_rect(), game.ui.TEXT),
 			"%s renders the selected theme in the actual unfiltered menu" % id)
 		game.ui.game_hud(level, 0, false, false)
 		game.queue_redraw()
@@ -465,7 +1077,7 @@ func _test_palettes(display: CRTDisplay, game: Node, final_texture: Texture2D) -
 
 func _test_hazards(display: CRTDisplay, game: Node) -> void:
 	var level := Campaign.endless_level()
-	Campaign.set_medal_times(level, 60.0)
+	Campaign.set_par_time(level, 60.0)
 	level.bounds = Rect2(0, 0, 1440, 900)
 	level.start = Vector2(100, 500)
 	level.exit = Vector2(1350, 500)
@@ -508,10 +1120,8 @@ func _test_hazards(display: CRTDisplay, game: Node) -> void:
 	game._launch(14, false)
 	game.queue_redraw()
 	await _frames(display, 3)
-	check(game.ui.tutorial.text.contains("INTERCEPTOR")
-		and game.ui.tutorial.get_global_rect().end.y <= CRTDisplay.CONTENT_SIZE.y - 25,
-		"milestone briefing is visible before flight and fits within the HUD: %s / %s" % [
-			game.ui.tutorial.text, game.ui.tutorial.get_global_rect()])
+	check(game.ui.tutorial == null and game.ui.controls_skip == null,
+		"campaign encounter briefings do not cover the flight view")
 	check(root.get_texture().get_image().save_png("res://build/qa/campaign-interceptor.png") == OK,
 		"capture the real level-15 introduction and its safe encounter placement")
 
@@ -651,6 +1261,169 @@ func _test_hdr_effects(display: CRTDisplay, game: Node, probe: SubViewport) -> v
 	game.rings.clear()
 	game.death_timer = 0.0
 
+func _test_settings_layout(display: CRTDisplay, game: Node, tabs_only := false) -> void:
+	var original_size := root.size
+	game._on_action("settings", 0)
+	for viewport_size: Vector2i in [Vector2i(960, 600), Vector2i(1280, 720), Vector2i(1280, 800),
+			Vector2i(1920, 1080), Vector2i(2560, 1080)]:
+		root.size = viewport_size
+		for category in range(FlightInterface.SETTINGS_CATEGORIES.size()):
+			game._on_action("settings_category", category)
+			await _check_settings_rows(display, game, "category %d at %s" % [category, viewport_size])
+			if viewport_size == Vector2i(1280, 800):
+				check(root.get_texture().get_image().save_png("res://build/qa/settings-category-%d.png" % category) == OK,
+					"capture settings category %d" % category)
+			if category == FlightInterface.SettingsCategory.CONTROLS:
+				await _check_controls_alert(display, game, viewport_size)
+		game._on_action("settings_category", FlightInterface.SettingsCategory.AUDIO)
+		game._on_action("audio", 0)
+		for page: int in [0, 1, 2, 3]:
+			game._on_action("audio_page", page)
+			await _check_settings_rows(display, game, "audio page %d at %s" % [page, viewport_size])
+			if viewport_size == Vector2i(1280, 800):
+				check(root.get_texture().get_image().save_png("res://build/qa/settings-audio-%d.png" % page) == OK,
+					"capture audio page %d" % page)
+		game._on_action("settings_category", FlightInterface.SettingsCategory.DISPLAY)
+		game._on_action("crt", 0)
+		for page in range(CRTProfile.PAGES.size()):
+			game._on_action("crt_page", page)
+			await _check_settings_rows(display, game, "CRT page %d at %s" % [page, viewport_size])
+			if viewport_size == Vector2i(1280, 800) and page == 0:
+				check(root.get_texture().get_image().save_png("res://build/qa/settings-crt.png") == OK,
+					"capture named CRT calibration tabs")
+		game._on_action("settings_category", FlightInterface.SettingsCategory.AUDIO)
+	game._on_action("back", 0)
+	if tabs_only:
+		root.size = original_size
+		await _frames(display, 2)
+		return
+	root.size = Vector2i(1280, 800)
+	await _frames(display, 3)
+	game._on_action("exit", 0)
+	await _frames(display, 3)
+	var checkbox: CheckBox = game.ui.skip_exit_confirmation
+	check(checkbox != null and Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(checkbox.get_global_rect()),
+		"the exit checkbox fits in the rendered confirmation")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = checkbox.get_global_rect().get_center() / CRTDisplay.CONTENT_SIZE * display.size
+	click.pressed = true
+	root.push_input(click, true)
+	click.pressed = false
+	root.push_input(click, true)
+	await _frames(display, 2)
+	check(checkbox.button_pressed and game.ui.screen == "exit", "a real GUI mouse click checks Do not ask again without exiting")
+	check(root.get_texture().get_image().save_png("res://build/qa/exit-confirmation.png") == OK,
+		"capture simple exit choices and the checked preference")
+	game._on_action("back", 0)
+	await _test_menu_information(display, game)
+	root.size = original_size
+
+func _click_menu_point(display: CRTDisplay, point: Vector2) -> void:
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = point / Vector2(CRTDisplay.CONTENT_SIZE) * display.size
+	click.global_position = click.position
+	click.pressed = true
+	root.push_input(click, true)
+	click.pressed = false
+	root.push_input(click, true)
+
+func _check_controls_alert(display: CRTDisplay, game: Node, viewport_size: Vector2i) -> void:
+	var side := 1 if viewport_size in [Vector2i(1280, 720), Vector2i(1920, 1080)] else 0
+	var row: Button
+	for button: Button in game.ui.buttons:
+		if button.get_meta("action", "") == "control_rebind" and button.get_meta("action_value", -1) == side:
+			row = button
+	check(row != null, "boost %d is clickable at %s" % [side, viewport_size])
+	if row == null:
+		return
+	var audio_tab: Button = game.ui.buttons[FlightInterface.SettingsCategory.AUDIO]
+	var audio_position := audio_tab.get_global_rect().get_center()
+	_click_menu_point(display, row.get_global_rect().get_center())
+	await _frames(display, 2)
+	var alert: Control = game.ui.root.find_child("ControlsAlert", true, false)
+	check(alert != null and game.screens.back() == "controls_alert",
+		"clicking a boost opens the alert at %s" % viewport_size)
+	if alert == null:
+		return
+	var panel := alert.find_child("ControlsAlertPanel", true, false) as Control
+	var dismiss: Button = game.ui.buttons[0]
+	var bounds := Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE)
+	check(panel != null and bounds.encloses(panel.get_global_rect())
+		and panel.get_global_rect().encloses(dismiss.get_global_rect()),
+		"the alert and dismiss button fit at %s" % viewport_size)
+	if viewport_size == Vector2i(1280, 800):
+		check(root.get_texture().get_image().save_png("res://build/qa/settings-controls-alert.png") == OK,
+			"capture the controls alert")
+	_click_menu_point(display, audio_position)
+	await _frames(display, 2)
+	check(game.screens.back() == "controls_alert", "the alert blocks clicks on settings behind it")
+	_click_menu_point(display, dismiss.get_global_rect().get_center())
+	await _frames(display, 2)
+	check(game.screens.back() == "settings" and game.ui.settings_category == FlightInterface.SettingsCategory.CONTROLS
+		and game.ui.buttons[game.ui.selected].get_meta("action", "") == "control_rebind"
+		and game.ui.buttons[game.ui.selected].get_meta("action_value", -1) == side,
+		"clicking OK returns to the selected boost at %s" % viewport_size)
+
+func _check_settings_rows(display: CRTDisplay, game: Node, context: String) -> void:
+	await _frames(display, 3)
+	var bounds := Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE)
+	check(not display.effects_enabled and bounds.encloses(game.ui.buttons.back().get_global_rect()),
+		"unfiltered settings keep Back visible: " + context)
+	for i in range(FlightInterface.SETTINGS_CATEGORIES.size()):
+		check(bounds.encloses(game.ui.buttons[i].get_global_rect()), "category tab fits: " + context)
+	var controls_tab: Button = game.ui.buttons[FlightInterface.SettingsCategory.CONTROLS]
+	for i in range(FlightInterface.SETTINGS_CATEGORIES.size() - 1):
+		check(game.ui.buttons[i].get_global_rect().end.x <= controls_tab.get_global_rect().position.x,
+			"Controls is the rightmost tab: " + context)
+	for i in range(game.ui.buttons.size()):
+		var button: Button = game.ui.buttons[i]
+		if not button.has_meta("setting_key") and button.get_meta("action", "") not in ["audio_page", "control_rebind"]:
+			continue
+		game.ui.focus_option(i)
+		await _frames(display, 2)
+		var ancestor := button.get_parent()
+		while ancestor != null and not ancestor is ScrollContainer:
+			ancestor = ancestor.get_parent()
+		if ancestor == null:
+			continue
+		check(ancestor.get_global_rect().encloses(button.get_global_rect()) and button.has_focus(),
+			"focused row scrolls completely into view: " + context)
+		for label: Node in button.find_children("*", "Label", true, false):
+			check(button.get_global_rect().encloses((label as Label).get_global_rect()),
+				"setting label and explanation fit their row: " + context)
+
+func _test_credits_display(display: CRTDisplay, game: Node) -> void:
+	DirAccess.make_dir_recursive_absolute("res://build/qa")
+	var original_size := root.size
+	game.screens.assign(["title"])
+	game.ui.title(game.progress)
+	game._on_action("credits", 0)
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		await _frames(display, 3)
+		var credits := ""
+		for node: Node in game.ui.root.find_children("*", "Label", true, false):
+			credits += (node as Label).text + "\n"
+		var version := display.find_child("BuildVersion", true, false) as Label
+		check(credits.contains("Playing GTA6 instead: @ALISTAIRREILLY")
+			and not credits.contains("ARROWS / LEFT SHIFT") and game.ui.buttons.size() == 1,
+			"credits show the updated credit and Back button without a controls footer at %s" % viewport_size)
+		var bounds := Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE)
+		check(credits.contains("Casualty by White Bat Audio") and credits.contains("Pondering the Cosmos by Ruskerdax")
+			and bounds.encloses(game.ui.buttons[0].get_global_rect()),
+			"credits name the music and keep Back on screen at %s" % viewport_size)
+		check(version != null and version.is_visible_in_tree() and version.text.begins_with("BUILD ")
+			and display.get_global_rect().encloses(version.get_global_rect()),
+			"the build revision remains visible inside the credits display at %s" % viewport_size)
+		check(root.get_texture().get_image().save_png(
+			"res://build/qa/credits-final-%dx%d.png" % [viewport_size.x, viewport_size.y]) == OK,
+			"capture credits and build revision at %s" % viewport_size)
+	root.size = original_size
+	game._on_action("back", 0)
+	await _frames(display, 2)
+
 func _test_menu_information(display: CRTDisplay, game: Node) -> void:
 	DirAccess.make_dir_recursive_absolute("res://build/qa")
 	var original_size := root.size
@@ -659,7 +1432,7 @@ func _test_menu_information(display: CRTDisplay, game: Node) -> void:
 		await _frames(display, 3)
 		var bounds := Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE)
 		var previous := Rect2()
-		check(game.ui.buttons.size() == 7, "the rendered main menu contains seven options")
+		check(game.ui.buttons.size() == 9, "the rendered main menu contains nine options")
 		for button: Button in game.ui.buttons:
 			check(bounds.encloses(button.get_global_rect())
 				and not previous.intersects(button.get_global_rect()),
@@ -667,7 +1440,7 @@ func _test_menu_information(display: CRTDisplay, game: Node) -> void:
 			previous = button.get_global_rect()
 		check(root.get_texture().get_image().save_png(
 			"res://build/qa/menu-%dx%d.png" % [viewport_size.x, viewport_size.y]) == OK,
-			"capture the seven-option main menu at %s" % viewport_size)
+			"capture the eight-option main menu at %s" % viewport_size)
 		for button: Button in game.ui.buttons:
 			if button.text.ends_with("CREDITS"):
 				button.pressed.emit()
@@ -701,7 +1474,7 @@ func _test_menu_information(display: CRTDisplay, game: Node) -> void:
 		await _frames(display, 2)
 	var scores_selection := -1
 	for index in range(game.ui.buttons.size()):
-		if game.ui.buttons[index].text.ends_with("HIGH SCORES"):
+		if game.ui.buttons[index].text.ends_with("LEADERBOARDS"):
 			scores_selection = index
 	check(scores_selection >= 0, "the rendered menu includes High Scores")
 	if scores_selection >= 0:
@@ -724,6 +1497,153 @@ func _test_menu_information(display: CRTDisplay, game: Node) -> void:
 			"native Escape restores the High Scores menu selection")
 	root.size = original_size
 	await _frames(display, 2)
+
+func _test_locked_endless_menus(display: CRTDisplay, game: Node) -> void:
+	DirAccess.make_dir_recursive_absolute("res://build/qa")
+	var original_size := root.size
+	var was_locked: bool = game.progress.data.all_levels_locked
+	game.screens.assign(["title"])
+	game.progress.data.all_levels_locked = false
+	game.ui.title(game.progress)
+	var unlocked_count: int = game.ui.buttons.size()
+	game.progress.data.all_levels_locked = true
+	game.ui.title(game.progress)
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		await _frames(display, 3)
+		var fits := true
+		var previous := Rect2()
+		for button: Button in game.ui.buttons:
+			var area := button.get_global_rect()
+			fits = fits and not button.text.contains("ENDLESS") \
+				and Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(area) \
+				and not previous.intersects(area)
+			previous = area
+		check(fits and game.ui.buttons.size() == unlocked_count - 1,
+			"locked title removes Endless and keeps its options in bounds at %s" % viewport_size)
+		check(root.get_texture().get_image().save_png("res://build/qa/locked-title-%dx%d.png" % [
+			viewport_size.x, viewport_size.y]) == OK, "capture locked title at %s" % viewport_size)
+	var leaderboard_index := -1
+	for index in range(game.ui.buttons.size()):
+		if game.ui.buttons[index].get_meta("action", "") == "high_scores":
+			leaderboard_index = index
+	check(leaderboard_index >= 0, "leaderboards stay available on the locked title")
+	if leaderboard_index >= 0:
+		game._key_changed(0, false)
+		game._key_changed(1, false)
+		game.ui.focus_option(leaderboard_index)
+		var shift := InputEventKey.new()
+		shift.physical_keycode = KEY_SHIFT
+		shift.keycode = KEY_SHIFT
+		shift.location = KEY_LOCATION_RIGHT
+		shift.pressed = true
+		root.push_input(shift, true)
+		check(game.ui.screen == "attract", "right Shift opens leaderboards while Endless is locked")
+		shift.pressed = false
+		root.push_input(shift, true)
+		var escape := InputEventKey.new()
+		escape.physical_keycode = KEY_ESCAPE
+		escape.pressed = true
+		root.push_input(escape, true)
+		check(game.screens == ["title"] and game.ui.selected == leaderboard_index,
+			"returning from leaderboards preserves the locked title selection")
+	game._on_action("levels", 0)
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		await _frames(display, 3)
+		var fits := true
+		for index in range(game.levels.size()):
+			fits = fits and Rect2(65, 155, 1310, 620).encloses(game.ui.buttons[index].get_global_rect())
+		check(fits and not game.ui.buttons.any(func(button: Button) -> bool: return button.text.contains("ENDLESS")),
+			"locked flight log removes Endless and keeps every flight in bounds at %s" % viewport_size)
+		check(root.get_texture().get_image().save_png("res://build/qa/locked-flight-log-%dx%d.png" % [
+			viewport_size.x, viewport_size.y]) == OK, "capture locked flight log at %s" % viewport_size)
+	game.progress.data.all_levels_locked = was_locked
+	game.screens.assign(["title"])
+	game.ui.title(game.progress)
+	root.size = original_size
+	await _frames(display, 2)
+
+func _test_release_polish_render(display: CRTDisplay, game: Node) -> void:
+	DirAccess.make_dir_recursive_absolute("res://build/qa")
+	var original_size := root.size
+	game.pilot.login = "ReleasePilot"
+	game.pilot.eligible = false
+	game.ui.title(game.progress)
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		await _frames(display, 3)
+		check(game.ui.buttons[-2].text.ends_with("Playing as: @ReleasePilot [change]")
+			and game.ui.buttons[-2].get_global_rect().end.y <= game.ui.buttons[-1].global_position.y,
+			"username sits just above Exit Game at %s" % viewport_size)
+		game._launch(0, false)
+		game.queue_redraw()
+		await _frames(display, 3)
+		var handle := game.ui.root.find_child("PilotHandle", true, false) as Label
+		check(handle != null and handle.text == "@ReleasePilot" and handle.global_position.x < 100,
+			"unverified username renders at top left at %s" % viewport_size)
+		check(game.ui.tutorial == null and game.ui.controls_skip == null
+			and game.ui.hud.time.is_visible_in_tree() and game.ui.hud.fuel.is_visible_in_tree(),
+			"flight coaching is omitted while key instruments remain at %s" % viewport_size)
+		check(root.get_texture().get_image().save_png("res://build/qa/controls-reminder-%dx%d.png" % [viewport_size.x, viewport_size.y]) == OK,
+			"capture the first-flight reminder at %s" % viewport_size)
+		game._on_action("title", 0)
+		game.queue_redraw()
+	game.ui.credits_view()
+	await _frames(display, 3)
+	var credits := ""
+	var fits := true
+	for label: Node in game.ui.root.find_children("*", "Label", true, false):
+		credits += (label as Label).text + "\n"
+		fits = fits and Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses((label as Label).get_global_rect())
+	check(fits and credits.contains("Playing GTA6 instead: @ALISTAIRREILLY"), "new credit fits the rendered credits screen")
+	game.world.state = FlightWorld.State.COMPLETE
+	game.world.ticks = 240
+	for previous: float in [1.183, 2.342, 2.0]:
+		game.ui.results(game.world, {"previous_time": previous, "next_unlocked": true}, false, 0)
+		await _frames(display, 3)
+		var comparison := game.ui.root.find_child("RunImprovement", true, false) as Label
+		check(comparison != null and Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(comparison.get_global_rect())
+			and game.ui.buttons.back().get_global_rect().end.y < CRTDisplay.CONTENT_SIZE.y - 55,
+			"best-time comparison leaves result actions visible for previous %.3f" % previous)
+		check(root.get_texture().get_image().save_png("res://build/qa/best-comparison-%.3f.png" % previous) == OK,
+			"capture best-time comparison %.3f" % previous)
+	var finale: FlightReentry = game.ui.finale_view(123, game.audio)
+	finale.set_process(false)
+	finale.set_physics_process(false)
+	finale.clock = 4.8
+	finale.queue_redraw()
+	await _frames(display, 3)
+	check(root.get_texture().get_image().save_png("res://build/qa/rounded-finale-rocket.png") == OK,
+		"capture the rounded finale rocket silhouette")
+	root.size = original_size
+
+func _test_endless_retry(display: CRTDisplay, game: Node) -> void:
+	game.progress.data.settings.practice = false
+	game.progress.data.endless_forward_best = 0
+	game._launch(0, true, 1982)
+	var start: Vector2 = game.world.position
+	game.flight_started = true
+	game.input_armed = true
+	game.world.points = 1800.5
+	game.world.velocity = Vector2(300, 0)
+	game.world.level.walls.append(Rect2(start - Vector2(1, 20), Vector2(2, 40)))
+	game._physics_process(1.0 / 120.0)
+	var score := roundi(game.world.points)
+	check(game.world.state == FlightWorld.State.DEAD, "native Endless collision triggers crash feedback")
+	game.set_process(true)
+	await create_timer(0.7).timeout
+	game.set_process(false)
+	await _frames(display, 3)
+	check(game.screens == ["game"] and game.ui.screen == "game"
+		and game.world.state == FlightWorld.State.FLYING and game.world.position == start
+		and game.world.points == 0.0 and game.ui.hud.has("score"),
+		"real-time crash recovery returns directly to the reset Endless HUD")
+	check(game.ui.root.find_child("HighScoreCelebration", true, false) == null
+		and game.progress.data.endless_forward_best == score,
+		"an Endless personal best is retained without opening a report or celebration overlay")
+	check(root.get_texture().get_image().save_png("res://build/qa/endless-auto-retry.png") == OK,
+		"capture the restarted Endless flight through the real CRT renderer")
 
 func _test_record_results(display: CRTDisplay, game: Node) -> void:
 	var original_size := root.size
@@ -828,6 +1748,53 @@ func _test_record_results(display: CRTDisplay, game: Node) -> void:
 	root.size = original_size
 	await _frames(display, 2)
 
+func _test_engagement_views(display: CRTDisplay, game: Node) -> void:
+	var original_size := root.size
+	var original_login: String = game.pilot.login
+	game.pilot.login = "PilotName".repeat(3).left(24)
+	var bounds := Rect2(Vector2(24, 24), CRTDisplay.CONTENT_SIZE - Vector2(48, 48))
+	for viewport_size: Vector2i in [Vector2i(1280, 800), Vector2i(1920, 1080), Vector2i(844, 390)]:
+		root.size = viewport_size
+		for surface: String in ["title", "results"]:
+			game._on_action("title", 0)
+			if surface == "results":
+				game._launch(0, false)
+				game.world.state = FlightWorld.State.COMPLETE
+				game.world.stars_taken.fill(true)
+				game.world.ticks = 4200
+				game.world.points = FlightWorld.campaign_score(game.world.ticks)
+				game.world.elapsed = 35.0
+				game.world.thrust_activations = 1
+				game._feedback({"type": "complete", "position": game.world.position})
+			elif surface != "title":
+				game._on_action(surface, 0)
+			await _frames(display, 4)
+			if surface == "title":
+				check(game.ui.buttons[-2].text.ends_with("Playing as: @%s [change]" % game.pilot.login)
+					and game.ui.buttons[-2].get_global_rect().end.x < CRTDisplay.CONTENT_SIZE.x * 0.53,
+					"the longest remembered username fits beside the title artwork at %s" % viewport_size)
+			if surface == "results":
+				check(game.ui.buttons.size() == 4 and game.ui.buttons[0].text == "NEXT MAP"
+					and game.ui.buttons[0].has_focus()
+					and game.ui.buttons[0].get_parent().name == "ResultActions",
+					"results group four actions with Next Map focused at %s" % viewport_size)
+			for node: Node in game.ui.root.find_children("*", "Control", true, false):
+				if (node is Label or node is Button or node is LineEdit) and (node as Control).is_visible_in_tree():
+					var area := (node as Control).get_global_rect()
+					if node is Label and (node as Label).vertical_alignment == VERTICAL_ALIGNMENT_BOTTOM:
+						var height := (node as Label).get_minimum_size().y
+						area.position.y = area.end.y - height
+						area.size.y = height
+					check(bounds.encloses(area),
+						"%s control fits at %s: %s %s" % [surface, viewport_size, node.name, area])
+			check(game.ui.buttons[game.ui.selected].is_visible_in_tree() and not game.ui.buttons[game.ui.selected].disabled,
+				"%s has a visible enabled default action at %s" % [surface, viewport_size])
+			check(root.get_texture().get_image().save_png("res://build/qa/engagement-%s-%dx%d.png" % [surface, viewport_size.x, viewport_size.y]) == OK,
+				"capture %s at %s" % [surface, viewport_size])
+	game.pilot.login = original_login
+	root.size = original_size
+	await _frames(display, 2)
+
 func _test_pilot_entry(display: CRTDisplay, game: Node) -> void:
 	var original_size := root.size
 	game.screens.assign(["title"])
@@ -871,6 +1838,17 @@ func _test_pilot_entry(display: CRTDisplay, game: Node) -> void:
 	check(not is_instance_valid(prompt.security_notice) and prompt.username.has_focus()
 		and game.ui.screen == "pilot",
 		"Enter dismisses the notice and focuses the name field without starting the game")
+	var mark := prompt.find_child("GitHubMark", true, false) as TextureRect
+	var prefix := prompt.find_child("UsernamePrefix", true, false) as Label
+	check(mark != null and prefix != null and prefix.text == "@"
+		and mark.size.x >= 44.0 and mark.size.y >= 44.0
+		and mark.get_global_rect().end.x <= prompt.username.get_global_rect().position.x
+		and prompt.username.get_global_rect().encloses(prefix.get_global_rect()),
+		"the GitHub mark sits left of the field and the fixed @ is inside it")
+	check(prompt.username.get_theme_color("font_selected_color") == game.ui.TEXT
+		and prompt.username.get_theme_color("selection_color") == game.palette.background.lerp(game.palette.primary, 0.25)
+		and (prompt.username.get_theme_stylebox("focus") as StyleBoxFlat).border_color == game.palette.primary,
+		"selected usernames stay bright against a darker themed highlight")
 	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
 		root.size = viewport_size
 		await _frames(display, 3)
@@ -880,10 +1858,14 @@ func _test_pilot_entry(display: CRTDisplay, game: Node) -> void:
 				fits = fits and Rect2(Vector2(32, 32),
 					CRTDisplay.CONTENT_SIZE - Vector2(64, 64)).encloses((control as Control).get_global_rect())
 		var buttons := prompt.find_children("*", "Button", true, false)
-		check(fits and buttons.size() == 1 and (buttons[0] as Button).text == "PLAY AS GUEST",
-			"only username entry and Play as Guest are visible and fit at %s" % viewport_size)
-	check(root.get_texture().get_image().save_png("res://build/qa/pilot-entry-simple.png") == OK,
-		"capture username entry and the single guest-play control")
+		check(fits and buttons.size() == 2 and (buttons[0] as Button).text == "ENTER"
+			and (buttons[1] as Button).text == "PLAY AS GUEST INSTEAD",
+			"username entry, Enter, and secondary guest action fit at %s" % viewport_size)
+	prompt.username.text = "Pilot-7"
+	prompt.username.select_all()
+	await _frames(display, 2)
+	check(root.get_texture().get_image().save_png("res://build/qa/pilot-entry-%s.png" % game.palette.id) == OK,
+		"capture themed username entry with primary and secondary buttons")
 	prompt.username.text = ""
 	for character: String in "Pilot-7":
 		var key := InputEventKey.new()
@@ -891,13 +1873,11 @@ func _test_pilot_entry(display: CRTDisplay, game: Node) -> void:
 		key.unicode = character.unicode_at(0)
 		root.push_input(key, true)
 	check(prompt.username.text == "Pilot-7", "native typing reaches name entry after dismissing the notice")
-	enter.pressed = true
-	root.push_input(enter, true)
-	enter.pressed = false
-	root.push_input(enter, true)
+	var submit := prompt.find_child("EnterButton", true, false) as Button
+	_click_menu_point(display, submit.get_global_rect().get_center())
 	await _frames(display, 2)
 	check(game.ui.screen == "game" and game.pilot.login == "Pilot-7",
-		"Enter starts a named campaign without a separate lookup or confirmation step")
+		"clicking Enter starts a named campaign without a separate lookup or confirmation step")
 	root.size = original_size
 	await _frames(display, 2)
 
@@ -907,8 +1887,8 @@ func _test_attract_scores(display: CRTDisplay, game: Node) -> void:
 	var portrait := Image.create(4, 4, false, Image.FORMAT_RGBA8)
 	portrait.fill(Color.WHITE)
 	for index in range(10):
-		var username := "ArcadePilot%02d" % index
-		rows.append({"position": index + 1, "username": username, "score": 428425 - index * 257})
+		var username := "Q".repeat(FlightInterface.GITHUB_USERNAME_MAX) if index == 1 else "ArcadePilot%02d" % index
+		rows.append({"position": index + 1, "username": username, "ticks": 1200 + index * 257})
 		if index < 9:
 			game.scores.avatars[username.to_lower()] = GitHubPilot.amber_avatar(portrait)
 	game.scores.tables[0] = rows
@@ -920,6 +1900,13 @@ func _test_attract_scores(display: CRTDisplay, game: Node) -> void:
 	check(avatars.size() == 10 and (avatars[0] as TextureRect).texture != null
 		and (avatars[9] as TextureRect).texture == null,
 		"score rows render amber avatars or initials without losing the tenth rank")
+	var longest := game.ui.root.find_child("ScoreName02", true, false) as Label
+	var table := longest.get_parent().get_parent() as Control
+	check(VectorFont.font().get_string_size(longest.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		FlightInterface.SCORE_NAME_FONT_SIZE).x <= longest.size.x + 0.5
+		and is_equal_approx(table.size.x, FlightInterface.score_table_width())
+		and absf(table.get_global_rect().get_center().x - CRTDisplay.CONTENT_SIZE.x * 0.5) < 1.0,
+		"the leaderboard is one centred table sized for a 39-character GitHub username")
 	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
 		root.size = viewport_size
 		await _frames(display, 3)
@@ -984,7 +1971,26 @@ func _test_attract_scores(display: CRTDisplay, game: Node) -> void:
 	await _frames(display, 2)
 	check(game.screens == ["title"] and game.ui.screen == "title",
 		"forwarded Enter dismisses scores without starting the selected campaign")
+	await _test_credits_background(display, game)
+
+func _test_credits_background(display: CRTDisplay, game: Node) -> void:
 	game.scores.tables.erase(0)
+	game._launch(0, false, 0)
+	game._on_action("title", 0)
+	game.transition = 0.0
+	game._enter_attract()
+	game.queue_redraw()
+	await _frames(display, 3)
+	var leaderboard_background := display.source.get_texture().get_image().get_region(Rect2i(70, 160, 140, 560)).get_data()
+	game._leave_attract()
+	game._on_action("credits", 0)
+	game.queue_redraw()
+	await _frames(display, 3)
+	check(display.source.get_texture().get_image().get_region(Rect2i(70, 160, 140, 560)).get_data() == leaderboard_background,
+		"credits reuse the leaderboard starfield without a dark overlay or previous flight")
+	check(root.get_texture().get_image().save_png("res://build/qa/credits-background.png") == OK,
+		"capture credits with the leaderboard background")
+	game._on_action("back", 0)
 
 func _test_map_overviews(display: CRTDisplay, game: Node) -> void:
 	DirAccess.make_dir_recursive_absolute("res://build/maps")
@@ -1019,86 +2025,82 @@ func _test_map_overviews(display: CRTDisplay, game: Node) -> void:
 		file.close()
 	game.ui.root.show()
 
-func _test_breath_overlay(display: CRTDisplay, game: Node) -> void:
+func _test_gameplay_avatar(display: CRTDisplay, game: Node) -> void:
+	var original_size := root.size
+	game.pilot.login = "AvatarPilot"
+	game.pilot.avatar = null
+	game._launch(0, false)
+	var portrait := Image.create(96, 96, false, Image.FORMAT_RGBA8)
+	portrait.fill(Color.WHITE)
+	var avatar := GitHubPilot.amber_avatar(portrait)
+	game.scores.avatars["avatarpilot"] = avatar
+	game.scores.avatar_updated.emit("anotherpilot")
+	check(not game.ui.pilot_avatar.visible, "another user's avatar cannot replace the gameplay identity")
+	game.scores.avatar_updated.emit("avatarpilot")
+	check(game.ui.pilot_avatar.visible and game.ui.pilot_avatar.texture == avatar,
+		"a GitHub avatar arriving after username entry appears during gameplay")
 	DirAccess.make_dir_recursive_absolute("res://build/qa")
-	game.breath_microphone.free()
-	var mic := FakeBreathMicrophone.new()
-	game.add_child(mic)
-	game.breath_microphone = mic
-	game._launch(0, false, 1982)
-	var level := Campaign.endless_level()
-	level.bounds = Rect2(0, 0, 1440, 900)
-	level.start = Vector2(690, 450)
-	level.exit = Vector2(760, 450)
-	level.stars = [Vector2(100, 100), Vector2(200, 100), Vector2(300, 100)]
-	level.medal_times = {"gold": 25.0, "silver": 30.0, "bronze": 40.0}
-	game.world.reset(level)
-	game.world.stars_taken.fill(true)
-	game.world.fuel = 0
-	game.world.angle = 0
-	game.camera_center = Vector2(720, 450)
-	game.zoom = 1
-	game.flight_started = true
-	game.input_armed = true
-	game._emit_hud()
-	game._physics_process(1.0 / 120)
-	await _frames(display, 3)
-	var overlay: BreathOverlay = game.breath_overlay
-	check(is_instance_valid(overlay) and overlay.is_visible_in_tree(),
-		"eligible fuel exhaustion opens the microphone offer in the real HUD")
-	check(Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(overlay.get_global_rect()),
-		"emergency instructions and buttons fit inside the game viewport")
-	check(overlay.get_global_rect().position.y > 500,
-		"the emergency panel leaves the staged ship and exit unobscured")
-	check(display.source.get_texture().get_image().save_png("res://build/qa/breath-offer.png") == OK,
-		"capture the real microphone offer")
-	game._on_action("breath_enable", 0)
-	game._on_action("breath_enable", 0)
-	for frame in range(120):
-		game._poll_breath(1.0 / 60)
-		game._physics_process(1.0 / 120)
-	check(mic.starts == 1 and game.world.breath.remaining == 0 and game.world.ticks == 0,
-		"one opt-in request waits without consuming countdown or simulation time")
-	mic.live = true
-	for frame in range(45):
-		game._poll_breath(1.0 / 60)
-	check(game.world.breath.state == BreathRescue.State.ACTIVE and game.world.breath.remaining == 10,
-		"ambient calibration makes the full countdown available")
-	mic.blowing = true
-	for frame in range(40):
-		game._poll_breath(1.0 / 60)
-	overlay._process(0.1)
-	check(overlay.meter.value > 0.9 and overlay.status.text.contains("10.0s"),
-		"the live amber meter and countdown respond to sustained simulated wind")
-	for tick in range(8):
-		game._physics_process(1.0 / 120)
-	check(not game.particles.is_empty() and game.world.velocity.x > 0 and game.world.fuel == 0,
-		"breath creates real motion and exhaust without replenishing fuel")
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		await _frames(display, 3)
+		var area: Rect2 = game.ui.pilot_avatar.get_global_rect()
+		check(game.ui.pilot_avatar.is_visible_in_tree() and area.position.x < 100
+			and area.position.y < 100 and Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(area),
+			"GitHub avatar renders safely in the top-left at %s" % viewport_size)
+		check(root.get_texture().get_image().save_png(
+			"res://build/qa/gameplay-avatar-%dx%d.png" % [viewport_size.x, viewport_size.y]) == OK,
+			"capture gameplay avatar at %s" % viewport_size)
+	game.ui.game_hud(game.levels[0], 0, false, false)
+	check(game.ui.pilot_avatar.visible and game.ui.pilot_avatar.texture == avatar,
+		"rebuilding the gameplay HUD reuses the cached avatar")
+	game.pilot.guest()
+	game.ui.game_hud(game.levels[0], 0, false, false)
+	check(game.ui.pilot_avatar == null, "guest gameplay has no empty avatar slot")
+	game.scores.avatars.erase("avatarpilot")
+	root.size = original_size
+
+func _test_title_artwork(display: CRTDisplay, game: Node) -> void:
+	var original_size := root.size
+	game.screens.assign(["title"])
+	game.ui.title(game.progress)
 	game.queue_redraw()
-	await _frames(display, 3)
-	check(display.source.get_texture().get_image().save_png("res://build/qa/breath-active.png") == OK,
-		"capture active breath feedback")
-	var stops_before := mic.stops
-	for tick in range(150):
-		game._physics_process(1.0 / 120)
-	check(game.world.state == FlightWorld.State.COMPLETE and game.world.breath.state == BreathRescue.State.WON,
-		"simulated breath crosses the ordinary unlocked exit")
-	check(game.ui.screen == "results" and mic.stops > stops_before and game.breath_overlay == null,
-		"normal results release microphone resources and remove the emergency panel")
-	var titles: Array[String] = []
-	for label: Node in game.ui.root.find_children("*", "Label", true, false):
-		titles.append((label as Label).text)
-	check("YOU BLEW IT!" in titles and "And somehow, that's a good thing." in titles,
-		"normal results include both secret-achievement messages")
-	await _frames(display, 3)
-	check(display.source.get_texture().get_image().save_png("res://build/qa/breath-win.png") == OK,
-		"capture the breath victory results")
-	game.world.breath.state = BreathRescue.State.ACTIVE
-	game._show_breath()
-	stops_before = mic.stops
-	game._on_action("pause", 0)
-	check(game.world.breath.state == BreathRescue.State.FAILED and mic.stops > stops_before \
-		and game.breath_overlay == null, "pause cancels emergency input without leaving an orphaned panel")
+	check(game._title_art.texture.resource_path == "res://assets/title/roadster1.png",
+		"main menu displays the requested Roadster image")
+	var artwork_bounds: Rect2 = game._title_art.get_rect()
+	artwork_bounds.position = game._title_art.position
+	artwork_bounds.size *= game._title_art.scale
+	check(artwork_bounds.encloses(Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE))
+		and is_equal_approx(game._title_art.scale.x, game._title_art.scale.y),
+		"main-menu artwork fills the screen without distorting its aspect ratio")
+	DirAccess.make_dir_recursive_absolute("res://build/qa")
+	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]:
+		root.size = viewport_size
+		await _frames(display, 3)
+		check(game._title_art.is_visible_in_tree(), "menu artwork is visible at %s" % viewport_size)
+		check(root.get_texture().get_image().save_png(
+			"res://build/qa/title-artwork-%dx%d.png" % [viewport_size.x, viewport_size.y]) == OK,
+			"capture main-menu artwork at %s" % viewport_size)
+	root.size = original_size
+	var saved_settings: Dictionary = game.progress.data.settings.duplicate()
+	for scheme: String in ["defaultamber", "solarflare", "greenterminal"]:
+		game.progress.data.settings.color_scheme = scheme
+		game.progress.data.settings.contrast = true
+		game._apply_color_scheme()
+		game.ui.apply_display_settings(game.progress.data.settings)
+		game.ui.title(game.progress)
+		await _frames(display, 3)
+		# The moon and black sky sit outside the menu and wordmark.
+		var highlight: Vector2 = game._title_art.position + Vector2(240, 200) * game._title_art.scale
+		var dark: Vector2 = game._title_art.position + Vector2(1248, 48) * game._title_art.scale
+		var texture := display.source.get_texture()
+		check(_has_color(texture, Rect2(dark - Vector2.ONE, Vector2(3, 3)), game.palette.background, 0.008),
+			"%s menu sky matches the flight background" % scheme)
+		check(_has_color(texture, Rect2(highlight - Vector2.ONE, Vector2(3, 3)), game.palette.primary * 0.74, 0.025),
+			"%s menu photo has subdued phosphor highlights even with CRT effects disabled" % scheme)
+	game.progress.data.settings = saved_settings
+	game._apply_color_scheme()
+	game.ui.apply_display_settings(saved_settings)
+	game.ui.title(game.progress)
 
 func _test_title_logos(display: CRTDisplay, game: Node) -> void:
 	var original_size := root.size
@@ -1145,6 +2147,121 @@ func _test_title_logos(display: CRTDisplay, game: Node) -> void:
 	check(game.ui.root.find_child("ParodyLogos", true, false) == null,
 		"title branding is removed during gameplay")
 
+func _test_cabinet_boot_render(display: CRTDisplay, game: Node) -> void:
+	DirAccess.make_dir_recursive_absolute("res://build/qa/boot")
+	game._start_boot()
+	var boot: CabinetBoot = game._boot
+	boot.set_process(false)
+	var made_rect := Rect2()
+	for stage: Array in [[0.9, "godot"], [2.1, "with-to-for"], [2.17, "credit-glitch"], [2.8, "game-off"],
+			[3.9, "for-to-by"], [4.7, "panda-and-tuna"], [6.2, "by-to-alongside"],
+			[6.8, "copilot"], [8.75, "title-transition"]]:
+		boot._process(float(stage[0]) - boot.elapsed)
+		game.queue_redraw()
+		await _frames(display, 3)
+		check(root.get_texture().get_image().save_png("res://build/qa/boot/%s.png" % stage[1]) == OK,
+			"capture the actual %s cabinet card through the CRT" % stage[1])
+		if stage[1] == "title-transition":
+			check(not boot.get_node("PersistentMade").is_visible_in_tree(),
+				"the title reveal has no lingering MADE heading")
+		if boot.elapsed < CabinetBoot.TITLE_TIME:
+			var made := boot.find_child("PersistentMade", false, false) as Label
+			if made_rect == Rect2():
+				made_rect = made.get_global_rect()
+			check(made.get_global_rect() == made_rect
+				and _has_color(display.source.get_texture(), made_rect, game.palette.color("#ffe1a3")),
+				"MADE stays rendered at the same position, including between credit cards")
+			var active := 0
+			for index in range(CabinetBoot.STARTS.size()):
+				if boot.elapsed >= float(CabinetBoot.STARTS[index]):
+					active = index
+			var logo := boot.cards[active].find_child("BootLogo", true, false) as TextureRect
+			var relation := boot.cards[active].find_child("CreditRelation", true, false) as Label
+			check(is_equal_approx(made_rect.get_center().x, CRTDisplay.CONTENT_SIZE.x * 0.5)
+				and is_equal_approx(relation.get_global_rect().get_center().x, made_rect.get_center().x)
+				and relation.get_global_rect().position.y >= made_rect.end.y,
+				"MADE and its changing relation occupy separate centered lines")
+			var transition := boot.get_node_or_null("CreditGlitch") as Control
+			if stage[1] == "credit-glitch":
+				check(transition != null and transition.visible, "logo changes have a brief CRT interference pulse")
+				if transition != null:
+					var distorted := display.source.get_texture().get_image()
+					transition.hide()
+					await _frames(display, 2)
+					var clean := display.source.get_texture().get_image()
+					check(distorted.get_region(Rect2i(450, 260, 540, 430)).get_data()
+						!= clean.get_region(Rect2i(450, 260, 540, 430)).get_data(),
+						"the transition visibly distorts the logo area")
+					check(transition.get_global_rect() == Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE)
+						and distorted.get_region(Rect2i(0, 0, 1440, 148)).get_data()
+						!= clean.get_region(Rect2i(0, 0, 1440, 148)).get_data(),
+						"CRT interference covers the full screen, including above MADE")
+					transition.show()
+			if stage[1] == "game-off":
+				check(transition != null and not transition.visible, "interference clears before the logo hold")
+			check(logo != null and logo.is_visible_in_tree()
+				and Rect2(Vector2.ZERO, CRTDisplay.CONTENT_SIZE).encloses(logo.get_global_rect())
+				and not game._title_art.visible,
+				"%s logo fits its card without showing title artwork underneath" % stage[1])
+			if stage[1] == "copilot":
+				check(_has_color(display.source.get_texture(), logo.get_global_rect(), game.palette.primary, 0.05),
+					"the Copilot logo renders in the active theme")
+	boot._process(0.25)
+	game.queue_redraw()
+	await _frames(display, 3)
+	check(game._boot == null and game.ui.screen == "title" and game._title_art.visible,
+		"the rendered cabinet transition ends on the playable title")
+	for mode: String in ["reduced_motion", "contrast", "scanlines_enabled"]:
+		game.progress.data.settings[mode] = mode != "scanlines_enabled"
+		display.apply_settings(game.progress.data.settings)
+		game._start_boot()
+		boot = game._boot
+		boot.set_process(false)
+		boot._process(2.2)
+		await _frames(display, 2)
+		check(not boot._reveal.clip_contents and is_equal_approx(boot._reveal.size.y, 580.0),
+			"%s uses a complete logo instead of a moving scan reveal" % mode)
+		if mode in ["reduced_motion", "contrast"]:
+			var transition := boot.get_node_or_null("CreditGlitch") as Control
+			check(transition != null and not transition.visible, "%s disables credit interference" % mode)
+		game._finish_boot()
+		game.progress.data.settings[mode] = mode == "scanlines_enabled"
+	game.progress.data.settings.color_scheme = "greenterminal"
+	game._apply_color_scheme()
+	display.apply_settings(game.progress.data.settings)
+	game._start_boot()
+	boot = game._boot
+	boot.set_process(false)
+	boot._process(2.8)
+	await _frames(display, 2)
+	var monochrome_theme_logos := true
+	for index in range(boot.cards.size()):
+		var card: Control = boot.cards[index]
+		var logo := card.find_child("BootLogo", true, false) as TextureRect
+		var material := logo.material as ShaderMaterial if logo != null else null
+		monochrome_theme_logos = monochrome_theme_logos and material != null \
+			and material.shader == FlightPalette.ARTWORK_SHADER \
+			and material.get_shader_parameter("phosphor_color") == game.palette.primary
+	check(monochrome_theme_logos and not bool(display.material_crt.get_shader_parameter("monochrome_enabled")),
+		"all opening logos, including Copilot, use the selected theme")
+	check(root.get_texture().get_image().save_png("res://build/qa/boot/game-off-green-cabinet.png") == OK,
+		"capture grayscale branding tinted to the current theme")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = Vector2(400, 500)
+	root.push_input(click, true)
+	await _frames(display, 2)
+	check(game._boot == boot and game.screens == ["boot"] and game.ui.selected == 0
+		and not bool(display.material_crt.get_shader_parameter("monochrome_enabled")),
+		"a viewport mouse click cannot dismiss credits or change the current theme")
+	boot._process(CabinetBoot.DURATION - boot.elapsed)
+	await _frames(display, 2)
+	check(game._boot == null and game.screens == ["title"], "the boot continues to the title after a mouse click")
+	game.progress.data.settings.color_scheme = "defaultamber"
+	game._apply_color_scheme()
+	display.apply_settings(game.progress.data.settings)
+
 func _run() -> void:
 	ProjectSettings.set_setting("scores/environment", "offline")
 	if DisplayServer.get_name() == "headless":
@@ -1172,7 +2289,162 @@ func _run() -> void:
 	display.set_process(false)
 	game.set_process(false)
 	game.set_physics_process(false)
+	if "--boot-only" in OS.get_cmdline_user_args():
+		await _test_cabinet_boot_render(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Cabinet boot render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--satellite-support-only" in OS.get_cmdline_user_args():
+		DirAccess.make_dir_recursive_absolute("res://build/qa")
+		await _test_satellite_support(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Satellite support render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--release-polish-only" in OS.get_cmdline_user_args():
+		await _test_release_polish_render(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Release polish render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--ending-anchors-only" in OS.get_cmdline_user_args():
+		DirAccess.make_dir_recursive_absolute("res://build/qa")
+		await _test_ending_anchors(display, game)
+		display.queue_free()
+		await process_frame
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Ending anchor render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--finale-controls-only" in OS.get_cmdline_user_args():
+		DirAccess.make_dir_recursive_absolute("res://build/qa")
+		await _test_finale_cutscene_controls(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Finale controls render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--installer-only" in OS.get_cmdline_user_args():
+		DirAccess.make_dir_recursive_absolute("res://build/qa")
+		await _test_inline_installer(display, game)
+		display.queue_free()
+		await process_frame
+		await create_timer(0.2).timeout
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Installer render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--credits-background-only" in OS.get_cmdline_user_args():
+		DirAccess.make_dir_recursive_absolute("res://build/qa")
+		await _test_credits_background(display, game)
+		display.queue_free()
+		await process_frame
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Credits render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--scores-only" in OS.get_cmdline_user_args():
+		DirAccess.make_dir_recursive_absolute("res://build/qa")
+		await _test_attract_scores(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Leaderboard render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--gameplay-hints-only" in OS.get_cmdline_user_args():
+		DirAccess.make_dir_recursive_absolute("res://build/qa")
+		await _test_gameplay_hints(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Gameplay hint render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--loading-percent-only" in OS.get_cmdline_user_args():
+		DirAccess.make_dir_recursive_absolute("res://build/qa")
+		await _test_loader_percentage(display)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Loading percentage render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--story-only" in OS.get_cmdline_user_args():
+		await _test_cabinet_boot_render(display, game)
+		await _test_opening_story(display, game)
+		await _test_finale_cutscene_controls(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Opening render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
 	DirAccess.make_dir_recursive_absolute("res://build/qa")
+	if "--engagement-only" in OS.get_cmdline_user_args():
+		await _test_engagement_views(display, game)
+		var burn := display.material_crt.get_shader_parameter("burn_texture") as ViewportTexture
+		var image := burn.get_image()
+		var empty := Image.create(540, 202, false, image.get_format())
+		check(image.get_region(Rect2i(790, 145, 540, 202)).get_data() == empty.get_data(),
+			"the rendered burn-in texture contains no top-right wordmark")
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Engagement render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--settings-only" in OS.get_cmdline_user_args() or "--settings-tabs-only" in OS.get_cmdline_user_args():
+		await _test_settings_layout(display, game, "--settings-tabs-only" in OS.get_cmdline_user_args())
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Settings render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--depth-only" in OS.get_cmdline_user_args():
+		await _test_depth_render(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Camera/depth render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--endless-retry-only" in OS.get_cmdline_user_args():
+		await _test_endless_retry(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Endless retry render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--roadster-bank-only" in OS.get_cmdline_user_args():
+		await _test_roadster_bank_render(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Roadster bank render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--engagement-only" in OS.get_cmdline_user_args():
+		await _test_engagement_views(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Engagement render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
 	if "--records-only" in OS.get_cmdline_user_args():
 		await _test_record_results(display, game)
 		display.free()
@@ -1183,10 +2455,32 @@ func _run() -> void:
 		return
 	if "--pilot-only" in OS.get_cmdline_user_args():
 		await _test_pilot_entry(display, game)
-		display.free()
+		game.progress.data.settings.color_scheme = "greenterminal"
+		game._apply_color_scheme()
+		display.apply_settings(game.progress.data.settings)
+		game.pilot.guest("Starman")
+		await _test_pilot_entry(display, game)
+		display.queue_free()
+		await process_frame
 		if FileAccess.file_exists(save_path):
 			DirAccess.remove_absolute(save_path)
 		print("Pilot entry render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--credits-only" in OS.get_cmdline_user_args():
+		await _test_credits_display(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Credits render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	if "--lockandload-only" in OS.get_cmdline_user_args():
+		await _test_locked_endless_menus(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Locked menu render checks: %d passed, %d failed" % [passed, failed])
 		quit(1 if failed else 0)
 		return
 	if "--scores-only" in OS.get_cmdline_user_args():
@@ -1197,6 +2491,23 @@ func _run() -> void:
 		print("Score menu render checks: %d passed, %d failed" % [passed, failed])
 		quit(1 if failed else 0)
 		return
+	if "--gameplay-avatar-only" in OS.get_cmdline_user_args():
+		await _test_gameplay_avatar(display, game)
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Gameplay avatar render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
+	await _test_gameplay_avatar(display, game)
+	await _test_title_artwork(display, game)
+	if "--title-artwork-only" in OS.get_cmdline_user_args():
+		display.free()
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+		print("Title artwork render checks: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
 	await _test_title_logos(display, game)
 	if "--title-logos-only" in OS.get_cmdline_user_args():
 		display.free()
@@ -1205,7 +2516,10 @@ func _run() -> void:
 		print("Title logo render checks: %d passed, %d failed" % [passed, failed])
 		quit(1 if failed else 0)
 		return
+	await _test_endless_retry(display, game)
+	await _test_roadster_bank_render(display, game)
 	await _test_clean_flight(display, game)
+	await _test_depth_render(display, game)
 	if "--presentation-only" in OS.get_cmdline_user_args():
 		game._launch(0, false)
 		game.progress.data.settings.color_scheme = "solarflare"
@@ -1230,19 +2544,12 @@ func _run() -> void:
 		return
 	if "--menus-only" in OS.get_cmdline_user_args():
 		await _test_menu_information(display, game)
+		await _test_locked_endless_menus(display, game)
 		await _test_attract_scores(display, game)
 		display.free()
 		if FileAccess.file_exists(save_path):
 			DirAccess.remove_absolute(save_path)
 		print("Menu render checks: %d passed, %d failed" % [passed, failed])
-		quit(1 if failed else 0)
-		return
-	if "--breath-only" in OS.get_cmdline_user_args():
-		await _test_breath_overlay(display, game)
-		display.free()
-		if FileAccess.file_exists(save_path):
-			DirAccess.remove_absolute(save_path)
-		print("Breath render checks: %d passed, %d failed" % [passed, failed])
 		quit(1 if failed else 0)
 		return
 	if "--maps-only" in OS.get_cmdline_user_args():
@@ -1253,68 +2560,7 @@ func _run() -> void:
 		print("Map render checks: %d passed, %d failed" % [passed, failed])
 		quit(1 if failed else 0)
 		return
-	game._on_action("replay_intro", 0)
-	var startup := game.ui.root.get_child(0) as FlightStartup
-	startup.set_process(false)
-	await _frames(display, 4)
-	DirAccess.make_dir_recursive_absolute("res://build/qa")
-	var space := startup.find_child("SpaceDrift", true, false) as FlightStartup.SpaceDrift
-	space.set_process(false)
-	check(root.get_texture().get_image().save_png("res://build/qa/story-space.png") == OK,
-		"capture screen zero with the transparent car over the native starfield")
-	check(startup.adrift_label.is_visible_in_tree()
-		and startup.adrift_label.get_global_rect().end.y < startup.skip_hint.get_global_rect().position.y,
-		"the native live adrift counter fits above the opening screen's skip instructions")
-	var launch_story := startup.find_child("LaunchStory", true, false) as Label
-	check(launch_story.get_global_rect().end.y <= space.get_global_rect().position.y,
-		"the launch setup fits above the floating car without overlapping it")
-	await _check_story_layout(display, startup, "launch")
-	var before_counter := startup.adrift_label.text
-	OS.delay_msec(1100)
-	startup._process(0.0)
-	check(startup.adrift_label.text != before_counter,
-		"the opening adrift counter advances after a real elapsed second")
-	var before_stars := display.source.get_texture().get_image().get_region(Rect2i(100, 100, 200, 100)).get_data()
-	space._process(3.0)
-	await _frames(display, 2)
-	var after_stars := display.source.get_texture().get_image().get_region(Rect2i(100, 100, 200, 100)).get_data()
-	check(before_stars != after_stars, "the starfield visibly drifts and twinkles behind the car")
-	startup._process(8.0)
-	await _frames(display, 2)
-	var reaction := startup.find_child("NewsReaction", true, false) as Label
-	check(reaction.is_visible_in_tree()
-		and reaction.get_global_rect().end.y < startup.skip_hint.get_global_rect().position.y,
-		"Starman's news reaction remains readable above the skip hint")
-	await _check_story_layout(display, startup, "news")
-	check(root.get_texture().get_image().save_png("res://build/qa/story-bubble.png") == OK,
-		"capture the flying-bubble broadcast as the first screen")
-	startup._process(8.0)
-	startup._process(5.5)
-	await _frames(display, 2)
-	check(startup.skip_hint.get_global_rect().end.y <= CRTDisplay.CONTENT_SIZE.y
-		and startup.skip_hint.is_visible_in_tree(),
-		"terminal skip instructions remain visible within the game viewport")
-	await _check_story_layout(display, startup, "awakening")
-	check(root.get_texture().get_image().save_png("res://build/qa/startup-terminal.png") == OK,
-		"capture Starman's update as the second screen with native Godot text")
-	startup._process(4.0)
-	startup._process(3.0)
-	await _frames(display, 2)
-	check(root.get_texture().get_image().save_png("res://build/qa/story-download.png") == OK,
-		"capture the third screen downloading at 50 percent")
-	startup._process(9.0)
-	await _frames(display, 2)
-	var mission := startup.find_child("HomeMessage", true, false) as Label
-	var instructions := startup.find_child("FlightInstructions", true, false) as Label
-	check(instructions.is_visible_in_tree()
-		and instructions.get_global_rect().end.y <= startup.output.get_global_rect().position.y,
-		"the installer instructions do not overlap the staged installation log")
-	check(mission.is_visible_in_tree() and mission.get_global_rect().end.y < CRTDisplay.CONTENT_SIZE.y - 32,
-		"the complete mission message fits within the installation screen")
-	await _check_story_layout(display, startup, "installed")
-	check(root.get_texture().get_image().save_png("res://build/qa/story-installed.png") == OK,
-		"capture installed thrusters and the native Godot mission message")
-	startup._process(14.0)
+	await _test_opening_story(display, game)
 	game.queue_redraw()
 	await _frames(display, 4)
 	check(game.ui.root.find_children("*", "Label", true, false).is_empty()
@@ -1327,10 +2573,9 @@ func _run() -> void:
 	check(root.get_texture().get_image().save_png("res://build/qa/crt-title.png") == OK,
 		"capture the GL-rendered title")
 	await _test_menu_information(display, game)
+	await _test_locked_endless_menus(display, game)
 	await _test_attract_scores(display, game)
-	game._on_action("play", 0)
-	if game.ui.screen == "startup":
-		game._finish_startup()
+	game._prompt_campaign(0)
 	var pilot_prompt := game.ui.root.get_child(0) as CampaignPilotPrompt
 	pilot_prompt._dismiss_security_notice()
 	pilot_prompt.reduced_motion = true
@@ -1370,9 +2615,8 @@ func _run() -> void:
 	check(not game.ui.hud.has("goals") and not game.ui.hud.has("score") and not game.ui.hud.has("streak")
 		and game.ui.hud.time.is_visible_in_tree() and game.ui.hud.stars.is_visible_in_tree(),
 		"campaign instruments retain time and stars without center mastery or score clutter")
-	check(game.ui.tutorial.get_global_rect().end.y <= CRTDisplay.CONTENT_SIZE.y - 25
-		and game.ui.thrust_left.get_global_rect().position.x > game.ui.tutorial.get_global_rect().end.x,
-		"coaching and compact Shift keys fit in separate readable bottom groups")
+	check(game.ui.tutorial == null and game.ui.thrust_left == null and game.ui.thrust_right == null,
+		"flight view omits coaching paragraphs and bottom key prompts")
 	check(float(display.material_crt.get_shader_parameter("burn_in")) == 0.0
 		and float(game.progress.data.settings.burn_in) > 0.0,
 		"flight suppresses simulated title burn-in without altering saved CRT preferences")
@@ -1408,9 +2652,11 @@ func _run() -> void:
 	for item: Node in game.ui.root.find_children("*", "Label", true, false):
 		result_text += (item as Label).text + "\n"
 	check(result_text.contains("FLIGHT TIME") and result_text.contains("STARS")
+		and game.ui.root.find_child("NextTarget", true, false) != null
+		and game.ui.root.find_child("RunImprovement", true, false) != null
 		and not result_text.contains("PAR") and not result_text.contains("BURNS")
 		and not result_text.contains("SAVED") and not result_text.contains("NEAR MISSES"),
-		"results retain core stats without mastery, targets or detailed telemetry")
+		"results retain core stats and one next target without detailed mastery or telemetry")
 	check(root.get_texture().get_image().save_png("res://build/qa/gameplay-goals-results.png") == OK,
 		"capture independent current-run and saved mastery results")
 	game.screens.assign(["title", "levels"])
@@ -1449,16 +2695,16 @@ func _run() -> void:
 	game.progress.data.all_levels_unlocked = true
 	game._launch(20, false)
 	game.ui.results(game.world, {"next_unlocked": true}, false, 19)
-	check(game.ui.buttons[0].text == "NEXT FLIGHT",
+	check(game.ui.buttons[0].text == "NEXT MAP",
 		"flight twenty results continue to the appended exploration flight")
 	game.ui.results(game.world, {"next_unlocked": true}, false, 20)
-	check(game.ui.buttons[0].text == "NEXT FLIGHT",
+	check(game.ui.buttons[0].text == "NEXT MAP",
 		"the vertical exploration flight continues to the spiral maze")
 	game.ui.results(game.world, {"next_unlocked": true}, false, 21)
-	check(game.ui.buttons[0].text == "NEXT FLIGHT",
+	check(game.ui.buttons[0].text == "NEXT MAP",
 		"the spiral maze continues to the procedural expedition")
 	game.ui.results(game.world, {}, false, 22)
-	check(game.ui.buttons[0].text != "NEXT FLIGHT",
+	check(game.ui.buttons[0].disabled and game.ui.selected == 1,
 		"the new final flight has no nonexistent next flight")
 	game.ui.game_hud(game.world.level, 20, false, false)
 	game.transition = 0.0
@@ -1511,10 +2757,9 @@ func _run() -> void:
 		result_labels += (item as Label).text + "\n"
 	check(result_labels.contains("NEW ALL-STARS BEST / THIS SEED") and not result_labels.contains("GHOST RECORDED"),
 		"maze records identify a seed-specific best without promising an unsupported ghost")
-	check(game.ui.buttons.any(func(button: Button) -> bool: return button.text == "RETRY THIS MAZE")
-		and game.ui.buttons.any(func(button: Button) -> bool: return button.text == "NEW MAZE / NEW SEED")
+	check(game.ui.buttons.size() == 3 and game.ui.buttons[1].text == "RETRY"
 		and game.ui.buttons.back().get_global_rect().end.y < CRTDisplay.CONTENT_SIZE.y - 55,
-		"procedural results separate retry from rerolling and keep navigation above the footer")
+		"procedural results keep the same compact action group above the footer")
 	for viewport_size: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800)]:
 		root.size = viewport_size
 		await _frames(display, 3)
@@ -1525,9 +2770,8 @@ func _run() -> void:
 			await _frames(display, 3)
 			check(game.ui.hud.time.get_global_rect().end.x < game.ui.hud.stars.get_global_rect().position.x
 				and game.ui.buttons[0].get_global_rect().end.x <= CRTDisplay.CONTENT_SIZE.x - 25
-				and game.ui.tutorial.get_global_rect().end.y <= CRTDisplay.CONTENT_SIZE.y - 25
-				and game.ui.thrust_left.get_global_rect().position.x > game.ui.tutorial.get_global_rect().end.x,
-				"opening flight %d instruments, pause, coaching and keys fit at %s" % [index + 1, viewport_size])
+				and game.ui.tutorial == null and game.ui.thrust_left == null and game.ui.thrust_right == null,
+				"opening flight %d keeps its instruments and pause without coaching text at %s" % [index + 1, viewport_size])
 			check(root.get_texture().get_image().save_png("res://build/qa/opening-%d-%dx%d.png" % [
 				index + 1, viewport_size.x, viewport_size.y]) == OK,
 				"capture opening flight %d at %s" % [index + 1, viewport_size])
@@ -1579,6 +2823,7 @@ func _run() -> void:
 	probe.add_child(final_plate)
 	await _test_no_minimap(display, game)
 	await _test_crash_messages(display, game)
+	await _test_satellite_support(display, game)
 	await _test_all_stars_ghost(display, game)
 	await _test_monochrome_title(display, game)
 	await _test_palettes(display, game, probe.get_texture())

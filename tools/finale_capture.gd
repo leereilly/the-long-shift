@@ -104,6 +104,13 @@ func _run() -> void:
 	await _shot("12-caught-straight")
 	finale.release_keys()
 	finale.shift_changed(1, true)
+	finale.shift_changed(1, false)
+	finale.shift_changed(1, true)
+	_run_to("broadcast", 0.7)
+	await _shot("12b-starman-unmasked")
+	_run_to("broadcast", FlightReentry.OUTCOME_MIN)
+	finale.shift_changed(1, false)
+	finale.shift_changed(1, true)
 	finale = null
 	await _shot("13-results")
 

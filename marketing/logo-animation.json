@@ -1,9 +1,9 @@
 {
   "state": "Decorative marketing loop, autoplay; not an in-game control change.",
-  "source": "Existing wordmark plus main.gd's dart hull and left/right side jet positions.",
+  "source": "Current assets/title/wordmark.svg with the game's vector roadster and bow turning jets.",
   "ship_center_in_svg": [
     420,
-    61
+    171
   ],
   "period_ms": 2400,
   "frame_count": 60,
@@ -70,7 +70,7 @@
     40
   ],
   "loop": 0,
-  "motion": "Fixed pivot, 2.6-degree periodic rock; left aft jet turns nose left, right aft jet turns nose right.",
+  "motion": "Fixed pivot, 2.6-degree periodic rock; right bow jet pushes the nose left, left bow jet pushes it right, as in-game.",
   "alpha": "Lossless WebP has full alpha. GIF uses ordered binary-alpha dithering, disposal 2, no matte.",
   "backdrop": "Seeded ink cloud with irregular feathered edges and transparent star pinholes; no baked page color.",
   "lettering": "Unmodified, stationary, no ship/letter alpha overlap in any frame.",

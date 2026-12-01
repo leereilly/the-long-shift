@@ -4,13 +4,14 @@
 		"file": "01-thread-the-needle.png",
 		"flight": 5,
 		"position": [
-			1094.69873046875,
-			776.533203125
+			1274.72009277344,
+			602.0830078125
 		],
 		"renderer": "gl_compatibility",
-		"seconds": 10.1916666666667,
+		"screen": "game",
+		"seconds": 13.3499999999999,
 		"seed": 1982,
-		"speed": 125.696067810059,
+		"speed": 125.285598754883,
 		"stars": 2,
 		"thrusting": true,
 		"title": "Thread the needle"
@@ -20,13 +21,14 @@
 		"file": "02-orbital-etiquette.png",
 		"flight": 10,
 		"position": [
-			1778.75964355469,
-			1085.53198242188
+			1781.78161621094,
+			1081.66638183594
 		],
 		"renderer": "gl_compatibility",
-		"seconds": 23.0499999999993,
+		"screen": "game",
+		"seconds": 22.3999999999994,
 		"seed": 1982,
-		"speed": 125.745582580566,
+		"speed": 125.317329406738,
 		"stars": 2,
 		"thrusting": true,
 		"title": "Orbital etiquette"
@@ -36,13 +38,14 @@
 		"file": "03-wide-load.png",
 		"flight": 14,
 		"position": [
-			909.312622070312,
-			738.671325683594
+			915.094177246094,
+			730.1337890625
 		],
 		"renderer": "gl_compatibility",
-		"seconds": 9.23333333333345,
+		"screen": "game",
+		"seconds": 9.36666666666678,
 		"seed": 1982,
-		"speed": 127.415420532227,
+		"speed": 127.349906921387,
 		"stars": 1,
 		"thrusting": true,
 		"title": "Wide load"
@@ -52,13 +55,14 @@
 		"file": "04-rush-hour.png",
 		"flight": 17,
 		"position": [
-			1566.4755859375,
-			1006.46331787109
+			1569.53662109375,
+			905.629089355469
 		],
 		"renderer": "gl_compatibility",
-		"seconds": 15.8999999999997,
+		"screen": "game",
+		"seconds": 15.8499999999997,
 		"seed": 1982,
-		"speed": 127.155258178711,
+		"speed": 125.312393188477,
 		"stars": 2,
 		"thrusting": true,
 		"title": "Rush hour"
@@ -68,13 +72,14 @@
 		"file": "05-shift-happens.png",
 		"flight": 20,
 		"position": [
-			1808.31408691406,
-			949.844299316406
+			1855.83618164062,
+			1021.05383300781
 		],
 		"renderer": "gl_compatibility",
-		"seconds": 23.291666666666,
+		"screen": "game",
+		"seconds": 23.241666666666,
 		"seed": 1982,
-		"speed": 126.786293029785,
+		"speed": 125.183204650879,
 		"stars": 2,
 		"thrusting": true,
 		"title": "Shift happens"

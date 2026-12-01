@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#120b08">
-  <meta name="description" content="Two keys. One rocket. Zero brakes. An amber CRT momentum arcade game, built in Godot. Play 20 campaign flights and endless survival.">
+  <meta name="description" content="Two keys. One rocket. Zero brakes. Fly 23 campaign flights and endless survival.">
   <title>THE LONG SHIFT — Two keys. One rocket. Zero brakes.</title>
   <style>
     :root { color-scheme: dark; font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; background: #120b08; color: #ffe1a3; }
@@ -17,55 +17,66 @@
     #rotate[hidden], #touch-bar[hidden], #touch-name[hidden], #username-editor[hidden] { display: none; }
     #rotate { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; padding: 24px; text-align: center; background: #120b08; }
     #rotate h2 { color: #ffb32e; }
-    #touch-bar { position: fixed; inset: auto 0 0; display: flex; align-items: center; gap: 12px; padding: 4px max(12px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); background: #120b08; }
-    #touch-help { flex: 1; margin: 0; font-size: 12px; line-height: 1.4; white-space: pre-line; }
-    #touch-bar button { min-height: 44px; padding: 6px 10px; touch-action: manipulation; }
+    #touch-bar { position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); display: flex; align-items: center; gap: 8px; pointer-events: none; }
+    #touch-help { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #touch-bar button { min-width: 44px; min-height: 44px; padding: 6px 10px; touch-action: manipulation; pointer-events: auto; }
     #username-editor { position: fixed; inset: 0; z-index: 4; display: grid; align-content: start; justify-items: center; padding: max(12px, env(safe-area-inset-top)) 12px; overflow: auto; background: #120b08f5; }
     #username-form { width: min(550px, 100%); }
     #username-form label { display: block; margin-bottom: 8px; }
     .username-field { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-    #username-prefix { font-size: 20px; }
-    #username-input { flex: 1; min-width: 0; min-height: 48px; border: 1px solid #ffb32e; background: #191109; color: #ffe1a3; padding: 10px; font: inherit; font-size: 20px; }
+    #username-github-mark { width: 28px; height: 28px; flex: none; color: #ffb32e; }
+    .username-input-group { display: flex; align-items: center; flex: 1; min-width: 0; border: 1px solid #ffb32e; background: #191109; }
+    .username-input-group:focus-within { outline: 1px solid #ffb32e; }
+    #username-prefix { padding-left: 10px; color: #ffb32e; font-size: 20px; }
+    #username-input { flex: 1; min-width: 0; min-height: 46px; border: 0; outline: 0; background: transparent; color: #ffe1a3; padding: 10px 10px 10px 4px; font: inherit; font-size: 20px; }
+    .overlay-build-version { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); color: #c6945d; opacity: .7; font-size: 12px; pointer-events: none; }
     button:disabled { opacity: .5; cursor: default; }
-    body.touch { --touch-bar-height: calc(60px + env(safe-area-inset-bottom)); padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--touch-bar-height) env(safe-area-inset-left); }
-    body.touch #canvas { width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)) !important; height: calc(100dvh - var(--touch-bar-height) - env(safe-area-inset-top)) !important; }
-    .panel { width: min(550px, 88vw); }
-    .eyebrow { color: #ffb32e; font-size: 12px; letter-spacing: .18em; }
-    h1 { font-size: clamp(50px, 10vw, 88px); line-height: .96; margin: 32px 0 20px; letter-spacing: -.06em; text-shadow: 0 0 6px #ffb32e66, 0 0 28px #ff8c2433; }
-    .tagline { font-size: 20px; color: #c6945d; }
-    progress { width: 100%; height: 4px; accent-color: #ffb32e; margin-top: 36px; }
-    #status, .hint { color: #c6945d; font-size: 14px; line-height: 1.6; }
+    body.touch { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+    body.touch #canvas { width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)) !important; height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important; }
+    #loader { width: min(700px, 80vw); }
+    #loader-track { --progress: 0; position: relative; height: 40px; }
+    #loader-percent { padding-top: 20px; color: #ffb32e; font-size: 24px; text-align: center; font-variant-numeric: tabular-nums; }
+    #loader-car { position: absolute; bottom: 4px; left: calc(var(--progress) * (100% - 100px)); width: 100px; height: 36px; overflow: visible; filter: drop-shadow(0 0 4px #ffb32e66); transition: left .25s linear; }
+    #loader-flame { transform-box: fill-box; transform-origin: right center; animation: loader-flame .09s steps(2) infinite alternate; }
+    @keyframes loader-flame { from { transform: scaleX(.82); } to { transform: scaleX(1); } }
+    @media (prefers-reduced-motion: reduce) { #loader-flame { animation: none; } #loader-car { transition: none; } }
+    #launch-error { position: absolute; bottom: 12%; width: min(550px, 88vw); text-align: center; }
+    #launch-error[hidden] { display: none; }
     kbd { color: #ffb32e; border: 1px solid #69431f; border-radius: 2px; padding: 3px 7px; font: inherit; }
     a, button { color: #ffb32e; }
     button { background: #39220e; border: 1px solid #ffb32e; padding: 12px 20px; border-radius: 2px; font: inherit; cursor: pointer; }
     #error { color: #ff8c24; white-space: pre-wrap; }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); }
-    @media (max-height: 500px) and (orientation: landscape) {
-      .panel { width: min(700px, 88vw); }
-      h1 { font-size: 42px; margin: 10px 0; }
-      h1 br { display: none; }
-      .tagline { margin: 8px 0; font-size: 16px; }
-      progress { margin-top: 8px; }
-      #status, .hint { margin: 6px 0; font-size: 12px; }
-    }
   </style>
   $GODOT_HEAD_INCLUDE
 </head>
-<body>
-  <canvas id="canvas" tabindex="0" aria-label="THE LONG SHIFT game. Hold both Shift keys to skip to the next story cutscene, then release both before skipping again. Campaign starts prompt for an optional GitHub username; press Enter to play or choose Play as guest. In flight, Left Shift rotates left, Right Shift rotates right, both Shift keys thrust. In menus, Left Shift selects and Right Shift confirms.">
+<body data-build-revision="__SHIFT_BUILD_REVISION__">
+  <canvas id="canvas" tabindex="0" aria-label="THE LONG SHIFT game. During opening cards and cutscenes, use Left and Right arrows to browse scenes, Space for the next scene, or hold Escape to skip the remaining sequence. The introduction asks for an optional GitHub username for your avatar. No login is required. In flight, Left Shift rotates left, Right Shift rotates right, both Shift keys thrust. Left and Right arrows or A and D also steer. In menus, arrow keys move between options, Left Shift selects the next option, and Right Shift or Enter confirms.">
     Your browser needs HTML canvas and WebGL 2 to fly this rocket.
   </canvas>
-  <section id="loading" aria-live="polite">
-    <div class="panel">
-      <p class="eyebrow">SH / FLIGHT SYSTEMS</p>
-      <h1>SHIFT<br>HAPPENS</h1>
-      <p class="tagline">Two keys. One rocket. Zero brakes.</p>
-      <progress id="progress" max="100"></progress>
-      <p id="status">Preparing your remarkably under-equipped rocket…</p>
-      <p class="hint" id="control-hint"><kbd>Left Shift</kbd> turns left. <kbd>Right Shift</kbd> turns right.<br>Hold both to thrust. Release both to coast. Disable OS Sticky Keys if prompted.</p>
-      <p class="hint" id="device-hint">Optimized for desktop; mobile is playable in landscape.<br>Progress stays in this browser. Audio starts with your first interaction.</p>
-      <p id="error" role="alert" hidden></p>
-      <button id="retry" hidden onclick="location.reload()">Retry launch</button>
+  <section id="loading">
+    <div id="loader">
+      <div id="loader-track" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <svg id="loader-car" viewBox="-48 -12 67 24" aria-hidden="true">
+          <polygon id="loader-flame" points="-20 -7 -47 0 -20 7" fill="#ff8c24" opacity=".6"/>
+          <g fill="#302010" stroke="#ffb32e" stroke-width=".9">
+            <rect x="7.2" y="-10.7" width="6.6" height="3.4"/><rect x="7.2" y="7.3" width="6.6" height="3.4"/>
+            <rect x="-14.3" y="-11.2" width="6.6" height="3.4"/><rect x="-14.3" y="7.8" width="6.6" height="3.4"/>
+            <path d="M-17.2 2.2 L-20.2 1.6 L-20.2 5.8 L-17.2 5.2 M-17.2 -5.2 L-20.2 -5.8 L-20.2 -1.6 L-17.2 -2.2" fill="none"/>
+          </g>
+          <path d="M18 0 L17.4 3.6 L15 6.6 L10 8.2 L4 7.6 L-3 7.6 L-9 8.6 L-14.5 8.4 L-17 6.2 L-17.6 0 L-17 -6.2 L-14.5 -8.4 L-9 -8.6 L-3 -7.6 L4 -7.6 L10 -8.2 L15 -6.6 L17.4 -3.6 Z" fill="#302010" stroke="#ffe1a3" stroke-width="1.25" stroke-linejoin="round"/>
+          <path d="M5.5 5.6 L8.2 3.2 L9 0 L8.2 -3.2 L5.5 -5.6 L-6 -5.4 L-7 0 L-6 5.4 Z" fill="#ffb32e1a" stroke="#ffb32e" stroke-width="1.1" stroke-linejoin="round"/>
+          <line x1="-4.5" y1="0" x2="4.5" y2="0" stroke="#ffb32e" stroke-width="1.6"/>
+          <circle cx="0.3" cy="-2.7" r="2" fill="#ffe1a3"/>
+          <line x1="-15.2" y1="-6.8" x2="-15.2" y2="6.8" stroke="#ffb32e" stroke-width="1.2" opacity=".8"/>
+          <g stroke="#ffe1a3" stroke-width="2.2" stroke-linecap="round"><line x1="-20.2" y1="3.7" x2="-33" y2="3.7"/><line x1="-20.2" y1="-3.7" x2="-33" y2="-3.7"/></g>
+        </svg>
+      </div>
+      <div id="loader-percent" aria-hidden="true">0%</div>
+    </div>
+    <div id="launch-error" hidden>
+      <p id="error" role="alert"></p>
+      <button id="retry" onclick="location.reload()">Retry launch</button>
     </div>
   </section>
   <section id="rotate" hidden role="dialog" aria-modal="true" aria-labelledby="rotate-title">
@@ -73,24 +84,28 @@
       <p>Optimized for desktop, but mobile is playable.</p>
       <p>Hold the left half to turn left, the right half to turn right.<br>Hold both halves to thrust. Release to coast.</p>
     </div>
+    <small id="rotate-build-version" class="overlay-build-version"></small>
   </section>
   <nav id="touch-bar" hidden aria-label="Touch controls">
     <p id="touch-help">Hold left 50% to turn left / right 50% to turn right.<br>Hold both halves to thrust. Release both to coast.</p>
     <button id="touch-name" type="button" hidden>Enter name</button>
-    <button id="touch-back" type="button">Back</button>
-    <button id="touch-fullscreen" type="button" aria-pressed="false">Fullscreen</button>
+    <button id="touch-fullscreen" type="button" aria-label="Enter fullscreen" title="Enter fullscreen" aria-pressed="false">⛶</button>
   </nav>
   <section id="username-editor" hidden role="dialog" aria-modal="true" aria-labelledby="username-label">
     <form id="username-form">
-      <label id="username-label" for="username-input">Pilot username</label>
+      <label id="username-label" for="username-input">GitHub username</label>
       <div class="username-field">
-        <span id="username-prefix" aria-hidden="true">@</span>
-        <input id="username-input" type="text" placeholder="github-username"
-          autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go">
+        <svg id="username-github-mark" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"/></svg>
+        <div class="username-input-group">
+          <span id="username-prefix" aria-hidden="true">@</span>
+          <input id="username-input" type="text" placeholder="username"
+            autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go">
+        </div>
       </div>
       <button type="submit">Play</button>
       <p class="hint">Name and avatar lookup are optional. Close this field to choose guest play.</p>
     </form>
+    <small id="username-build-version" class="overlay-build-version"></small>
   </section>
   <p class="sr-only">A two-button arcade game with tappable menus. Losing focus safely pauses play.</p>
   <script>
@@ -102,21 +117,26 @@
     const rotate = document.getElementById('rotate');
     const touchBar = document.getElementById('touch-bar');
     const touchHelp = document.getElementById('touch-help');
-    const touchBack = document.getElementById('touch-back');
     const touchName = document.getElementById('touch-name');
     const touchFullscreen = document.getElementById('touch-fullscreen');
     const usernameEditor = document.getElementById('username-editor');
     const usernameInput = document.getElementById('username-input');
+    window.shiftHappensSetBuildVersion = revision => {
+      for (const label of document.querySelectorAll('.overlay-build-version')) label.textContent = `BUILD ${revision}`;
+    };
+    const packagedRevision = document.body.dataset.buildRevision;
+    if (packagedRevision && !packagedRevision.startsWith('__')) window.shiftHappensSetBuildVersion(packagedRevision);
     const gameCanvas = document.getElementById('canvas');
     let usernameEditable = false;
     function closeUsernameEditor() {
       usernameInput.blur();
       usernameEditor.hidden = true;
     }
-    window.shiftHappensSetUsername = (value, editable) => {
+    window.shiftHappensSetUsername = (value, editable, returnOnly = false) => {
       if (usernameInput.value !== value) usernameInput.value = value;
       usernameEditable = editable;
       touchName.disabled = !editable;
+      document.querySelector('#username-form button[type="submit"]').textContent = returnOnly ? 'Save' : 'Play';
       if (!editable) closeUsernameEditor();
     };
     window.shiftHappensEditUsername = () => {
@@ -127,9 +147,16 @@
       usernameInput.focus();
       usernameInput.select();
     };
+    function cleanUsername(value) {
+      let cleaned = '';
+      for (const character of value) {
+        if (/^[a-zA-Z0-9-]$/.test(character)) cleaned += character;
+      }
+      return cleaned.slice(0, 39);
+    }
     usernameInput.addEventListener('input', () => {
-      const caret = usernameInput.value.slice(0, usernameInput.selectionStart).replace(/[^a-zA-Z0-9-]/g, '').length;
-      const cleaned = usernameInput.value.replace(/[^a-zA-Z0-9-]/g, '').slice(0, 39);
+      const caret = cleanUsername(usernameInput.value.slice(0, usernameInput.selectionStart)).length;
+      const cleaned = cleanUsername(usernameInput.value);
       if (usernameInput.value !== cleaned) {
         usernameInput.value = cleaned;
         usernameInput.setSelectionRange(Math.min(caret, cleaned.length), Math.min(caret, cleaned.length));
@@ -161,11 +188,9 @@
       document.documentElement.webkitRequestFullscreen;
     touchFullscreen.disabled = !requestFullscreen ||
       (document.fullscreenEnabled ?? document.webkitFullscreenEnabled) === false;
-    if (touchFullscreen.disabled) {
-      touchFullscreen.textContent = 'No fullscreen';
-      touchFullscreen.title = 'Fullscreen is unavailable in this browser or embed. Play in landscape without it.';
-    }
-    touchFullscreen.addEventListener('click', async () => {
+    touchFullscreen.hidden = touchFullscreen.disabled;
+    let fullscreenAttempted = false;
+    const toggleFullscreen = async () => {
       try {
         window.shiftHappensClearTouch();
         if (fullscreenElement()) {
@@ -175,20 +200,23 @@
             document.documentElement.webkitRequestFullscreen).call(document.documentElement);
         }
       } catch {
+        touchFullscreen.title = 'Fullscreen unavailable in this browser or embed. Landscape play still works.';
         if (!touchHelp.textContent.includes('Fullscreen unavailable')) {
           touchHelp.textContent += '\nFullscreen unavailable. Landscape play still works.';
         }
       }
-    });
+    };
+    touchFullscreen.addEventListener('click', toggleFullscreen);
     const updateFullscreen = () => {
       const active = !!fullscreenElement();
-      touchFullscreen.textContent = active ? 'Exit full' : 'Fullscreen';
+      touchFullscreen.title = active ? 'Exit fullscreen' : 'Enter fullscreen';
+      touchFullscreen.setAttribute('aria-label', touchFullscreen.title);
       touchFullscreen.setAttribute('aria-pressed', String(active));
       window.shiftHappensOrientation();
     };
     document.addEventListener('fullscreenchange', updateFullscreen);
     document.addEventListener('webkitfullscreenchange', updateFullscreen);
-    const flightHelp = 'Hold left 50% to turn left / right 50% to turn right.\nHold both halves to thrust. Release both to coast.';
+    const flightHelp = 'Hold left 50% to turn left / right 50% to turn right.\nHold both halves to thrust. Release both to coast. Tap II in the HUD to pause.';
     function updateTouchButtons() {
       for (let side = 0; side < 2; side++) {
         const down = [...touchPointers.values()].includes(side);
@@ -204,16 +232,23 @@
     };
     window.shiftHappensSetScreen = screen => {
       gameScreen = screen;
+      const gameplay = ['game', 'finale', 'return_broadcast'].includes(screen);
+      if (window.shiftHappensGameplay !== gameplay) window.shiftHappensResetKeys?.();
+      window.shiftHappensGameplay = gameplay;
+      touchBar.hidden = !window.shiftHappensTouch || screen === 'return_broadcast';
+      if (screen === 'pilot') window.shiftHappensSuspend?.();
       window.shiftHappensClearTouch();
       touchName.hidden = screen !== 'pilot';
+      touchFullscreen.hidden = touchFullscreen.disabled || ['boot', 'game', 'startup', 'finale', 'return_broadcast'].includes(screen);
       if (screen !== 'pilot') closeUsernameEditor();
       touchHelp.textContent = screen === 'game' ? flightHelp :
-        screen === 'startup' ? 'Hold both halves to skip one scene. Release before skipping again.' :
+        screen === 'boot' ? 'Opening credits: please wait for the title.' :
+        screen === 'startup' ? 'Left / Right: browse scenes. Space: next scene. Hold Esc: skip intro. On touch, tap Next Scene or Skip.' :
         screen === 'finale' ? 'Hold the left / right half to lean the rocket. Land it straight.' :
+        screen === 'return_broadcast' ? 'Closing news broadcast. Returns automatically.' :
         screen === 'attract' ? 'Tap the left / right half to browse flights.' :
-        screen === 'pilot' ? 'Enter a username to play, or choose Play as guest.' :
-        'Optimized for desktop; mobile is playable. Tap menu buttons. Tap Back to return.';
-      touchBack.textContent = screen === 'game' ? 'Pause' : screen === 'startup' || screen === 'finale' ? 'Skip' : 'Back';
+        screen === 'pilot' ? 'Choose an optional username, or keep playing as Starman.' :
+        'Optimized for desktop; mobile is playable. Tap menu buttons to navigate.';
     };
     window.shiftHappensOrientation = () => {
       const portrait = window.shiftHappensTouch && usernameEditor.hidden &&
@@ -228,18 +263,19 @@
     if (window.shiftHappensTouch) {
       document.body.classList.add('touch');
       touchBar.hidden = false;
-      document.getElementById('control-hint').textContent = flightHelp;
-      document.getElementById('device-hint').textContent =
-        'Optimized for desktop; mobile is playable in landscape. Fullscreen is optional and depends on your browser / embed. Progress stays in this browser.';
-      gameCanvas.setAttribute('aria-label', 'THE LONG SHIFT game. Hold the left 50% of the screen to turn left, the right 50% to turn right, both halves to thrust. Release both to coast. Tap menu buttons. Use Pause or Back below the game.');
-      new ResizeObserver(() => {
-        document.body.style.setProperty('--touch-bar-height', `${touchBar.getBoundingClientRect().height}px`);
-      }).observe(touchBar);
+      gameCanvas.setAttribute('aria-label', 'THE LONG SHIFT game. Hold the left 50% of the screen to turn left, the right 50% to turn right, both halves to thrust. Release both to coast. Tap menu buttons. Tap II in the HUD to pause. Fullscreen starts on your first title-screen tap when supported.');
     }
     const sideAt = event => event.clientX < innerWidth / 2 ? 0 : 1;
     gameCanvas.addEventListener('pointerdown', event => {
+      if (event.pointerType === 'touch' && gameScreen === 'title' && window.shiftHappensInput &&
+          window.shiftHappensTouch && !fullscreenAttempted && !touchFullscreen.disabled) {
+        fullscreenAttempted = true;
+        if (!fullscreenElement()) toggleFullscreen();
+      }
       if (event.pointerType !== 'touch' || rotate.hidden === false ||
-          !['game', 'startup', 'attract'].includes(gameScreen) || !window.shiftHappensTouchChanged) return;
+          !['game', 'attract'].includes(gameScreen) || !window.shiftHappensTouchChanged) return;
+      const bounds = gameCanvas.getBoundingClientRect();
+      if (gameScreen === 'game' && event.clientY < bounds.top + bounds.height * 0.15) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       gameCanvas.setPointerCapture(event.pointerId);
@@ -262,10 +298,6 @@
         updateTouchButtons();
       }, true);
     }
-    touchBack.addEventListener('click', () => {
-      window.shiftHappensClearTouch();
-      window.shiftHappensInput?.(4, false);
-    });
     window.addEventListener('blur', window.shiftHappensClearTouch);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) window.shiftHappensClearTouch();
@@ -278,15 +310,19 @@
     const config = $GODOT_CONFIG;
     const engine = new Engine(config);
     const loading = document.getElementById('loading');
-    const status = document.getElementById('status');
-    const progress = document.getElementById('progress');
+    const loaderTrack = document.getElementById('loader-track');
+    const loaderPercent = document.getElementById('loader-percent');
+    // The roadster's nose reaches the far right exactly at 100%.
+    function setLoadProgress(fraction) {
+      const percent = Math.floor(Math.min(Math.max(fraction, 0), 1) * 100);
+      loaderTrack.style.setProperty('--progress', percent / 100);
+      loaderTrack.setAttribute('aria-valuenow', percent);
+      loaderPercent.textContent = `${percent}%`;
+    }
     const canvas = document.getElementById('canvas');
     function failed(error) {
-      status.textContent = 'Launch interrupted.';
-      const message = document.getElementById('error');
-      message.hidden = false;
-      message.textContent = String(error) + '\nTry a current browser with WebGL 2 enabled.';
-      document.getElementById('retry').hidden = false;
+      document.getElementById('error').textContent = 'Launch interrupted.\n' + String(error) + '\nTry a current browser with WebGL 2 enabled.';
+      document.getElementById('launch-error').hidden = false;
       loading.hidden = false;
       console.error(error);
     }
@@ -297,14 +333,14 @@
       engine.startGame({
         canvas,
         onProgress(current, total) {
-          if (total > 0) {
-            progress.value = current / total * 100;
-            status.textContent = `Loading flight systems / ${Math.round(progress.value)}%`;
-          }
+          if (total > 0) setLoadProgress(current / total);
         }
       }).then(() => {
-        loading.hidden = true;
-        canvas.focus();
+        setLoadProgress(1);
+        setTimeout(() => {
+          loading.hidden = true;
+          canvas.focus();
+        }, 250);
       }).catch(failed);
     }
   </script>

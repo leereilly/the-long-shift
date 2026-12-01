@@ -108,15 +108,17 @@ class MediaLoopTests(unittest.TestCase):
             self.assertEqual(info["seconds"], 0.8)
             self.assertEqual(info["width"] * 5, info["height"] * 8)
 
-    def test_preserved_gauntlet_is_not_reencoded_when_already_small_enough(self):
+    def test_matching_gifs_share_the_widest_size_that_fits_every_loop(self):
+        rng = random.Random(1982)
+        busy = [Image.frombytes("RGB", (640, 400), rng.randbytes(640 * 400 * 3)) for _ in range(24)]
+        calm = [self.frames[index % 2].resize((640, 400)) for index in range(24)]
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "moving-gauntlet.gif"
-            action.encode_gif([self.frames[index % 2] for index in range(12)], path)
-            original = path.read_bytes()
-            info = action.fit_existing_gif(path)
-            self.assertEqual(path.read_bytes(), original)
-            self.assertEqual(info["frames"], 12)
-            self.assertEqual(info["seconds"], 0.4)
+            infos = action.encode_matching([(busy, Path(directory) / "busy.gif"),
+                                            (calm, Path(directory) / "calm.gif")])
+            self.assertEqual(infos[0]["width"], infos[1]["width"])
+            self.assertEqual(infos[0]["height"], infos[1]["height"])
+            self.assertLess(infos[1]["width"], 640)
+            self.assertTrue(all(info["bytes"] < 3_000_000 for info in infos))
 
     def test_record_reuses_frames_without_overwriting_source_pngs(self):
         metrics = {"minimum_clearance": 8, "near_misses": 3, "vertical_travel": 300,
@@ -154,6 +156,36 @@ class MediaLoopTests(unittest.TestCase):
                              ("loop_position_error", 100)):
             with self.subTest(field=field), self.assertRaises(RuntimeError):
                 action.validate_motion({**metrics, field: value})
+
+    def test_full_refresh_rebuilds_gauntlet_from_current_frames(self):
+        metrics = {"minimum_clearance": 8, "near_misses": 3, "vertical_travel": 300,
+                   "drift_fraction": 0.65, "turning_fraction": 0.4, "minimum_speed": 220,
+                   "loop_position_error": 4}
+        take = {"name": "moving-gauntlet", "metrics": metrics,
+                "period_frames": 8, "overlap_frames": 4}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            work = root / "build/remade-gif-frames"
+            source = work / take["name"]
+            source.mkdir(parents=True)
+            for index in range(12):
+                self.frames[index % 2].save(source / f"{index:04d}.png")
+            (work / "captures.json").write_text(json.dumps([take]))
+            output = root / "marketing/gameplay"
+            output.mkdir(parents=True)
+            path = output / "moving-gauntlet.gif"
+            old_frames = [Image.new("RGB", (8, 8), (80 + index % 2 * 10, 0, 0))
+                          for index in range(12)]
+            info = action.encode_gif(old_frames, path)
+            original = path.read_bytes()
+            (output / "action-gifs.json").write_text(json.dumps({"files": [
+                {"file": path.name, **info, "capture": take}]}))
+            with patch.object(action, "ROOT", root), patch.object(action, "OUTPUT", output), \
+                    patch.object(action, "update_manifest"):
+                action.record(reuse_captures=True, refresh_gauntlet=True)
+            self.assertNotEqual(path.read_bytes(), original)
+            with Image.open(path) as image:
+                self.assertEqual(image.n_frames, take["period_frames"])
 
 
 if __name__ == "__main__":

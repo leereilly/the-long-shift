@@ -6,11 +6,13 @@ signal signal_glitch(strength: float)
 const CONTENT_SIZE := Vector2(1440, 900)
 const HISTORY_SHADER := preload("res://scripts/crt_history.gdshader")
 const DISPLAY_SHADER := preload("res://scripts/crt.gdshader")
+const BUILD_VERSION := preload("res://scripts/build_version.gd")
 
 var source: SubViewport
 var effects_source: SubViewport
 var effects_canvas: Node2D
 var output: TextureRect
+var version_label: Label
 var material_crt: ShaderMaterial
 var buffers: Array[SubViewport] = []
 var history_materials: Array[ShaderMaterial] = []
@@ -84,6 +86,27 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	output.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var revision: String = BUILD_VERSION.revision()
+	version_label = Label.new()
+	version_label.name = "BuildVersion"
+	version_label.text = "BUILD " + revision
+	version_label.accessibility_name = "Build version " + revision
+	version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	version_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	version_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	version_label.add_theme_font_override("font", VectorFont.font())
+	version_label.add_theme_font_size_override("font_size", 14)
+	add_child(version_label)
+	version_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	version_label.offset_left = -220
+	version_label.offset_top = -34
+	version_label.offset_right = -24
+	version_label.offset_bottom = -12
+	_update_version_color()
+	if OS.has_feature("web"):
+		var window := JavaScriptBridge.get_interface("window")
+		if window.shiftHappensSetBuildVersion != null:
+			window.shiftHappensSetBuildVersion(revision)
 	resized.connect(_resize_buffers)
 	_resize_buffers()
 	RenderingServer.frame_pre_draw.connect(_prepare_frame)
@@ -107,6 +130,7 @@ func _resize_buffers() -> void:
 func apply_settings(values: Dictionary) -> void:
 	settings = values.duplicate()
 	var palette := FlightPalette.new(str(settings.get("color_scheme", "defaultamber")))
+	_update_version_color()
 	var amber := palette.id == "defaultamber"
 	material_crt.set_shader_parameter("monochrome_enabled", not amber)
 	material_crt.set_shader_parameter("monochrome_color", palette.primary)
@@ -130,6 +154,11 @@ func apply_settings(values: Dictionary) -> void:
 	_reset_interference()
 	reset_history()
 
+func _update_version_color() -> void:
+	if is_instance_valid(version_label):
+		var palette := FlightPalette.new(str(settings.get("color_scheme", "defaultamber")))
+		version_label.add_theme_color_override("font_color", Color(palette.color("#c6945d"), 0.7))
+
 func set_burn_texture(texture: Texture2D) -> void:
 	material_crt.set_shader_parameter("burn_texture", texture if texture != null else _empty)
 
@@ -140,6 +169,7 @@ func set_screen(next: String) -> void:
 	reset_history()
 
 func _update_mode() -> void:
+	material_crt.set_shader_parameter("monochrome_enabled", active_screen != "boot" and settings.get("color_scheme", "defaultamber") != "defaultamber")
 	effects_enabled = not settings.get("contrast", false) and active_screen not in ["settings", "crt", "audio"]
 	var animated: bool = effects_enabled and active_screen == "game" and not settings.get("reduced_motion", false)
 	history_enabled = animated and bool(settings.persistence_enabled) and float(settings.trail_intensity) > 0.0
@@ -153,7 +183,7 @@ func _update_mode() -> void:
 	effects_source.render_target_update_mode = SubViewport.UPDATE_ALWAYS if hdr_effects else SubViewport.UPDATE_DISABLED
 	effects_canvas.queue_redraw()
 	# Keep ghost text off the clean title and flight instruments without editing preferences.
-	material_crt.set_shader_parameter("burn_in", 0.0 if active_screen in ["game", "title"] else settings.burn_in)
+	material_crt.set_shader_parameter("burn_in", 0.0 if active_screen in ["boot", "game", "title"] else settings.burn_in)
 	if not animated:
 		material_crt.set_shader_parameter("motion_vector", Vector2.ZERO)
 

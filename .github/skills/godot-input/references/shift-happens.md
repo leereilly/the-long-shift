@@ -45,6 +45,3 @@ and clears input on blur/visibility changes. Text entry has separate ownership.
 Test real events on each affected platform after testing helper functions.
 Avoid replacing the established adapter with generic InputMap actions unless
 the task explicitly changes the control contract.
-
-For an explicitly requested NES change, use `NES/README.md` and the NES tests:
-its B/A controller mapping is a separate adapter, not a Godot keyboard mapping.

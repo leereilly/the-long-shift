@@ -15,9 +15,15 @@ ANIMATION_SPEC = importlib.util.spec_from_file_location(
 )
 animation = importlib.util.module_from_spec(ANIMATION_SPEC)
 ANIMATION_SPEC.loader.exec_module(animation)
+QUOTE_SPEC = importlib.util.spec_from_file_location("quotes", ROOT / "tools/make_quote_cards.py")
+quotes = importlib.util.module_from_spec(QUOTE_SPEC)
+QUOTE_SPEC.loader.exec_module(quotes)
 ACTOR_SPEC = importlib.util.spec_from_file_location("actors", ROOT / "tools/generate_actor_guide.py")
 actors = importlib.util.module_from_spec(ACTOR_SPEC)
 ACTOR_SPEC.loader.exec_module(actors)
+THEME_SPEC = importlib.util.spec_from_file_location("theme_gifs", ROOT / "tools/make_theme_gifs.py")
+theme_gifs = importlib.util.module_from_spec(THEME_SPEC)
+THEME_SPEC.loader.exec_module(theme_gifs)
 
 
 class MarketingTests(unittest.TestCase):
@@ -72,18 +78,53 @@ class MarketingTests(unittest.TestCase):
             bounds = animation.ship_frame(index / animation.FRAMES, 1).getbbox()
             self.assertGreater(bounds[0], 382)
             self.assertLess(bounds[2], 455)
-            self.assertGreater(bounds[1], 25)
-            self.assertLess(bounds[3], 110)
+            self.assertGreater(bounds[1], 135)
+            self.assertLess(bounds[3], 202)
 
-    def test_aft_side_jets_turn_the_nose_toward_the_firing_side(self):
+    def test_ship_does_not_cover_the_current_wordmark(self):
+        with Image.open(marketing.OUTPUT / "logo-3840.png") as original:
+            logo = original.convert("RGBA")
+        for index in range(animation.FRAMES):
+            animation.render_frame(logo, index / animation.FRAMES, 540)
+
+    def test_bow_jets_push_the_nose_away_from_the_firing_side(self):
         def nose_x(phase):
             alpha = animation.ship_frame(phase, 4).getchannel("A")
             top = alpha.getbbox()[1]
             nose = alpha.crop((0, top, alpha.width, top + 1)).getbbox()
             return (nose[0] + nose[2] - 1) / 2
 
-        for phase, direction in ((0.25, -1), (0.75, 1)):
-            self.assertGreater((nose_x(phase + 0.1) - nose_x(phase - 0.1)) * direction, 0)
+        self.assertGreater(animation.TURN_JET_AHEAD, max(x for x, _ in animation.WHEELS))
+        for phase in (0.25, 0.75):
+            firing = 1 if animation.jet_power(phase, 1) > animation.jet_power(phase, -1) else -1
+            self.assertLess((nose_x(phase + 0.1) - nose_x(phase - 0.1)) * firing, 0)
+
+    def test_animated_svg_values_close_the_loop(self):
+        import re
+
+        svg = animation.animated_svg()
+        animations = re.findall(r'values="([^"]+)"', svg)
+        self.assertGreater(len(animations), 2)
+        for values in animations:
+            samples = values.split(";")
+            self.assertEqual(len(samples), animation.FRAMES + 1)
+            self.assertEqual(samples[0], samples[-1])
+
+    def test_quote_cards_fit_every_size_and_reject_overlong_quotes(self):
+        quote = "Two keys and no brakes. I kept saying one more flight until the sun came up."
+        for size in quotes.SIZES.values():
+            card = quotes.card(size, quote, "A Player", "itch.io comments")
+            self.assertEqual(card.size, size)
+            blank = quotes.card(size)
+            changed = ImageChops.difference(card, blank).getbbox()
+            self.assertGreater(changed[0], 30)
+            self.assertLess(changed[2], size[0] - 30)
+        with self.assertRaises(ValueError):
+            quotes.card(quotes.SIZES["social"], "word " * 400)
+
+    def test_theme_gifs_cover_every_colour_scheme_within_budget(self):
+        self.assertEqual(len(theme_gifs.scheme_ids()), 12)
+        self.assertEqual(theme_gifs.check(theme_ids=theme_gifs.scheme_ids()), [])
 
 
 if __name__ == "__main__":

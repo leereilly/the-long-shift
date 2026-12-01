@@ -274,6 +274,8 @@ func _run() -> void:
 	game.set_process_unhandled_input(false)
 	for setting in ["hdr_enabled", "noise_enabled", "tear_enabled", "hold_enabled", "jitter_enabled", "scan_instability_enabled"]:
 		game.progress.data.settings[setting] = false
+	game.progress.data.settings.color_scheme = "defaultamber"
+	game._apply_color_scheme()
 	game.ui.apply_display_settings(game.progress.data.settings)
 	var reports: Array[Dictionary] = []
 	for take: Dictionary in plan:

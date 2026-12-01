@@ -44,8 +44,9 @@ class ActorCanvas:
 		draw_set_transform(Vector2(160, 100), 0, Vector2.ONE * 2.2)
 		match kind:
 			"player":
+				draw_set_transform(Vector2(196, 100), 0, Vector2.ONE * 1.6)
 				_draw_rocket(Vector2(0, 3 * sin(TAU * phase)), 0.2 * sin(TAU * phase), 1.3, true,
-					-1 if sin(TAU * phase) < 0 else 1, 1)
+					-1 if sin(TAU * phase) < 0 else 1, 1, VectorArt.MAX_BANK * sin(TAU * phase))
 			"ghost":
 				world.elapsed = 0
 				var heading := 0.2 * sin(TAU * phase)
@@ -139,7 +140,7 @@ class ActorCanvas:
 				_draw_pad(Vector2.ZERO, color if kind == "delivery" else AMBER.lerp(PHOSPHOR,
 					0.1 * (0.5 + 0.5 * sin(TAU * phase))), 30, "", kind == "delivery")
 			"exit":
-				draw_set_transform(Vector2(160, 100), 0, Vector2.ONE * 1.35)
+				draw_set_transform(Vector2(160, 100))
 				world.level.exit = Vector2.ZERO
 				world.level.stars = [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
 				world.stars_taken = [true, true, true]

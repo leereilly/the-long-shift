@@ -132,7 +132,7 @@ def write_markup(image_base="../actors"):
     preview = markup(".")
     (OUTPUT / "index.html").write_text(
         '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-        '<title>SHIFT HAPPENS field guide</title><style>'
+        '<title>THE LONG SHIFT field guide</title><style>'
         'body{background:#120b08;color:#ffe1a3;font:16px/1.55 monospace;max-width:850px;margin:40px auto;padding:0 18px}'
         'h2,h3,strong{color:#ffb32e}table{width:100%;border-collapse:collapse}'
         'td{text-align:left;vertical-align:middle;padding:14px 10px;border-bottom:1px solid #39220e}'

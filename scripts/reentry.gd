@@ -10,36 +10,27 @@ const DOCK_SECONDS := 6.4
 const ORBIT_SECONDS := 8.5
 const OUTCOME_MIN := 2.0
 const OUTCOME_SECONDS := 16.0
+const LANDED_OUTCOME_SECONDS := 5.0
+const BROADCAST_SECONDS := 10.0
+const RETURN_ANCHOR := preload("res://assets/story/good-news.png")
+const CRASH_ANCHOR := preload("res://assets/story/bad-news.png")
+const RETURN_HEADLINE := "STARMAN RETURNS HOME AND IS FINALLY UNMASKED"
+const CRASH_HEADLINE := "STARMAN'S RETURN ENDS IN A ROCKET CRASH"
+const RETURN_STOCKS := "TESLOP $342 +12%   SPACEFLEX $277 +8%   STARLEAK $198 +6%"
+const CRASH_STOCKS := "TESLOP $342 -12%   SPACEFLEX $277 -8%   STARLEAK $198 -6%"
 const SKIP_HOLD := 0.8
 const SCALE := 2.2
 const AXIS := Vector2(720, 470)
 const GROUND := 800.0
 const ROCKET_SIZE := 0.87
+const GRIP_STAGGER := 0.13
+const GRIP_CONTACT := 0.90 # First fingertip seats; the others follow in order.
 const BURN_ALTITUDE := 1200.0
-const DIALOG_SECONDS := 4.4
-const DIALOG_GAP := 1.3
-const HULL := [Vector2(0, -90), Vector2(6, -84), Vector2(11, -72), Vector2(15, -58), Vector2(17, -42),
+const HULL := [Vector2(0, -92), Vector2(8, -89), Vector2(15, -82), Vector2(19, -72), Vector2(19, -62),
+	Vector2(17, -58), Vector2(17, -42),
 	Vector2(17, 84), Vector2(14, 90)]
 const FORE_FLAP := [Vector2(17, -52), Vector2(29, -40), Vector2(29, -22), Vector2(17, -18)]
 const AFT_FLAP := [Vector2(17, 38), Vector2(33, 56), Vector2(33, 86), Vector2(17, 86)]
-const DIALOGS := [
-	["TESLOP OS", "Re-entry is a Premium Connectivity feature.\nYour free trial has started.", ["OK", "ALSO OK"]],
-	["WEATHER", "Wind detected.\nHave you tried asking it to stop?", ["ASK NICELY", "ASK LOUDLY"]],
-	["UPDATE AVAILABLE", "Landing Legs 2.0 is ready to install.\nLegs not included. That is what the tower is for.", ["LATER", "MUCH LATER"]],
-	["REMINDER", "The pointy end goes up.\nThe flamey end goes down.", ["NOTED"]],
-	["WARRANTY", "Your extended warranty does not cover atmospheres.", ["OF COURSE"]],
-	["AUTOPILOT", "Autopilot is not engaged. Autopilot was never engaged.\nAutopilot is a feeling.", ["HOLD ME"]],
-	["FEEDBACK", "Rate your re-entry so far!\nResponses will be incinerated.", ["5 STARS", "3 STARS"]],
-	["MISSION CONTROL", "We are all very calm down here.\nPlease ignore the screaming.", ["ROGER"]],
-	["GROUND CREW", "Could you land a bit more... straight-ish?\nThe photographers are here.", ["TRYING"]],
-	["PARKING", "You have been falling for free.\nTower parking is 48 bucks an hour.", ["VALIDATE"]],
-	["CUSTOMS", "One (1) roadster detected on the hull.\nAnything to declare?", ["NO", "A MANNEQUIN"]],
-	["STARMAN", "Are we there yet?", ["NO", "STILL NO"]],
-	["HEAT SHIELD", "Tiles remaining: most.", ["FINE"]],
-	["TERMS OF SERVICE", "By continuing to fall you accept the updated terms.", ["ACCEPT", "ACCEPT FASTER"]],
-]
-const TILT_DIALOG := ["TILT WARNING", "The horizon is not supposed to do that.", ["I KNOW"]]
-const DRIFT_DIALOG := ["NAVIGATION", "You are leaving the catch zone.\nMake a U-turn where possible.", ["U-TURN"]]
 const WIND_WORDS := ["RIGHT", "DOWN-RIGHT", "DOWN", "DOWN-LEFT", "LEFT", "UP-LEFT", "UP", "UP-RIGHT"]
 
 var INK := Color("#120b08")
@@ -53,20 +44,23 @@ var reduced_motion := false
 var touch_controls := false
 var shake_scale := 1.0
 var course_seed := 0
+var pilot_login := ""
+var pilot_avatar: Texture2D
+var broadcast_crt_enabled := true
+var themes_newly_unlocked := false
+var boost_settings := BoostBindings.DEFAULTS.duplicate()
 var sim: ReentryDescent
 var stage := "dock"
 var clock := 0.0
 var visual_time := 0.0
 var suspended := false
-var dialog: Dictionary = {}
 var _left := false
 var _right := false
 var _held := 0.0
 var _skip_latched := false
-var _dialog_wait := 2.2
-var _dialog_side := 0
-var _deck: Array = []
-var _warned: Dictionary = {}
+var _space_down := false
+var _escape_down := false
+var _escape_held := 0.0
 var _cues: Dictionary = {}
 var _stars: Array[Dictionary] = []
 var _sparks: Array[Dictionary] = []
@@ -75,12 +69,22 @@ var _shake := 0.0
 var _burning := false
 var _burn_age := 99.0
 var _rng := RandomNumberGenerator.new()
+var _broadcast: FlightBroadcast
+var _landing_logo: TextureRect
+var _broadcast_page: Control
+var _helmet: PilotHelmet
+var _theme_notice: Control
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	prepare()
+	_landing_logo = FlightBroadcast.make_news_logo(palette)
+	_landing_logo.position = Vector2(52, 819)
+	_landing_logo.size = Vector2(182, 62)
+	_landing_logo.hide()
+	add_child(_landing_logo)
 
 # Builds the landing for course_seed. Runs once; _ready calls it when the tree does.
 func prepare() -> void:
@@ -92,12 +96,6 @@ func prepare() -> void:
 		_stars.append({"position": Vector2(_rng.randf_range(0, 1440), _rng.randf_range(0, 900)),
 			"depth": _rng.randf_range(0.04, 0.3), "size": _rng.randf_range(0.6, 1.9),
 			"alpha": _rng.randf_range(0.2, 0.9), "phase": _rng.randf() * TAU})
-	_deck = DIALOGS.duplicate()
-	for i in range(_deck.size() - 1, 0, -1):
-		var j := _rng.randi_range(0, i)
-		var swap: Array = _deck[i]
-		_deck[i] = _deck[j]
-		_deck[j] = swap
 
 func apply_palette(value: FlightPalette) -> void:
 	palette = value
@@ -106,6 +104,8 @@ func apply_palette(value: FlightPalette) -> void:
 	TEXT = palette.color("#ffe1a3")
 	MUTED = palette.color("#c6945d")
 	ORANGE = palette.hazard
+	if is_instance_valid(_landing_logo):
+		_landing_logo.material = palette.artwork_material()
 
 func _process(dt: float) -> void:
 	advance(minf(dt, 0.05))
@@ -116,7 +116,65 @@ func _physics_process(dt: float) -> void:
 
 # --- Input ---
 
+func space_changed(down: bool) -> void:
+	var pressed := down and not _space_down
+	_space_down = down
+	if not pressed:
+		return
+	if stage in ["dock", "orbit"]:
+		_next()
+	elif stage == "outcome":
+		_continue_outcome()
+	elif stage == "theme_notice":
+		_acknowledge_theme_notice()
+	elif stage == "broadcast":
+		_finish_broadcast()
+
+func navigate_scene(direction: int) -> void:
+	if direction < 0:
+		match stage:
+			"orbit":
+				stage = "dock"
+				clock = 0.0
+				_cues.clear()
+				_sparks.clear()
+			"theme_notice":
+				_remove_theme_notice()
+				_show_broadcast()
+			"broadcast":
+				_remove_broadcast()
+				stage = "outcome"
+				_landing_logo.show()
+				clock = 0.0
+				if OS.has_feature("web"):
+					JavaScriptBridge.eval("window.shiftHappensSetScreen?.('finale');")
+	elif direction > 0:
+		match stage:
+			"dock", "orbit": _next()
+			"outcome": _continue_outcome()
+			"theme_notice": _acknowledge_theme_notice()
+			"broadcast": _finish_broadcast()
+	queue_redraw()
+
+func escape_changed(down: bool) -> void:
+	_escape_down = down
+	if not down:
+		_escape_held = 0.0
+
+func skip_to_end() -> void:
+	release_keys()
+	_complete()
+
+func _cutscene_hint() -> String:
+	if _escape_held > 0.0:
+		return "HOLD ESC: SKIP FINALE / %d%%" % mini(100, roundi(_escape_held / SKIP_HOLD * 100.0))
+	if touch_controls:
+		var next := "HOLD BOTH HALVES" if stage in ["dock", "orbit"] else "TAP EITHER HALF" if stage == "outcome" else "TAP OK" if stage == "theme_notice" else "TAP CONTINUE"
+		return "%s: NEXT SCENE / TAP SKIP: SKIP FINALE" % next
+	return "LEFT / RIGHT: SCENES / SPACE: NEXT SCENE / HOLD ESC: SKIP FINALE"
+
 func shift_changed(side: int, down: bool) -> void:
+	var pressed := down and not (_left if side == 0 else _right)
 	if side == 0:
 		_left = down
 	else:
@@ -128,13 +186,20 @@ func shift_changed(side: int, down: bool) -> void:
 	if down:
 		suspended = false
 		if stage == "outcome" and clock >= OUTCOME_MIN:
-			_complete()
+			_continue_outcome()
+		elif stage == "theme_notice" and pressed:
+			_acknowledge_theme_notice()
+		elif stage == "broadcast" and clock >= OUTCOME_MIN:
+			_finish_broadcast()
 
 func release_keys() -> void:
 	_left = false
 	_right = false
 	_held = 0.0
 	_skip_latched = false
+	_space_down = false
+	_escape_down = false
+	_escape_held = 0.0
 	suspended = true
 
 # Left jet, right jet, and engine intensity for the cabinet's thruster voices.
@@ -167,6 +232,11 @@ func verdict() -> String:
 func advance(dt: float) -> void:
 	if stage == "complete":
 		return
+	if _escape_down:
+		_escape_held += dt
+		if _escape_held >= SKIP_HOLD:
+			skip_to_end()
+			return
 	visual_time += dt
 	_shake = maxf(0.0, _shake - dt * 1.8)
 	_update_sparks(dt)
@@ -191,10 +261,17 @@ func advance(dt: float) -> void:
 			_wind_scroll += Vector2(sim.wind.x, -sim.wind.y) * dt * 9.0
 			_descent_effects(dt)
 		"outcome":
+			var lock_time := GRIP_CONTACT + 3 * GRIP_STAGGER
+			if sim.landed() and clock - dt < lock_time and clock >= lock_time:
+				_sound("impact_small", 0.65, 0.8)
 			if sim.state == ReentryDescent.State.PERFECT:
 				_cue("fanfare", 0.9, "record")
-			if clock >= OUTCOME_SECONDS:
-				_complete()
+			if clock >= (LANDED_OUTCOME_SECONDS if sim.landed() else OUTCOME_SECONDS):
+				_continue_outcome()
+		"broadcast":
+			_broadcast.set_elapsed(clock)
+			if clock >= BROADCAST_SECONDS:
+				_finish_broadcast()
 
 func _cinematic(dt: float, seconds: float) -> void:
 	if _left and _right and not _skip_latched:
@@ -215,15 +292,135 @@ func _next() -> void:
 		stage = "orbit"
 	elif stage == "orbit":
 		stage = "descent"
+		_landing_logo.show()
 		_sound("level_start")
 
 func _complete() -> void:
 	if stage == "complete":
 		return
 	stage = "complete"
+	_landing_logo.hide()
 	set_process(false)
 	set_physics_process(false)
 	finished.emit()
+
+func _continue_outcome() -> void:
+	if stage != "outcome":
+		return
+	_show_broadcast()
+
+func _finish_broadcast() -> void:
+	if stage != "broadcast":
+		return
+	_remove_broadcast()
+	if not themes_newly_unlocked:
+		_complete()
+		return
+	stage = "theme_notice"
+	_landing_logo.hide()
+	clock = 0.0
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.shiftHappensSetScreen?.('finale');")
+	_theme_notice = CenterContainer.new()
+	_theme_notice.name = "ThemeNotice"
+	_theme_notice.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_theme_notice)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size.x = 860
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = INK
+	panel_style.border_color = AMBER
+	panel_style.set_border_width_all(2)
+	for edge: String in ["left", "right", "top", "bottom"]:
+		panel_style.set("content_margin_" + edge, 30)
+	panel.add_theme_stylebox_override("panel", panel_style)
+	_theme_notice.add_child(panel)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 24)
+	panel.add_child(column)
+	var message := Label.new()
+	message.name = "ThemeNoticeMessage"
+	message.text = "New themes unlocked. Change them in the main menu's settings."
+	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	message.add_theme_font_size_override("font_size", 28)
+	column.add_child(message)
+	var ok := Button.new()
+	ok.name = "ThemeNoticeOK"
+	ok.text = "OK"
+	ok.custom_minimum_size = Vector2(180, 56)
+	ok.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ok.pressed.connect(_acknowledge_theme_notice)
+	column.add_child(ok)
+	var hint := Label.new()
+	hint.text = "TAP OK" if touch_controls else "LEFT / RIGHT: SCENES    /    SHIFT / SPACE: OK    /    HOLD ESC: SKIP FINALE"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size", 15)
+	column.add_child(hint)
+
+func _remove_theme_notice() -> void:
+	if is_instance_valid(_theme_notice):
+		remove_child(_theme_notice)
+		_theme_notice.queue_free()
+		_theme_notice = null
+
+func _acknowledge_theme_notice() -> void:
+	if stage != "theme_notice":
+		return
+	_remove_theme_notice()
+	themes_newly_unlocked = false
+	_complete()
+
+func _remove_broadcast() -> void:
+	if is_instance_valid(_broadcast_page):
+		remove_child(_broadcast_page)
+		_broadcast_page.queue_free()
+		_broadcast_page = null
+	_broadcast = null
+	_helmet = null
+
+func _show_broadcast() -> void:
+	stage = "broadcast"
+	_landing_logo.hide()
+	clock = 0.0
+	var page := Control.new()
+	_broadcast_page = page
+	add_child(page)
+	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	_helmet = PilotHelmet.new()
+	_helmet.name = "NewsFeature"
+	_helmet.palette = palette
+	_helmet.avatar = pilot_avatar
+	_helmet.accessibility_name = "Starman in his astronaut helmet"
+	_broadcast = FlightBroadcast.new()
+	_broadcast.aspect_ratio = CRTDisplay.CONTENT_SIZE.aspect()
+	_broadcast.palette = palette
+	_broadcast.anchor_texture = RETURN_ANCHOR if sim.landed() else CRASH_ANCHOR
+	_broadcast.feature = _helmet
+	_broadcast.feature_on_left = true
+	_broadcast.reserve_ticker_space = true
+	_broadcast.headline = RETURN_HEADLINE if sim.landed() else CRASH_HEADLINE
+	_broadcast.ticker_followup = RETURN_STOCKS if sim.landed() else CRASH_STOCKS
+	_broadcast.ticker_followup_start = BROADCAST_SECONDS / 2.0
+	_broadcast.reduced_motion = reduced_motion
+	_broadcast.crt_enabled = broadcast_crt_enabled
+	page.add_child(_broadcast)
+	_broadcast.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.shiftHappensSetScreen?.('return_broadcast');")
+
+func _request_pilot_avatar() -> void:
+	if pilot_avatar != null or not GitHubPilot.valid_username(pilot_login):
+		return
+	# A public avatar lookup is independent of the player's name and score eligibility.
+	var lookup := GitHubPilot.new()
+	add_child(lookup)
+	lookup.avatar_updated.connect(func() -> void:
+		pilot_avatar = lookup.avatar
+		if is_instance_valid(_helmet):
+			_helmet.avatar = pilot_avatar, CONNECT_ONE_SHOT)
+	lookup.lookup(pilot_login)
 
 # One fixed step of the landing.
 func tick(dt: float) -> void:
@@ -235,43 +432,17 @@ func tick(dt: float) -> void:
 		_burn_age = 0.0
 		_shake = maxf(_shake, 0.5)
 		_sound("ignition")
-	_dialog_tick(dt)
 	if not sim.falling():
 		_resolve()
-
-func _dialog_tick(dt: float) -> void:
-	if not dialog.is_empty():
-		dialog.age = float(dialog.age) + dt
-		if float(dialog.age) >= DIALOG_SECONDS:
-			dialog = {}
-			_dialog_wait = DIALOG_GAP
-		return
-	_dialog_wait -= dt
-	if _dialog_wait > 0.0 or sim.progress > 0.93:
-		return
-	var entry: Array = []
-	if absf(sim.tilt) > deg_to_rad(20.0) and not _warned.has("tilt"):
-		_warned.tilt = true
-		entry = TILT_DIALOG
-	elif absf(sim.offset) > 70.0 and not _warned.has("drift"):
-		_warned.drift = true
-		entry = DRIFT_DIALOG
-	elif not _deck.is_empty():
-		entry = _deck.pop_back()
-	if entry.is_empty():
-		return
-	dialog = {"title": entry[0], "text": entry[1], "buttons": entry[2], "age": 0.0, "side": _dialog_side}
-	_dialog_side = 1 - _dialog_side
-	_sound("ui_nav", 1.0, 0.8)
 
 func _resolve() -> void:
 	stage = "outcome"
 	clock = 0.0
 	_cues.clear()
-	dialog = {}
 	_burning = false
 	var p := _rocket_position()
 	if sim.landed():
+		_request_pilot_avatar()
 		_shake = 0.35
 		_sound("complete" if sim.state == ReentryDescent.State.PERFECT else "delivery")
 		for i in range(26):
@@ -383,7 +554,7 @@ func _car_colors() -> Dictionary:
 
 func _draw() -> void:
 	draw_rect(Rect2(0, 0, 1440, 900), INK)
-	if sim == null:
+	if sim == null or stage in ["theme_notice", "broadcast"]:
 		return
 	var jolt := Vector2.ZERO
 	if not reduced_motion:
@@ -398,9 +569,10 @@ func _draw() -> void:
 		_draw_letterbox()
 	else:
 		_draw_hud()
-		_draw_dialog()
-		if stage != "descent":
+		if stage == "outcome":
 			_draw_outcome()
+		if stage in ["descent", "outcome"]:
+			_draw_landing_feed()
 	if stage in ["dock", "orbit"] and clock < 0.4:
 		draw_rect(Rect2(0, 0, 1440, 900), Color(INK, 1.0 - clock / 0.4))
 
@@ -558,7 +730,7 @@ func _draw_letterbox() -> void:
 	_centered(60, title, 20, MUTED)
 	_centered(852, caption, 21, TEXT)
 	var hint := "SKIPPING... %d%%" % mini(100, int(_held / SKIP_HOLD * 100)) if _held > 0.0 \
-		else FlightInterface.control_text("HOLD BOTH SHIFT KEYS TO SKIP SCENE / ESC TO SKIP THE LANDING", touch_controls)
+		else _cutscene_hint()
 	_centered(884, hint, 12, Color(MUTED, 0.7))
 
 func _draw_descent() -> void:
@@ -596,9 +768,9 @@ func _draw_descent() -> void:
 	if ground_y < 1700.0:
 		_draw_tower(ground_y, p)
 	else:
-		draw_colored_polygon(PackedVector2Array([Vector2(AXIS.x - 9, 824), Vector2(AXIS.x + 9, 824),
-			Vector2(AXIS.x, 838)]), Color(AMBER, 0.7))
-		_text(Vector2(AXIS.x + 18, 836), "TOWER / %d m DOWN" % roundi(sim.altitude), 12, Color(AMBER, 0.75))
+		draw_colored_polygon(PackedVector2Array([Vector2(AXIS.x - 9, 796), Vector2(AXIS.x + 9, 796),
+			Vector2(AXIS.x, 810)]), Color(AMBER, 0.7))
+		_text(Vector2(AXIS.x + 18, 808), "TOWER / %d m DOWN" % roundi(sim.altitude), 12, Color(AMBER, 0.75))
 	var wrecked := sim.state == ReentryDescent.State.WRECKED
 	if not wrecked:
 		if stage == "descent" and not _burning and sim.progress < 0.42:
@@ -664,6 +836,33 @@ func _draw_arms(ground_y: float, p: Vector2, front: bool) -> void:
 		draw_rect(Rect2(from - 10, y - 30, 14, 52), TEXT, false, 1.4)
 		if closed:
 			draw_circle(Vector2(p.x, y), 4.0, AMBER)
+			_draw_catch_grip(p, Vector2(from, y + 15.0))
+
+# Each finger telescopes from its own hinge on the vertical tower.
+func _draw_catch_grip(p: Vector2, mount: Vector2) -> void:
+	var t := 2.0 if reduced_motion else clock
+	var down := Vector2.DOWN.rotated(sim.tilt)
+	var across := Vector2.RIGHT.rotated(sim.tilt)
+	for i in range(4):
+		var age := t - i * GRIP_STAGGER
+		var reach := smoothstep(0.06, GRIP_CONTACT - 0.12, age)
+		var root := mount + Vector2.DOWN * (20.0 * i)
+		draw_circle(root, 4.5, MUTED, true, -1.0, true)
+		if reach <= 0.0:
+			continue
+		var contact := p + Vector2(-6.0, -34.0 + 20.0 * i).rotated(sim.tilt)
+		var knuckle := root.lerp(contact, reach) + Vector2.DOWN * (6.0 * sin(PI * reach))
+		# The folded pad swings out across the hull as the beam reaches it.
+		var curl := lerpf(1.45, -0.32, smoothstep(0.40, GRIP_CONTACT, age))
+		var squeeze := smoothstep(GRIP_CONTACT - 0.08, GRIP_CONTACT, age) - smoothstep(GRIP_CONTACT, GRIP_CONTACT + 0.18, age)
+		var pad_length := 21.0 - absf(i - 1.0) * 3.0
+		var tip := knuckle + (across * cos(curl) * (pad_length + squeeze * 2.0) + down * sin(curl) * 8.0) * reach
+		var finger := PackedVector2Array([root, knuckle, tip])
+		draw_polyline(finger, AMBER, 6.5, true)
+		draw_polyline(finger, INK, 3.0, true)
+		draw_circle(knuckle, 3.5, AMBER, true, -1.0, true)
+		draw_circle(knuckle, 1.5, INK)
+		draw_circle(tip, 3.5, TEXT, true, -1.0, true)
 
 func _draw_sparks() -> void:
 	for spark: Dictionary in _sparks:
@@ -736,50 +935,32 @@ func _draw_hud() -> void:
 		return
 	if suspended:
 		_centered(226, "LANDING PAUSED", 34, TEXT)
-		_centered(256, FlightInterface.control_text("PRESS EITHER SHIFT TO KEEP FALLING", touch_controls), 16, AMBER)
+		_centered(256, FlightInterface.control_text(BoostBindings.describe("PRESS EITHER SHIFT TO KEEP FALLING", boost_settings) if not touch_controls else "PRESS EITHER HALF TO KEEP FALLING", touch_controls), 16, AMBER)
 	elif clock < 3.0:
 		var fade := clampf((3.0 - clock) / 0.6, 0.0, 1.0)
 		_centered(226, "YOU HAVE THE ROCKET", 40, Color(TEXT, fade))
 		_centered(256, "KEEP IT STRAIGHT. THE TOWER DOES THE REST.", 16, Color(AMBER, fade))
 	elif _burn_age < 1.8:
 		_centered(226, "LANDING BURN", 34, Color(TEXT, clampf((1.8 - _burn_age) / 0.5, 0.0, 1.0)))
-	_centered(876, FlightInterface.control_text(
-		"LEFT SHIFT lean left   /   RIGHT SHIFT lean right   /   BOTH SHIFTS steady the spin", touch_controls), 13, MUTED)
 
-func _draw_dialog() -> void:
-	if dialog.is_empty() or stage != "descent":
-		return
-	var age := float(dialog.age)
-	var slide := 1.0 if reduced_motion else smoothstep(0.0, 0.22, age) * (1.0 - smoothstep(DIALOG_SECONDS - 0.2, DIALOG_SECONDS, age))
-	var on_left := int(dialog.side) == 0
-	var size := Vector2(440, 190)
-	var origin := Vector2(56.0 - (1.0 - slide) * 50.0 if on_left else 1440.0 - 56.0 - size.x + (1.0 - slide) * 50.0, 318)
-	var frame := Rect2(origin, size)
-	draw_rect(Rect2(origin + Vector2(7, 7), size), Color(AMBER, 0.12 * slide))
-	draw_rect(frame, Color(INK, 0.94 * slide))
-	draw_rect(frame, Color(AMBER, slide), false, 1.6)
-	draw_rect(Rect2(origin, Vector2(size.x, 30)), Color(AMBER, 0.2 * slide))
-	draw_line(origin + Vector2(0, 30), origin + Vector2(size.x, 30), Color(AMBER, slide), 1.2)
-	_text(origin + Vector2(12, 22), str(dialog.title), 15, Color(TEXT, slide))
-	draw_rect(Rect2(origin + Vector2(size.x - 26, 7), Vector2(16, 16)), Color(TEXT, slide), false, 1.2)
-	draw_line(origin + Vector2(size.x - 22, 11), origin + Vector2(size.x - 14, 19), Color(TEXT, slide), 1.2, true)
-	draw_line(origin + Vector2(size.x - 14, 11), origin + Vector2(size.x - 22, 19), Color(TEXT, slide), 1.2, true)
-	draw_multiline_string(VectorFont.font(), origin + Vector2(16, 64), str(dialog.text), HORIZONTAL_ALIGNMENT_LEFT,
-		size.x - 32.0, 18, -1, Color(TEXT, slide))
-	var x := origin.x + 16.0
-	var first := true
-	for label: String in dialog.buttons:
-		var width := VectorFont.font().get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 24.0
-		var button := Rect2(x, origin.y + size.y - 44.0, width, 30)
-		if first:
-			draw_rect(button, Color(AMBER, 0.22 * slide))
-		draw_rect(button, Color(AMBER, slide), false, 1.2)
-		_text(Vector2(x + 12.0, button.position.y + 21.0), label, 14, Color(TEXT, slide))
-		x += width + 10.0
-		first = false
-	# Nobody is going to click it. It closes itself.
-	draw_line(origin + Vector2(0, size.y), origin + Vector2(size.x * (1.0 - age / DIALOG_SECONDS), size.y),
-		Color(TEXT, slide), 2.0)
+func _draw_landing_feed() -> void:
+	# Leave the tracking shot and gauges above the station's lower third.
+	var strip := Rect2(40, 814, 1360, 72)
+	draw_rect(strip, INK)
+	draw_rect(strip, Color(AMBER, 0.65), false, 1.2)
+	draw_line(Vector2(246, strip.position.y), Vector2(246, strip.end.y), Color(AMBER, 0.65), 1.2)
+	var status := "ON HOLD" if suspended else "LIVE"
+	var headline := "STARMAN'S RETURN / LANDING CAM"
+	var hint := FlightInterface.control_text(
+		BoostBindings.describe("LEFT SHIFT lean left   /   RIGHT SHIFT lean right   /   BOTH SHIFTS steady the spin", boost_settings) if not touch_controls else "LEFT HALF lean left   /   RIGHT HALF lean right   /   BOTH HALVES steady the spin", touch_controls)
+	if stage == "outcome":
+		status = "UPDATE"
+		headline = "TOWER CATCH CONFIRMED" if sim.landed() else "TESLOP CALLS LANDING A DATA COLLECTION EVENT"
+		hint = _cutscene_hint()
+	draw_rect(Rect2(262, 824, 94, 26), AMBER)
+	_text(Vector2(262, 843), status, 16, INK, 94.0, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(370, 844), headline, 22, TEXT)
+	_text(Vector2(262, 873), hint, 16, MUTED)
 
 func _draw_outcome() -> void:
 	var appear := clampf((clock - 0.5) / 0.4, 0.0, 1.0)
@@ -815,5 +996,3 @@ func _draw_outcome() -> void:
 	if clock > 1.6:
 		_centered(362, "WELCOME HOME, STARMAN." if good else "STARMAN IS FINE. STARMAN IS A MANNEQUIN. WELCOME HOME.", 17,
 			Color(TEXT, clampf((clock - 1.6) / 0.4, 0.0, 1.0)))
-	if clock >= OUTCOME_MIN and fmod(visual_time, 1.0) < 0.65:
-		_centered(876, FlightInterface.control_text("PRESS EITHER SHIFT TO CONTINUE", touch_controls), 15, MUTED)

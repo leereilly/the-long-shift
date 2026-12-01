@@ -31,10 +31,6 @@ scaling, stable pivots, and deliberate clusters. Treat silhouette readability
 at 1x as a requirement. Keep glow, scanlines, bloom, and distortion separate
 from the source sprite so display settings remain effective.
 
-For NES assets, use `NES/README.md` and `NES/tools/assets.py`: NES palette
-indices, tile sizes, CHR/OAM budgets, and emulator output take precedence over
-these RGB export examples. A PNG palette check does not validate NES hardware.
-
 ## Asset handoff
 
 Include editable source or a reproducible generator, PNG, dimension/palette
