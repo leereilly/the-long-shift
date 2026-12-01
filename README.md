@@ -8,6 +8,9 @@ A single-player, amber-CRT vector momentum arcade game made in Godot. Twenty-two
 
 [Play The Long Shift on itch.io](https://leereilly.itch.io/the-long-shift).
 GitHub Pages redirects there instead of hosting a second copy of the game.
+The redirect records a Google Analytics page view (`G-K6GL40J18G`) before
+leaving, with a 1.5-second fallback if tracking is blocked or slow. Without
+JavaScript, it redirects immediately without tracking.
 The Pages publisher deploys `web/pages/`; standalone web exports and the CI web
 build artifact remain available for itch.io and local play.
 

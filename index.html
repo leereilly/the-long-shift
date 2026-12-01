@@ -3,10 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="refresh" content="0; url=https://leereilly.itch.io/the-long-shift">
+  <noscript><meta http-equiv="refresh" content="0; url=https://leereilly.itch.io/the-long-shift"></noscript>
   <link rel="canonical" href="https://leereilly.itch.io/the-long-shift">
   <title>The Long Shift</title>
-  <script>window.location.replace('https://leereilly.itch.io/the-long-shift');</script>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-K6GL40J18G"></script>
+  <script>
+    function redirect() {
+      window.location.replace('https://leereilly.itch.io/the-long-shift');
+    }
+    // Do not strand visitors when Analytics is blocked or slow to load.
+    setTimeout(redirect, 1500);
+    window.dataLayer = window.dataLayer || [];
+    function gtag() { dataLayer.push(arguments); }
+    gtag('js', new Date());
+    gtag('config', 'G-K6GL40J18G', { send_page_view: false });
+    gtag('event', 'page_view', {
+      event_callback: redirect,
+      event_timeout: 1000
+    });
+  </script>
 </head>
 <body>
   <p><a href="https://leereilly.itch.io/the-long-shift">Play The Long Shift on itch.io</a></p>
