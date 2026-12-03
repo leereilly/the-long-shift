@@ -1,55 +1,25 @@
 <p align="center">
-    <img src="assets/title/wordmark.svg" width="50%" alt="The Long Shift logo" />
+  <a href="https://leereilly.itch.io/the-long-shift"><img src="marketing/gameplay/moving-gauntlet-logo.gif" width="50%" alt="The Long Shift logo above a looping flight through the moving gauntlet" /></a>
+  <img src="review.gif" width="50%" />
 </p>
 
 ## The summary
 
 A single-player, amber-CRT vector momentum arcade game made in Godot. Twenty-two handcrafted flights and a procedurally-generated expedition across five worlds, a rocket-landing finale, plus seeded endless survival.
 
+[Play The Long Shift on itch.io](https://leereilly.itch.io/the-long-shift).
+
 ## The story
 
-In 2018, ANOL MUSK launches a TESLOP into space. The evening news is delighted. There are currently no plans to bring it back.
+Teslop put a car in space for the publicity. Starleak filled the neighborhood with satellites. Spaceflex says its landing tower can catch a rocket.
 
-Years pass. The roadster drifts. Its dashboard has one opinion: *DESTINATION: NOT SET. RETURN ROUTE: NOT FOUND.*
+You’re about to find out how much of that was marketing.
 
-Then a faint signal: TESLOP announces rocket-powered cars, and existing owners may receive the upgrade through a software update. Starman is an existing owner. Rocket thrusters: online. Brakes: not supported.
+Starman and his roadster have been circling the sun for eight years. Their long shift in space could soon be over. All you have to do is dodge asteroids, tow corporate space junk, and land a rocket on live TV using two Shift keys.
 
-*Your shift is up, Starman. Come home.* Collect some Starleak debris along the way. Anol Musk will appreciate this.
+Nobody’s coming to get you. Anol Musk looks forward to your return!
 
-### The opening
-
-Godot's default boot splash is off. Desktop builds open on a loading screen
-with the roadster boosting left to right and its percentage underneath. The
-car's nose reaches the far right at 100%, once the game scene has loaded.
-Scripts compile on the main thread a few at a time each frame, and the crossing
-always takes at least 0.9 seconds, so a fast load still shows the boost. The web build's download
-screen in `web/shell.html` shows the car and download percentage (plus a retry
-message if the launch fails) and skips the in-engine one.
-
-Before the title, a nine-second credit sequence shows **MADE WITH** Godot,
-**MADE FOR** Game Off, **MADE BY** Panda and Tuna Productions, and **MADE ALONGSIDE**
-GitHub Copilot. **MADE** stays fixed on a centered top line, with **WITH / FOR /
-BY / ALONGSIDE** centered underneath. Logo changes use a quick 180 ms full-screen
-CRT tear and static pulse, including over **MADE**, whose layout stays fixed. Reduced Motion and High Contrast
-use a simple transition; the interference respects the tearing and electronic
-noise controls. Each logo change also plays a short burst of static noise
-(**BOOT / LOGO CHANGE STATIC** in **AUDIO** settings) in place of the old chimes;
-the Godot chime and launch sound still bookend the sequence. All opening logos,
-including Copilot, match the selected theme. The credit heading disappears
-before the main menu begins to appear. The build number stays hidden on the
-loading screen, the logo sequence and the opening story.
-
-The final newsroom fills the screen inside its faux TV border, without a
-controls footer. It advances automatically; keyboard scene navigation still
-works. The credits menu shares the leaderboard's starfield backdrop, with a
-constellation tracing the GitHub Invertocat to the right of the credits.
-
-The campaign opens with a four-part cinematic, about 43 seconds before the optional username entry. It runs on its own, plays fully with captions when muted, and settles every shot without drift, flicker, or typing under Reduced Motion.
-
-1. **Public triumph.** The 2018 newsroom report, with its roadster inset and captions, cuts to the roadster facing away from Earth while the broadcast decays into static. The receding globe has recognizable continents, cloud bands and a shaded limb, tinted to match the active CRT palette.
-2. **Private consequence.** Quiet. A time-adrift counter rolls through the years since launch, then the dim dashboard reports that there is no destination and no route home. A faint radio crackle creeps in under the end of the hold.
-3. **A way home.** Radio static resolves into a *YEARS LATER* report about rocket-powered cars for existing owners. Back on the roadster, the dashboard lights up: *YOUR VEHICLE IS ELIGIBLE.*
-4. **Hope, then the catch.** A five-second branded update installs the rocket: thrusters online, brakes not supported. The mission arrives, followed by the username entry and the first flight.
+SHIFT HAPPENS.
 
 ## The ~~gameplay~~ GIFs
 
@@ -63,74 +33,15 @@ The campaign opens with a four-part cinematic, about 43 seconds before the optio
 
 ## The controls
 
-The default boost keys are Left Shift and Right Shift. The **Left / Right arrow
-keys** and **A / D** always steer too, in flights and the landing finale, and
-combine with the boost keys: a side stays on until every key for it is released.
-In the finale, the arrows browse scenes until the playable descent. In **Settings > Controls**,
-select either boost and press a letter, number, or either Shift to rebind it.
-Try **A / D** in Windows browsers. H (horn), S (skip tutorial), and menu keys
-remain reserved; both boosts need different keys. Bindings save automatically,
-apply to flights and the landing finale, and can be reset with **RESTORE SHIFT
-CONTROLS**. Menus retain their existing arrow/Shift/Enter navigation. In
-Settings, **TAB** opens the next tab along the top (Shift+TAB goes back),
-including from the audio and CRT sub-pages; the footer notes this.
-
-The web export shows a dismissible warning once on its first main menu per
-page load: Windows browsers can miss Shift releases. It suggests toggling
-Sticky Keys, trying Firefox, or downloading the native version for your
-operating system. A highlighted box says the arrow keys and A / D are
-supported, and that controls can be configured in **Settings > Controls**.
-Desktop builds never show this warning.
-
-During flight, the HUD keeps its timer, fuel, speed and star count, but no
-long coaching, route or course-hint paragraphs cover the action. The first
-flight shows a short centered controls note for four seconds, then clears it.
-
 <table>
   <thead><tr><th>Control</th><th>Action</th></tr></thead>
   <tbody>
     <tr><td><kbd>Left Shift</kbd></td><td>Turn left.</td></tr>
     <tr><td><kbd>Right Shift</kbd></td><td>Turn right.</td></tr>
-    <tr><td><kbd>Left</kbd> / <kbd>A</kbd> and <kbd>Right</kbd> / <kbd>D</kbd></td><td>Turn left / right, alongside the Shift keys. Hold both sides to thrust.</td></tr>
-    <tr><td>Hold both Shift keys</td><td>Thrust without turning.</td></tr>
-    <tr><td>Release both Shift keys</td><td>Coast. Point back along your movement and thrust to brake.</td></tr>
-    <tr><td>Menus: Left / Right Shift</td><td>Left selects the next option; Right confirms.</td></tr>
-    <tr><td>Opening cards and cinematics: <kbd>Left</kbd> / <kbd>Right</kbd></td><td>Browse the preceding or next scene. In the story and finale, Space advances and holding Esc skips.</td></tr>
-    <tr><td><kbd>Esc</kbd> / tap <strong>II</strong> in the HUD</td><td>Pause flight. Resume with the in-game menu.</td></tr>
+    <tr><td>Hold both Shift keys</td><td>Thrust without turning.</td></tr> In the story and finale, Space advances and holding Esc skips.</td></tr>
     <tr><td>Mobile: hold left / right half below the HUD</td><td>Turn; hold both halves to thrust and release both to coast.</td></tr>
   </tbody>
 </table>
-<p>On mobile, the first title-screen tap requests fullscreen where supported. No bottom control bar.</p>
-
-## One more flight
-
-The first campaign flight opens with the introduction and an optional GitHub
-username or guest choice. Once seen or skipped, continuing an unfinished first
-flight does not replay the introduction; retrying a flight never does. Selecting
-a completed first flight from the flight log shows its opening again. **Replay
-Introduction** in the flight log returns to the log without launching a flight.
-Later flights reuse a saved username, and endless bypasses the introduction.
-Username entry uses the active CRT palette, including focus and selected text,
-with a larger GitHub Invertocat, an **ENTER** button, and a secondary
-**PLAY AS GUEST INSTEAD** button.
-
-The opening advances on its own; Space or Right moves to the next shot, Left
-returns to the previous one, and holding Esc skips straight to the username
-choice. Advancing or skipping stops the outgoing shot's sound and reveals cleanly.
-
-A subtle build SHA appears on menus and in flight for bug reports (not on
-the loading, logo or opening-story screens). Arrow navigation
-never interrupts username editing or rewinds the playable landing.
-
-The playable landing is a live 0FUX News feed. The station logo and controls
-sit below the tracking shot, and the newscaster appears in the closing report
-after the catch or crash. On a successful catch, the tower rail acts as a thumb
-while four hinged beams reach out from the vertical tower and curl around the
-rocket like fingers around a beer bottle.
-Both closing reports use the current CRT color theme.
-The landing has no popup windows. A theme-unlock notice appears only after the
-final newscast when that run newly completes the campaign; replays, practice,
-and the ROCKETMAN shortcut do not repeat it.
 
 ## The objects
 
@@ -195,9 +106,7 @@ flight. The test suite checks that every flight still matches its board.
 
 ## The source
 
-Build outputs and logs stay local and are ignored by Git. Unused image-generation
-drafts in `generated_images/` are also excluded from Git and Godot imports;
-finished game and marketing assets remain in `assets/` and `marketing/`.
+You're lookin' at it.
 
 ## The credits
 
@@ -206,9 +115,7 @@ finished game and marketing assets remain in `assets/` and `marketing/`.
 @alistairreilly (Playing GTA6 instead)
 @michellereilly (Modeling)
 
-The in-game **CREDITS** screen also credits the music: Casualty by White Bat
-Audio (Free Cyberpunk Loop Pack) and Pondering the Cosmos by Ruskerdax (CC0,
-OpenGameArt.org). See [The soundtrack](#the-soundtrack).
+The in-game **CREDITS** screen also credits the music: Casualty by White Bat Audio (Free Cyberpunk Loop Pack) and Pondering the Cosmos by Ruskerdax (CC0, OpenGameArt.org). See [The soundtrack](#the-soundtrack).
 
 ## The inspiration
 
@@ -241,32 +148,8 @@ alongside the download or browser game, and include required notices for the
 exact Godot build and bundled assets. The repository documents alone do not
 automatically appear in exported builds.
 
-## The soundtrack
-
-Campaign flights rotate through **Casualty** by White Bat Audio, from the
-[Free Cyberpunk Loop Pack](https://whitebataudio.itch.io/free-cyberpunk-loop-pack)
-([download](https://drive.google.com/file/d/12_5XMvwcfZ27XpO-JsbWPFKsjld812bT/view)).
-Flights alternate loops 1 and 2. Loop 3 plays on the main menu, through the
-opening sequence, and during the landing finale instead of during maps.
-Endless runs play **Pondering the Cosmos** by Ruskerdax. All tracks loop at their original
-pitch and follow the game's music volume, mute, and pause settings. Returning
-to the title restores Casualty Loop 3.
-Crashing stops the music without silencing crash effects. Retrying the map
-restarts its song from the beginning, including automatic retries.
-
-The cutscenes play the main menu music, Casualty Loop 3, throughout. The
-opening layers its own sound bridges on top: a newsroom sting and
-bed, signal static that starts as a faint crackle before the second report, a
-faint cabin hum, and an eligibility chime. Each is
-individually tunable in **AUDIO** settings under its **STORY /** entry.
 
 ## The themes
-
-All six **CAMERA & DEPTH** effects default to **ON** for fresh settings and
-missing preferences in older saves. Explicit saved OFF choices are preserved,
-and Reduced Motion / High Contrast still suppress the relevant effects.
-The audio mixer no longer exposes a quality/sample-rate setting; existing
-saved audio quality is retained internally.
 
 Complete all the levels and you'll unlock 11 new themes. Each preview loops the opening's rocket-upgrade shot.
 
